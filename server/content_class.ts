@@ -81,29 +81,33 @@ export class Content implements IContent{
         return req.get('User-Agent')!.match(/(iPhone|iPod|iPad|Android|BlackBerry)/)
     }
     private async calcDates() {
-        const githubUri = `https://api.github.com/repos/MaserPlay/js_site/commits?path=content/${this.name}`
-        console.log("")
-        console.log(`Requesting to "${githubUri}"`)
-        const githubCommitInfo = await fetch(githubUri);
-        if (!githubCommitInfo.ok)
-        {
-            console.error(`Github sent an unsuccessful response to "${githubUri}" response.\n ${githubCommitInfo.status}\n${await githubCommitInfo.text() ?? ""}`)
-            return
+        try {
+            const githubUri = `https://api.github.com/repos/MaserPlay/js_site/commits?path=content/${this.name}`
+            console.log("")
+            console.log(`Requesting to "${githubUri}"`)
+            const githubCommitInfo = await fetch(githubUri);
+            if (!githubCommitInfo.ok)
+            {
+                console.error(`Github sent an unsuccessful response to "${githubUri}" response.\n ${githubCommitInfo.status}\n${await githubCommitInfo.text() ?? ""}`)
+                return
+            }
+            const data : GitHubCommits | undefined | any = await githubCommitInfo.json()
+            if (!isGitHubCommits(data))
+            {
+                console.error(`Github sent not GitHubCommits to "${githubUri}" response.\n ${githubCommitInfo.status}\n${await githubCommitInfo.text() ?? ""}`)
+                return
+            }
+            if (data.length > 0)
+            {
+                this.lastModificationDate = new Date(data[0].commit.committer.date)
+                this.createdAtDate = new Date(data.at(-1)!.commit.committer.date)
+            }
+            console.log(`Last modification date of ${this.name} (from github) is ${this.lastModificationDate}`)
+            console.log(`Creation date of ${this.name} (from github) is ${this.createdAtDate}`)
+            console.log("")
+        } catch (e) {
+            console.error(e)
         }
-        const data : GitHubCommits | undefined | any = await githubCommitInfo.json()
-        if (!isGitHubCommits(data))
-        {
-            console.error(`Github sent not GitHubCommits to "${githubUri}" response.\n ${githubCommitInfo.status}\n${await githubCommitInfo.text() ?? ""}`)
-            return
-        }
-        if (data.length > 0)
-        {
-            this.lastModificationDate = new Date(data[0].commit.committer.date)
-            this.createdAtDate = new Date(data.at(-1)!.commit.committer.date)
-        }
-        console.log(`Last modification date of ${this.name} (from github) is ${this.lastModificationDate}`)
-        console.log(`Creation date of ${this.name} (from github) is ${this.createdAtDate}`)
-        console.log("")
     }
 }
 function isGitHubCommit(obj: any): obj is GitHubCommit {

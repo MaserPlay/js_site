@@ -21,6 +21,7 @@ const args = {
   clear: processThis.argv.some((e) => e == "--clear" || e == "-c"),
   help: processThis.argv.some((e) => e == "--help" || e == "-h"),
   start: processThis.argv.some((e) => e == "--start" || e == "-s"),
+  open: processThis.argv.some((e) => e == "--open" || e == "-o"),
 }
 
 function printTips() {
@@ -31,6 +32,7 @@ function printTips() {
   }
   console.log(`Usage ${styleText("blue", getScriptName())}:`);
   console.log(`\t${styleText("green", "--watch -w")} to enable incremental watch mode (TS + Static assets)`);
+  console.log(`\t${styleText("green", "--open -o")} to open browser`);
   console.log(`\t${styleText("green", "--start -s")} start server`);
   console.log(`\t${styleText("green", "--clear -c")} to clear build folder`);
   console.log(`\t${styleText("green", "--help -h")} prints this help text`);
@@ -108,7 +110,11 @@ function runServer() {
 
   const startLambda = () => {
     console.log("Run server...")
-    server = process.fork(startScript, {
+    const forkArgs = [] as string[]
+    if (args.open) {
+      forkArgs.push("--open")
+    }
+    server = process.fork(startScript, forkArgs, {
         cwd: destDir,
         stdio: "inherit"
     })

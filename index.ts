@@ -10,7 +10,9 @@ import * as node_http from 'node:http';
 import * as compression from 'compression';
 import * as cookie_parser from 'cookie-parser';
 import * as middleware from './server/middleware';
+import * as processThis from 'process';
 import ioServer from "socket.io"; // Импортируйте класс Server
+import open, {openApp, apps} from 'open';
 
 const app = express();
 const httpServer = node_http.createServer(app);
@@ -61,10 +63,18 @@ export default ex;
 // The voice-chat module still uses the existing exported io instance.
 require('./server/voice_chat');
 
+
+const args = {
+  open: processThis.argv.some((e) => e == "--open" || e == "-o"),
+}
+
 async function start(): Promise<void> {
   registerRoutes(app);
   httpServer.listen(config.json.port, () => {
     console.log(`Server running on port ${config.json.port}; http://localhost:${config.json.port}`);
+    if (args.open) {
+      open(`http://localhost:${config.json.port}`)
+    }
   });
 }
 
