@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import * as processThis from 'process';
+import processThis from 'process';
 import * as UglifyJS from 'uglify-js';
+import * as ts from 'typescript';
 import { styleText } from 'node:util';
 import * as process from "node:child_process";
 import chokidar from 'chokidar'; // умного watch
@@ -136,51 +137,98 @@ function runServer() {
 }
 
 
-async function miniBuildJsSignle(fullPath: string) {
-  const minPath = fullPath.replace(/\.(m?js)$/, '.min.$1');
+const jsExt = /\.(m?js)$/;
+const minJsExt = /\.min\.(m?js)$/;
+const minPathFor = (file: string) => file.replace(jsExt, '.min.$1');
 
-  console.log(`Minimizing: ${fullPath} -> ${minPath}`);
+function isClientScript(file: string): boolean {
+  const parts = path.relative(destDir, file).split(path.sep);
+  return ['static', 'content'].includes(parts[0]) &&
+    !parts.includes('scripts') && !/^server\.(m?js)$/.test(path.basename(file)) &&
+    jsExt.test(file) && !minJsExt.test(file);
+}
 
-  try {
-    const originalCode = await fs.promises.readFile(fullPath, "utf8");
-    const minified = UglifyJS.minify(originalCode, { module: fullPath.endsWith('.mjs') });
+async function browserEntries(): Promise<string[]> {
+  const staticDir = path.join(destDir, 'static');
+  const staticFiles = await fs.promises.readdir(staticDir, { recursive: true, withFileTypes: true });
+  const entries = staticFiles
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .filter(isClientScript);
 
-    if (minified.error) {
-      console.error(`[Uglify Error] inside ${fullPath}:`, minified.error);
-      return;
+  const contentDir = path.join(destDir, 'content');
+  for (const page of await fs.promises.readdir(contentDir, { withFileTypes: true })) {
+    if (!page.isDirectory()) continue;
+    const pageDir = path.join(contentDir, page.name);
+    for (const entry of await fs.promises.readdir(pageDir, { withFileTypes: true })) {
+      // The shared layout loads index.js; pages may also load index.mjs or a browser bundle.
+      if (entry.isFile() && /^(index\.(m?js)|[^.]+\.bundle\.js)$/.test(entry.name)) {
+        entries.push(path.join(pageDir, entry.name));
+      }
+    }
+  }
+  return entries;
+}
+
+function rewriteClientImports(code: string, file: string, visitDependency: (file: string) => void): string {
+  const tree = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  const edits: { start: number; end: number; text: string }[] = [];
+  function visit(node: ts.Node) {
+    let specifier: ts.Node | undefined;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      specifier = node.moduleSpecifier;
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      specifier = node.arguments[0];
     }
 
-    await fs.promises.writeFile(minPath, minified.code, "utf8");
-  } catch (err) {
-    console.error(`Failed to minimize ${fullPath}:`, err);
-  }
-}
-async function miniBuildJs() {
-  const dir = destDir;
-
-  if (!fs.existsSync(dir)) {
-    console.error(`Directory ${dir} does not exist.`);
-    return;
-  }
-
-  console.log("Minimizing all JS files in build directory...");
-
-  // Рекурсивно читаем все файлы и папки внутри destDir
-  // withFileTypes: true позволит легко отсеять папки
-  const allFiles = await fs.promises.readdir(dir, { recursive: true, withFileTypes: true });
-
-  await Promise.all(
-    allFiles.map(async (entry) => {
-      if (entry.isFile() && /\.(m?js)$/.test(entry.name) && !/\.min\.(m?js)$/.test(entry.name)) {
-
-        // entry.parentPath содержит путь к папке файла относительно исходной точки (в Node v20+)
-        // Если у вас старая нода, можно собирать путь через path.join(dir, entry.path, entry.name)
-        const fullPath = path.join(entry.parentPath || entry.path || dir, entry.name);
-        await miniBuildJsSignle(fullPath)
+    if (specifier && (ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier))) {
+      const local = /^(\.{1,2}\/[^?#]+)([?#].*)?$/.exec(specifier.text);
+      if (local) {
+        const [, originalPath, queryOrHash = ''] = local;
+        const target = path.resolve(path.dirname(file), originalPath);
+        if (isClientScript(target) && fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
+          visitDependency(target);
+          edits.push({
+            start: specifier.getStart(tree),
+            end: specifier.getEnd(),
+            text: JSON.stringify(minPathFor(originalPath) + queryOrHash)
+          });
+        }
       }
-    })
-  )
-  console.log("Minimizing complete!")
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  for (const { start, end, text } of edits.reverse()) {
+    code = code.slice(0, start) + text + code.slice(end);
+  }
+  return code;
+}
+
+const minifiedSources = new Map<string, string>();
+
+async function miniBuildJs() {
+  const pending = await browserEntries();
+  const visited = new Set<string>();
+  for (const entry of pending) {
+    const file = path.resolve(entry);
+    if (visited.has(file)) continue;
+    visited.add(file);
+
+    const original = await fs.promises.readFile(file, 'utf8');
+    const withMinImports = rewriteClientImports(original, file, dependency => pending.push(dependency));
+    const minPath = minPathFor(file);
+    if (minifiedSources.get(file) === withMinImports && fs.existsSync(minPath)) continue;
+
+    const minified = UglifyJS.minify(withMinImports, { module: file.endsWith('.mjs') });
+    if (minified.error) {
+      throw new Error('Uglify failed: ' + file, { cause: minified.error });
+    }
+
+    await fs.promises.writeFile(minPath, minified.code, 'utf8');
+    minifiedSources.set(file, withMinImports);
+    console.log('Minified: ' + path.relative(destDir, minPath));
+  }
 }
 
 function clearBuildDir() {
@@ -265,11 +313,16 @@ function clearBuildDir() {
     watcher.on("add", onChange)
     watcher.on("change", onChange)
 
-    async function onBuildChange(srcPath: string) {
-      // Если tsc обновил index.js в билде и это не минифицированный файл
-      if (/\.(m?js)$/.test(srcPath) && !/\.min\.(m?js)$/.test(srcPath)) {
-        console.log(`[Watch] Updated js file: ${srcPath}. Reminifying...`);
-        await miniBuildJsSignle(srcPath);
+    let minifyTimer: ReturnType<typeof setTimeout> | undefined;
+    let minifyQueue = Promise.resolve();
+
+    function onBuildChange(srcPath: string) {
+      if (isClientScript(srcPath)) {
+        clearTimeout(minifyTimer);
+        // Wait for tsc to emit all siblings before resolving their imports.
+        minifyTimer = setTimeout(() => {
+          minifyQueue = minifyQueue.then(miniBuildJs).catch(console.error);
+        }, 100);
       }
 
       if (
@@ -301,4 +354,7 @@ function clearBuildDir() {
     runServer()
   }
 
-})().catch(console.error);
+})().catch((error) => {
+  console.error(error);
+  processThis.exitCode = 1;
+});
