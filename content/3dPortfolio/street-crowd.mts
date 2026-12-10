@@ -26,6 +26,7 @@ type ActorView = {
     walk: THREE.AnimationAction;
     idle: THREE.AnimationAction;
     active: THREE.AnimationAction;
+    gait: PedestrianGait;
 };
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip };
@@ -45,6 +46,26 @@ export function rigHeadingCorrection(axis: unknown): number {
         case "+X": return -Math.PI / 2;
         case "-X": return Math.PI / 2;
         default: return 0;
+    }
+}
+
+/** Debounce short avoidance steps and speed spikes during Walk/Idle blending. */
+export class PedestrianGait {
+    private walking = false;
+    private pendingTime = 0;
+
+    update(speed: number, delta: number): boolean {
+        if (!(delta > 0) || !Number.isFinite(delta)) return this.walking;
+        const moving = speed >= (this.walking ? 0.1 : 0.2);
+        if (moving === this.walking) this.pendingTime = 0;
+        else {
+            this.pendingTime += delta;
+            if (this.pendingTime >= (moving ? 0.075 : 0.12)) {
+                this.walking = moving;
+                this.pendingTime = 0;
+            }
+        }
+        return this.walking;
     }
 }
 
@@ -152,7 +173,7 @@ export class StreetCrowd {
         root.position.set(pose.x, pose.y, pose.z);
         root.rotation.y = pose.yaw;
         this.group.add(root);
-        this.views.push({ agent, root, mixer, walk, idle, active: idle });
+        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait() });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
@@ -160,13 +181,15 @@ export class StreetCrowd {
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);
         for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
+        const animationDelta = Math.min(delta, 0.12);
         for (const view of this.views) {
+            const walking = view.gait.update(view.agent.speed, animationDelta);
             this.positionActor(view.agent, view.root, delta, camera, fogFar);
             if (!view.root.visible) continue;
             this.animationBounds.center.copy(view.root.position);
             this.animationBounds.center.y += 0.85;
             if (!this.viewVolume.intersectsSphere(this.animationBounds)) continue;
-            const action = view.agent.speed > 0.09 ? view.walk : view.idle;
+            const action = walking ? view.walk : view.idle;
             if (action !== view.active) {
                 action.reset().play();
                 if (action === view.walk) action.time = action.getClip().duration * (view.agent.side + 1) / 2;
@@ -174,7 +197,7 @@ export class StreetCrowd {
                 view.active = action;
             }
             if (action === view.walk) view.walk.setEffectiveTimeScale(Math.max(0.25, Math.min(1.7, view.agent.speed / 1.3)));
-            view.mixer.update(Math.min(delta, 0.12));
+            view.mixer.update(animationDelta);
         }
     }
 

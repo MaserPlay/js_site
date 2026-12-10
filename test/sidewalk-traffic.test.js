@@ -2,12 +2,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-let SidewalkTraffic, JunctionController, RoadNetwork, rigHeadingCorrection, scooterPrototypes, THREE;
+let SidewalkTraffic, JunctionController, RoadNetwork, rigHeadingCorrection, PedestrianGait, scooterPrototypes, THREE;
 before(async () => {
     ({ SidewalkTraffic } = await import('../node_modules/.city-tests/content/3dPortfolio/sidewalk-traffic.mjs'));
     ({ JunctionController } = await import('../node_modules/.city-tests/content/3dPortfolio/road_controllers.mjs'));
     ({ RoadNetwork } = await import('../node_modules/.city-tests/content/3dPortfolio/road_network.mjs'));
-    ({ rigHeadingCorrection } = await import('../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs'));
+    ({ rigHeadingCorrection, PedestrianGait } = await import('../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs'));
     ({ scooterPrototypes } = await import('../node_modules/.city-tests/content/3dPortfolio/scooter-models.mjs'));
     THREE = await import('three');
 });
@@ -38,6 +38,24 @@ describe('Pedestrian model heading', () => {
             const corrected = new THREE.Vector3(...source).applyAxisAngle(up, rigHeadingCorrection(axis));
             assert(corrected.distanceTo(forward) < 1e-6);
         }
+    });
+});
+
+describe('Pedestrian animation state', () => {
+    it('does not alternate between Walk and Idle on single-frame avoidance steps', () => {
+        const gait = new PedestrianGait();
+        for (let i = 0; i < 30; i++) {
+            assert.equal(gait.update(0.7, 1 / 60), false);
+            assert.equal(gait.update(0, 1 / 60), false);
+        }
+        for (let i = 0; i < 5; i++) gait.update(1.3, 1 / 60);
+        assert.equal(gait.update(0, 0), true);
+        for (let i = 0; i < 18; i++) {
+            assert.equal(gait.update(0, 1 / 60), true);
+            assert.equal(gait.update(0.52, 1 / 60), true);
+        }
+        for (let i = 0; i < 8; i++) gait.update(0, 1 / 60);
+        assert.equal(gait.update(0, 1 / 60), false);
     });
 });
 
