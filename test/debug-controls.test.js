@@ -17,6 +17,13 @@ function fixture(valueAsNumber, checked) {
 }
 
 describe('Debug form state', () => {
+    it('leaves the marker checkbox off in a fresh page', () => {
+        const source = require('node:fs').readFileSync('content/3dPortfolio/index.ejs', 'utf8');
+        const input = source.match(/<input\b[^>]*\bid="debug-labels"[^>]*>/);
+        assert(input);
+        assert.doesNotMatch(input[0], /\bchecked\b/);
+    });
+
     it('uses the slider and checkbox values on startup, even without events', () => {
         const controls = fixture(0.5, false);
         bindDebugControls(controls, new EventTarget());

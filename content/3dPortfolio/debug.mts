@@ -38,7 +38,6 @@ export function getStartingVehiclesCount() {
 }
 
 export function setup(viewer:Viewer) {
-    const rContext = viewer.getContext()
     elements.starting_vehicles_count.addEventListener("input", () => {
         localStorage.setItem("starting_vehicles_count", elements.starting_vehicles_count.value)
         location.reload()
@@ -70,7 +69,9 @@ export function setup(viewer:Viewer) {
     debugMarkGroup.name = "debugGroup"
     // Empty marker group handling fixed with ChatGPT assistance.
     for (const marker of debugContext.textMarkPool) debugMarkGroup.add(marker);
-    rContext.scene.add(debugMarkGroup)
+    // Keep the label renderer from walking the entire city (ChatGPT-assisted).
+    const labelsScene = new THREE.Scene();
+    labelsScene.add(debugMarkGroup);
 
     Object.assign(debugContext.debugRenderer.domElement.style, {
         position: 'fixed',
@@ -78,7 +79,6 @@ export function setup(viewer:Viewer) {
         pointerEvents: 'none',
     });
 
-    debugContext.debugRenderer.setSize(window.innerWidth, window.innerHeight);
     // The form is the source of truth for startup and restored values (ChatGPT-assisted).
     const overlay = debugContext.debugRenderer.domElement;
     overlay.id = "city-debug-overlay";
@@ -90,10 +90,16 @@ export function setup(viewer:Viewer) {
     }, window);
     document.body.append(overlay);
 
-    viewer.addRenderer(debugContext.debugRenderer)
+    viewer.addRenderer({
+        setSize: (width, height) => debugContext.debugRenderer.setSize(width, height),
+        render: (_scene, camera) => {
+            if (!overlay.hidden) debugContext.debugRenderer.render(labelsScene, camera);
+        },
+    });
 }
 
 export function loop(_delta: DeltaTime, sContext: SceneContext): void {
+    if (debugContext.debugRenderer.domElement.hidden) return;
     const { textMarkPool } = debugContext;
 
     for (let i = 0; i < textMarkPool.length; i++) {
@@ -110,12 +116,13 @@ export function loop(_delta: DeltaTime, sContext: SceneContext): void {
         const leader = actor.vehicleAhead;
         const nextEdgeLabel = leader && leader.edgeId !== actor.edgeId ? ' (next edge)' : '';
 
-        mark.element.textContent = [
+        const text = [
             "name: " + actor.name,
             "ahead: " + leader?.name + nextEdgeLabel,
             "forwardCar: " + (actor.laneQueue.forwardCar?.name ?? "—"),
             "backCar: " + (actor.laneQueue.backCar?.name ?? "—"),
         ].join("\n");
+        if (mark.element.textContent !== text) mark.element.textContent = text;
         mark.visible = true;
     }
 }
