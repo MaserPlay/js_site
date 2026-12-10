@@ -7,6 +7,7 @@ import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
 import { scooterPrototypes } from './scooter-models.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
+import { cityDestinations } from './pedestrian-destinations.mjs';
 
 type Model = {
     id: string;
@@ -52,6 +53,7 @@ export class StreetCrowd {
     private readonly riders: { agent: StreetAgent; root: THREE.Group }[] = [];
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
+    private readonly destinations: string[] = [];
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[]) {
         this.group.name = "Pedestrians";
@@ -60,6 +62,9 @@ export class StreetCrowd {
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)), footpaths);
+        for (const visit of cityDestinations) {
+            if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
+        }
         const models = scooterPrototypes(city);
         if (footpaths.length) models.forEach((root, index) => {
             const edge = footpaths[(index * 2) % footpaths.length];
@@ -111,7 +116,9 @@ export class StreetCrowd {
             const path = this.footpaths[slot % this.footpaths.length];
             const origin = spawnFractions[Math.floor(slot / this.footpaths.length)];
             const variation = (0.19 + index * 0.61803398875) % 1;
-            const agent = this.traffic.spawn(path.id, origin, "walk", variation);
+            const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
+            const agent = (destination ? this.traffic.spawn(destination, 0.4, "walk", variation) : undefined)
+                ?? this.traffic.spawn(path.id, origin, "walk", variation);
             if (!agent) continue;
             const prototype = this.prototypes[(index + Math.floor(index / this.footpaths.length)) % this.prototypes.length];
             this.createView(agent, prototype, variation);

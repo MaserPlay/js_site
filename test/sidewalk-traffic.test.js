@@ -106,6 +106,26 @@ describe('Sidewalk traffic', () => {
         assert.equal(traffic.occupiedCrosswalks.size, 0);
     });
 
+    it('walks an optional paved detour, rejoins the sidewalk, and rejects a disconnected destination', () => {
+        const path = makeEdge('street', 'a', 'b', [0, 0, 0], [0, 0, 25], 'sidewalk', 2);
+        const traffic = new SidewalkTraffic(input([path]), () => false, (x, z) =>
+            Math.abs(x) < 1 || (x > 0 && x < 5 && z > 2.5 && z < 11) ? 0 : undefined);
+        assert.equal(traffic.addDestination({ id: 'grass', sidewalkId: 'street',
+            waypoints: [[0, 0, 3], [-3, 0, 5], [0, 0, 8]] }), false);
+        assert.equal(traffic.addDestination({ id: 'plaza', sidewalkId: 'street',
+            waypoints: [[0, 0, 3], [3, 0, 5], [3, 0, 6], [0, 0, 8]] }), true);
+        const walker = traffic.spawn('street', 0.04, 'walk', 0.31);
+        let furthestX = 0;
+        for (let i = 0; i < 145; ++i) {
+            traffic.update(0.1);
+            furthestX = Math.max(furthestX, traffic.pose(walker).x);
+        }
+        assert(furthestX > 2.25, furthestX);
+        assert.equal(walker.edgeId, 'street');
+        assert(walker.distance > 8);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+    });
+
     it('actually overtakes a slower walker on the paved surface even when the route width is one metre', () => {
         const path = makeEdge('street', 'a', 'b', [0, 0, 0], [0, 0, 28], 'sidewalk', 1);
         const traffic = new SidewalkTraffic(input([path]), () => false, (x, z) =>

@@ -5,6 +5,7 @@ import type { WalkableSurface } from './sidewalk-traffic.mjs';
 type Triangle = { x: number; y: number; z: number; ux: number; uy: number; uz: number;
     vx: number; vy: number; vz: number; det: number };
 const size = 2;
+const paving = /\broad_(?:sidewalk|path)\b|pedestrian stone|exposition.*paving/i;
 const key = (ix: number, iz: number) => ix + ',' + iz;
 
 /** Index actual paved top faces once, never raycast the city in the animation loop. */
@@ -13,7 +14,7 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
     if (!paths.length) return () => undefined;
     const points = paths.flatMap(path => path.points);
     const xMin = Math.min(...points.map(p => p[0])) - 24, xMax = Math.max(...points.map(p => p[0])) + 24;
-    const zMin = Math.min(...points.map(p => p[2])) - 10, zMax = Math.max(...points.map(p => p[2])) + 10;
+    const zMin = Math.min(...points.map(p => p[2])) - 38, zMax = Math.max(...points.map(p => p[2])) + 10;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     city.updateWorldMatrix(true, true);
     city.traverse(object => {
@@ -23,10 +24,10 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
         if (!position) return;
         const index = geometry.getIndex();
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        if (!materials.some(material => /(?:^|\b)road_(?:sidewalk|path)\b/i.test(material.name))) return;
+        if (!materials.some(material => paving.test(material.name))) return;
         const groups = Array.isArray(object.material) ? geometry.groups : [{ start: 0, count: index?.count ?? position.count, materialIndex: 0 }];
         for (const { start, count, materialIndex } of groups) {
-            if (!/(?:^|\b)road_(?:sidewalk|path)\b/i.test(materials[materialIndex ?? 0]?.name ?? '')) continue;
+            if (!paving.test(materials[materialIndex ?? 0]?.name ?? '')) continue;
             for (let i = start; i + 2 < start + count; i += 3) {
                 a.fromBufferAttribute(position, index?.getX(i) ?? i).applyMatrix4(object.matrixWorld);
                 b.fromBufferAttribute(position, index?.getX(i + 1) ?? i + 1).applyMatrix4(object.matrixWorld).sub(a);

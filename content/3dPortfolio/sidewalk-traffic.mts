@@ -7,6 +7,8 @@ export type WalkableSurface = (x: number, z: number, referenceY: number) => numb
 type Bounds = readonly [number, number];
 const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 type Crossing = { id: string; start: number; end: number };
+type Visit = { at: number; street: Footpath; outing: Footpath; returnDistance: number };
+export type StreetDestination = { id: string; sidewalkId: string; waypoints: PossibleVector3[] };
 export type StreetPose = { x: number; y: number; z: number; yaw: number };
 
 class Footpath {
@@ -108,13 +110,19 @@ export interface StreetAgent {
 export class SidewalkTraffic {
     private readonly paths = new Map<string, Footpath>();
     private readonly outgoing = new Map<string, Footpath[]>();
+    private readonly visits = new Map<string, Visit[]>();
+    private readonly destinations = new Map<string, Visit>();
+    private readonly activeVisits = new Map<StreetAgent, Visit>();
+    private readonly streetAfterVisit = new WeakMap<StreetAgent, string>();
+    private readonly positions = new Map<StreetAgent, StreetPose>();
     readonly agents: StreetAgent[] = [];
     readonly occupiedCrosswalks = new Set<string>();
 
-    constructor(network: RoadNetworkData, private readonly mayCross: (edgeId: string) => boolean, surface?: WalkableSurface) {
+    constructor(network: RoadNetworkData, private readonly mayCross: (edgeId: string) => boolean,
+        private readonly surface?: WalkableSurface) {
         for (const edge of network.edges) {
             if (edge.mode !== 'pedestrian' || edge.points.length < 2) continue;
-            const path = new Footpath(edge, surface);
+            const path = new Footpath(edge, this.surface);
             if (!(path.length > 0)) continue;
             this.paths.set(edge.id, path);
             const exits = this.outgoing.get(edge.from) ?? [];
@@ -145,9 +153,43 @@ export class SidewalkTraffic {
         for (const path of this.paths.values()) path.crossings.sort((a, b) => a.start - b.start);
     }
 
+    /** A local foot-only trip must stay on connected paving and rejoin without crossing a signal. */
+    addDestination({ id, sidewalkId, waypoints }: StreetDestination): boolean {
+        const street = this.paths.get(sidewalkId);
+        if (!street || street.edge.kind !== 'sidewalk' || this.paths.has(id) || !this.surface || waypoints.length < 2) return false;
+        const start = street.project(waypoints[0]), end = street.project(waypoints.at(-1)!);
+        if (start.error > 0.1 || end.error > 0.1 || end.distance < start.distance + 0.7 ||
+            street.crossings.some(span => start.distance < span.end + 1.5 && end.distance > span.start - 1.5)) return false;
+        const points: PossibleVector3[] = [];
+        for (let i = 1; i < waypoints.length; i++) {
+            const a = waypoints[i - 1], b = waypoints[i];
+            const steps = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.16);
+            if (!steps) continue;
+            for (let k = points.length === 0 ? 0 : 1; k <= steps; k++) {
+                const t = k / steps;
+                const x = a[0] + (b[0] - a[0]) * t, z = a[2] + (b[2] - a[2]) * t;
+                const y = this.surface(x, z, points.at(-1)?.[1] ?? a[1]);
+                if (y === undefined) return false;
+                points.push([x, y, z]);
+            }
+        }
+        if (points.length < 2) return false;
+        const outing = new Footpath({ id, from: '', to: '', points, kind: 'sidewalk', mode: 'pedestrian',
+            widthMetres: 0.75 }, this.surface);
+        const visits = this.visits.get(sidewalkId) ?? [];
+        const visit = { at: start.distance, street, outing, returnDistance: end.distance };
+        visits.push(visit);
+        this.destinations.set(id, visit);
+        this.visits.set(sidewalkId, visits.sort((a, b) => a.at - b.at));
+        this.paths.set(id, outing);
+        return true;
+    }
+
     spawn(edgeId: string, fraction: number, kind: StreetUser, variation: number): StreetAgent | undefined {
         const path = this.paths.get(edgeId);
-        if (!path || path.edge.kind !== 'sidewalk') return;
+        const destination = this.destinations.get(edgeId);
+        if (!path || path.edge.kind !== 'sidewalk' || (destination &&
+            (kind !== 'walk' || [...this.activeVisits.values()].includes(destination)))) return;
         const radius = kind === 'scooter' ? 0.34 : 0.26 + 0.07 * variation;
         let distance = path.length * fraction;
         for (const span of path.crossings) {
@@ -171,6 +213,7 @@ export class SidewalkTraffic {
                 Math.hypot(there.x - position.x, there.z - position.z) < agent.radius + other.radius + 0.19;
         })) return;
         this.agents.push(agent);
+        if (destination) this.activeVisits.set(agent, destination);
         return agent;
     }
 
@@ -178,6 +221,8 @@ export class SidewalkTraffic {
         const index = this.agents.indexOf(agent);
         if (index < 0) return;
         this.agents.splice(index, 1);
+        this.activeVisits.delete(agent);
+        this.positions.delete(agent);
         this.updateOccupancy();
     }
 
@@ -190,7 +235,12 @@ export class SidewalkTraffic {
         // Don't teleport through a corner or a red light after a long browser stall.
         const step = Math.min(delta, 0.12);
         const ordered = [...this.agents].sort((a, b) => b.distance - a.distance);
-        for (const agent of ordered) this.move(agent, step);
+        this.positions.clear();
+        for (const agent of ordered) this.positions.set(agent, this.pose(agent));
+        for (const agent of ordered) {
+            this.move(agent, step);
+            this.positions.set(agent, this.pose(agent));
+        }
         this.updateOccupancy();
     }
 
@@ -206,7 +256,12 @@ export class SidewalkTraffic {
         const path = this.paths.get(agent.edgeId)!;
         const start = agent.distance;
         const next = this.outgoing.get(path.edge.to)?.[0];
-        let limit = path.length;
+        const active = this.activeVisits.get(agent);
+        const visit = agent.kind === 'walk' && !active && this.streetAfterVisit.get(agent) !== path.edge.id
+            ? this.visits.get(path.edge.id)?.find(v => v.at >= start && (agent.side < 0.45 || agent.side > 0.84) &&
+                ![...this.activeVisits.values()].includes(v))
+            : undefined;
+        let limit = visit?.at ?? path.length;
         const waitingGap = agent.halfLength + 0.18 + (agent.side + 1) * 0.23;
         let entering: Crossing | undefined;
         if (!agent.crossing) {
@@ -217,7 +272,7 @@ export class SidewalkTraffic {
             }
         }
         if (next?.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id)) {
-            limit = Math.min(limit, Math.max(start, limit - waitingGap));
+            limit = Math.min(limit, Math.max(start, path.length - waitingGap));
         }
 
         if (path.edge.kind === 'crosswalk') {
@@ -231,15 +286,18 @@ export class SidewalkTraffic {
         const approach = Math.min(agent.pace, Math.max(0, (limit - start) * 5));
         const advance = Math.min(limit, start + approach * delta);
         const [left, right] = path.bounds(advance, agent.radius);
-        const here = this.pose(agent);
+        const here = this.positions.get(agent)!;
         const travelYaw = path.pose(start).yaw;
         const lateralSpeed = agent.kind === 'walk' ? 0.78 : 0.6;
         const drift = Math.sin(start * 0.19 + agent.side * 8) * 0.12;
         const preferred = clip(0.5 + agent.side * 0.34 + drift, 0.12, 0.88);
-        const freeTarget = path.edge.kind === 'crosswalk' ? 0 : left + (right - left) * preferred;
-        const neighbors = this.agents.filter(other => other !== agent).map(other => ({ other, position: this.pose(other) }))
-            .filter(({ position }) => Math.abs(position.y - here.y) < 0.55 &&
-                Math.abs(position.x - here.x) < 4.5 && Math.abs(position.z - here.z) < 4.5);
+        const naturalOffset = left + (right - left) * preferred;
+        const freeTarget = path.edge.kind === 'crosswalk' ? 0 : naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1);
+        const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
+        for (const [other, position] of this.positions) {
+            if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
+                Math.abs(position.x - here.x) < 4.5 && Math.abs(position.z - here.z) < 4.5) neighbors.push({ other, position });
+        }
         let distance = start;
         let offset = agent.offset;
         let best = -Infinity;
@@ -290,11 +348,29 @@ export class SidewalkTraffic {
         }
         agent.distance = distance;
 
-        if (distance < path.length || !next) return;
-        if (next.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id)) return;
+        if (visit && distance >= visit.at && Math.abs(agent.offset) < 0.085 && !agent.crossing) {
+            this.activeVisits.set(agent, visit);
+            agent.edgeId = visit.outing.edge.id;
+            agent.distance = 0;
+            agent.offset = 0;
+            return;
+        }
+        if (distance < path.length) return;
+        if (active) {
+            const joining = active.street.pose(active.returnDistance);
+            if (neighbors.some(({ position }) => Math.hypot(position.x - joining.x, position.z - joining.z) < 0.7)) return;
+            this.activeVisits.delete(agent);
+            this.streetAfterVisit.set(agent, active.street.edge.id);
+            agent.edgeId = active.street.edge.id;
+            agent.distance = active.returnDistance;
+            agent.offset = 0;
+            return;
+        }
+        if (!next || (next.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id))) return;
         const blocked = this.agents.some(other => other !== agent && other.edgeId === next.edge.id &&
             other.distance < agent.halfLength + other.halfLength + 0.18);
         if (blocked) return;
+        this.streetAfterVisit.delete(agent);
         agent.edgeId = next.edge.id;
         agent.distance = 0;
         agent.offset = 0;
