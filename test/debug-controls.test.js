@@ -1,9 +1,9 @@
 // Debug control regressions developed with ChatGPT assistance.
 const assert = require('node:assert/strict');
 
-let bindDebugControls, readSimulationSpeed;
+let bindDebugControls, readSimulationSpeed, readPedestrianCount, MAX_PEDESTRIANS;
 before(async () => {
-    ({ bindDebugControls, readSimulationSpeed } =
+    ({ bindDebugControls, readSimulationSpeed, readPedestrianCount, MAX_PEDESTRIANS } =
         await import('../node_modules/.city-tests/content/3dPortfolio/debug-controls.mjs'));
 });
 
@@ -25,6 +25,13 @@ describe('Debug form state', () => {
         controls.crowd.count.valueAsNumber = 0;
         controls.crowd.count.dispatchEvent(new Event('input'));
         assert.equal(controls.crowd.output.value, '0');
+    });
+
+    it('uses the same raised crowd limit in the debug UI and simulation', () => {
+        const source = require('node:fs').readFileSync('content/3dPortfolio/index.ejs', 'utf8');
+        assert.equal(Number(source.match(/id="pedestrian-count"[^>]*max="(\d+)"/)[1]), MAX_PEDESTRIANS);
+        assert.equal(readPedestrianCount({ valueAsNumber: 40 }), MAX_PEDESTRIANS);
+        assert.equal(readPedestrianCount({ valueAsNumber: NaN }), 6);
     });
 
     it('leaves the marker checkbox off in a fresh page', () => {

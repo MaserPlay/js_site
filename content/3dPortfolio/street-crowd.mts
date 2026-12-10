@@ -7,6 +7,7 @@ import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
 import { scooterPrototypes } from './scooter-models.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
+import { normalizePedestrianCount } from './debug-controls.mjs';
 import { cityDestinations } from './pedestrian-destinations.mjs';
 
 type Model = {
@@ -29,7 +30,7 @@ type ActorView = {
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip };
 
-const spawnFractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07];
+const spawnFractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07, 0.53, 0.84, 0.26, 0.12, 0.68, 0.39, 0.97, 0.48];
 
 function tagged(root: THREE.Object3D, id: string): THREE.Object3D | undefined {
     let found: THREE.Object3D | undefined;
@@ -53,6 +54,9 @@ export class StreetCrowd {
     private readonly riders: { agent: StreetAgent; root: THREE.Group }[] = [];
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
+    private readonly viewVolume = new THREE.Frustum();
+    private readonly viewProjection = new THREE.Matrix4();
+    private readonly animationBounds = new THREE.Sphere(new THREE.Vector3(), 1.65);
     private readonly destinations: string[] = [];
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[]) {
@@ -97,7 +101,7 @@ export class StreetCrowd {
 
     /** Change population without restarting the crossing controllers or reloading models. */
     setPopulation(count: number): void {
-        count = Number.isFinite(count) ? Math.min(16, Math.max(0, Math.round(count))) : 0;
+        count = normalizePedestrianCount(count, 0);
         while (this.views.length > count) {
             const view = this.views.pop()!;
             this.traffic.remove(view.agent);
@@ -110,7 +114,9 @@ export class StreetCrowd {
         }
         if (!this.footpaths.length || !this.prototypes.length) return;
         const slots = this.footpaths.length * spawnFractions.length;
-        for (let tries = 0; this.views.length < count && tries < slots; tries++) {
+        // Spread skeleton allocation across frames, even if the slider jumps to its maximum.
+        const target = Math.min(count, this.views.length + 2);
+        for (let tries = 0; this.views.length < target && tries < slots; tries++) {
             const index = this.spawnCursor++;
             const slot = index % slots;
             const path = this.footpaths[slot % this.footpaths.length];
@@ -151,10 +157,15 @@ export class StreetCrowd {
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
         this.traffic.update(delta);
+        this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this.viewVolume.setFromProjectionMatrix(this.viewProjection);
         for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         for (const view of this.views) {
             this.positionActor(view.agent, view.root, delta, camera, fogFar);
             if (!view.root.visible) continue;
+            this.animationBounds.center.copy(view.root.position);
+            this.animationBounds.center.y += 0.85;
+            if (!this.viewVolume.intersectsSphere(this.animationBounds)) continue;
             const action = view.agent.speed > 0.09 ? view.walk : view.idle;
             if (action !== view.active) {
                 action.reset().play();

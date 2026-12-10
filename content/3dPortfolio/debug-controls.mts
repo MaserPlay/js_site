@@ -13,9 +13,14 @@ export function readSimulationSpeed(speed: Pick<HTMLInputElement, 'valueAsNumber
     return Number.isFinite(speed.valueAsNumber) ? speed.valueAsNumber : DEFAULT_SIMULATION_SPEED;
 }
 
+// Debug stress-test ceiling, not a hardware limit (ChatGPT-assisted).
+export const MAX_PEDESTRIANS = 36;
+export function normalizePedestrianCount(count: number, fallback: number): number {
+    return Number.isFinite(count) ? Math.min(MAX_PEDESTRIANS, Math.max(0, Math.round(count))) : fallback;
+}
+
 export function readPedestrianCount(crowd: Pick<HTMLInputElement, "valueAsNumber">): number {
-    const count = crowd.valueAsNumber;
-    return Number.isFinite(count) ? Math.min(16, Math.max(0, Math.round(count))) : 6;
+    return normalizePedestrianCount(crowd.valueAsNumber, 6);
 }
 
 export function bindDebugControls({ speed, speedOutput, markers, overlay, crowd }: DebugControls, page: EventTarget): void {
