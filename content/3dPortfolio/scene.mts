@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { VehicleSetupData } from "./vehicle.mjs";
 import { fetchJson } from "./utils.mjs";
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
+import { NightLighting } from './lighting.mjs';
 
 let SContext : SceneContext
 
@@ -114,28 +115,11 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     })
 
     rContext.scene.add(gltf.scene);
-    rContext.scene.fog = new THREE.Fog( 0xb8c9d9, 100, 110 );
-
-    rContext.sky.scale.setScalar(10000);
-
-    const elevation = 30; // Высота солнца над горизонтом
-    const azimuth = 180;  // Направление солнца
-
-    const phi = THREE.MathUtils.degToRad(90 - elevation);
-    const theta = THREE.MathUtils.degToRad(azimuth);
-
-    const sun = new THREE.Vector3()
-        .setFromSphericalCoords(1, phi, theta);
-
-    rContext.sky.material.uniforms.sunPosition.value.copy(sun);
-    rContext.sky.material.uniforms[ 'rayleigh' ].value = .1
-    rContext.sky.material.uniforms[ 'cloudDensity' ].value = .1
-    
 
     SContext.projectsManager.setup()
     SContext.roadManager.setup(setup, gltf.scene)
 
-    rContext.sunlight.intensity = 1
+    const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
     rContext.camera.position.set(0, 22, 12);
     rContext.controls.target.set(0, 2, -20);
@@ -146,5 +130,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     rContext.controls.enablePan = true;
     rContext.controls.screenSpacePanning = false
 
-    viewer.addEventListener("loop", e => loop(e.delta, SContext))
+    viewer.addEventListener("loop", e => {
+        loop(e.delta, SContext);
+        const isOverview = rContext.cameraController.isOverview;
+        lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
+    });
 }

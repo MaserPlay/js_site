@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { CityCameraController } from './camera.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
@@ -59,22 +58,14 @@ export class Viewer extends EventTarget {
             const controls = new OrbitControls(camera, renderer.domElement);
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
-            const sky = new Sky();
-
-            const sunlight = new THREE.DirectionalLight("#ffffff");
 
             this.context = Object.freeze<RenderContext>({
                 camera,
                 scene,
                 controls,
-                cameraController,
-                sunlight,
-                sky
+                cameraController
             })
             const context = this.context!
-
-            scene.add(sunlight)
-            scene.add( sky );
 
             this.addRenderer(renderer);
             window.addEventListener('resize', async () => {
@@ -127,7 +118,6 @@ export class Viewer extends EventTarget {
                 timer.update(time);
                 const realDelta = timer.getDelta()
                 const modificatedDelta = setupData.simulationSpeedModificator(realDelta)
-                context.sky.material.uniforms[ 'time' ].value += modificatedDelta;
 
                 this.dispatchEvent(new ViewerLoopEvent(
                     "loop", 

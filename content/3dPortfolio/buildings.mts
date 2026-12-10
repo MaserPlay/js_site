@@ -31,6 +31,16 @@ export class ProjectBuilding implements MouseInteractible {
     isHovered(ray: THREE.Ray): boolean {
         return this.model.visible && ray.intersectsBox(this.boudingBox)
     }
+    getInteriorLighting(): { positions: THREE.Vector3[]; distance: number } | undefined {
+        const lights = this.data.interaction.point.interiorLighting;
+        if (!this.model.visible || !lights || !(lights.distance > 0)) return undefined;
+
+        this.model.updateWorldMatrix(true, false);
+        return {
+            positions: lights.positions.map(point => this.model.localToWorld(new THREE.Vector3().fromArray(point))),
+            distance: lights.distance,
+        };
+    }
     onClicked(_ray: THREE.Ray): boolean {
         const route = this.data.interaction.cameraRoute;
         const arrival = route.points.at(-1);
