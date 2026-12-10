@@ -33,6 +33,7 @@ declare global {
 
     interface ViewerEventMap {
         loop: ViewerLoopEvent;
+        beforeRender: ViewerEvent;
         resize: ViewerEvent;
     }
 

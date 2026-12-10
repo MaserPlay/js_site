@@ -139,6 +139,8 @@ export class Viewer extends EventTarget {
                 ))
                 // Updating the active camera mode developed with ChatGPT assistance.
                 cameraController.update(realDelta);
+                // Let city rendering update visibility using the final camera pose (ChatGPT-assisted).
+                this.dispatchEvent(new ViewerEvent("beforeRender"));
                 this.renders.forEach(r => r.render(scene, camera));
             });
         })().catch(NOTIFICATIONS.error);

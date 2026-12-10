@@ -63,6 +63,7 @@ function streetFixtures(city: THREE.Object3D): Fixture[] {
 }
 
 export class NightLighting {
+    readonly usesHorizontalFog: boolean;
     private readonly streetLights: THREE.SpotLight[] = [];
     private readonly roomLights: THREE.PointLight[] = [];
     private readonly streetFixtures: Fixture[];
@@ -72,7 +73,8 @@ export class NightLighting {
     constructor(scene: THREE.Scene, city: THREE.Object3D, buildings: readonly ProjectBuilding[]) {
         const night = new THREE.Color(0x101a2d);
         scene.background = night;
-        if (!installCityFog()) console.warn("Using stock fog: Three.js fog chunks have changed.");
+        this.usesHorizontalFog = installCityFog();
+        if (!this.usesHorizontalFog) console.warn("Using stock fog: Three.js fog chunks have changed.");
         scene.fog = new THREE.Fog(night, 84, 138);
 
         const ambient = new THREE.HemisphereLight(0xb4cdfd, 0x746e9b, 0.55);

@@ -11,6 +11,7 @@ import { fetchJson } from "./utils.mjs";
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
+import { StaticCityBatches } from './static-city-batches.mjs';
 
 let SContext : SceneContext
 
@@ -124,6 +125,12 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
     rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));
+    // Static draw batching and distance culling integrated with ChatGPT assistance.
+    const staticBatches = new StaticCityBatches(gltf.scene);
+    viewer.addEventListener("beforeRender", () => {
+        const fog = rContext.scene.fog;
+        staticBatches.updateFog(rContext.camera.position, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+    });
     rContext.controls.object.position.set(0, 22, 12);
     rContext.controls.target.set(0, 2, -20);
 
