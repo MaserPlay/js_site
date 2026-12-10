@@ -111,6 +111,9 @@ export class JunctionController implements RoadController {
     private readonly signalsByGroup = new Map<string, TrafficSignal[]>();
     private readonly reservations = new Map<VehicleActor, { movement: RoadEdge; releaseAtMetres: number }>();
     private readonly phases: JunctionPhase[] = [];
+    // Pedestrian occupancy shares the vehicle conflict map (ChatGPT-assisted).
+    private readonly pedestrianGroups = new Map<string, string>();
+    private occupiedCrosswalks: ReadonlySet<string> = new Set();
     private phaseIndex = 0;
     private phaseElapsed = 0;
     private time = 0;
@@ -169,7 +172,10 @@ export class JunctionController implements RoadController {
             const heads = network.data.signalHeads.filter(head => group.headIds.includes(head.id));
             this.signalsByGroup.set(group.id, heads.map(head => new TrafficSignal(head, objects)));
 
-            const pedestrian = heads.every(head => head.kind === 'pedestrian');
+            const pedestrian = heads.length > 0 && heads.every(head => head.kind === 'pedestrian');
+            if (pedestrian) for (const edgeId of group.controlledEdgeIds) {
+                if (network.getEdge(edgeId)?.kind === 'crosswalk') this.pedestrianGroups.set(edgeId, group.id);
+            }
             this.phases.push({
                 groupId: group.id,
                 state: GREEN,
@@ -180,6 +186,18 @@ export class JunctionController implements RoadController {
         }
 
         this.update(0);
+    }
+
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>): void {
+        this.occupiedCrosswalks = crossings;
+    }
+
+    canPedestrianEnter(edgeId: string): boolean {
+        const group = this.pedestrianGroups.get(edgeId);
+        const edge = this.network.getEdge(edgeId);
+        if (!group || !edge) return false;
+        const state = this.getSignalState(group);
+        return state.allowEntry && state.lamps.green === "on" && !this.hasReservedVehicle(edge);
     }
 
     setSignalOverride(states?: ReadonlyMap<string, SignalGroupState>): void {
@@ -254,6 +272,13 @@ export class JunctionController implements RoadController {
     }
 
     private isMovementOccupied(movement: RoadEdge): boolean {
+        for (const edge of this.occupiedCrosswalks) {
+            if (this.conflicts.get(movement.id)?.has(edge)) return true;
+        }
+        return this.hasReservedVehicle(movement);
+    }
+
+    private hasReservedVehicle(movement: RoadEdge): boolean {
         for (const { movement: occupied } of this.reservations.values()) {
             if (occupied.id === movement.id || occupied.to === movement.to ||
                 this.conflicts.get(movement.id)?.has(occupied.id)) return true;

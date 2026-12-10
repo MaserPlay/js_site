@@ -90,6 +90,17 @@ export class RoadSimulationManager {
         }
     }
 
+    // The pedestrians read the same controllers as the visible signals (ChatGPT-assisted).
+    canPedestrianEnter(edgeId: string): boolean {
+        return this.controllers.some(controller => controller instanceof JunctionController && controller.canPedestrianEnter(edgeId));
+    }
+
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>): void {
+        for (const controller of this.controllers) {
+            if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings);
+        }
+    }
+
     updateControllers(delta: DeltaTime): void {
         for (const controller of this.controllers) controller.update(delta);
     }

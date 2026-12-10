@@ -1,0 +1,113 @@
+// Pedestrian behavior regressions developed with ChatGPT assistance.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+let SidewalkTraffic, JunctionController, RoadNetwork;
+before(async () => {
+    ({ SidewalkTraffic } = await import('../node_modules/.city-tests/content/3dPortfolio/sidewalk-traffic.mjs'));
+    ({ JunctionController } = await import('../node_modules/.city-tests/content/3dPortfolio/road_controllers.mjs'));
+    ({ RoadNetwork } = await import('../node_modules/.city-tests/content/3dPortfolio/road_network.mjs'));
+});
+
+const makeEdge = (id, from, to, a, b, kind = 'sidewalk', widthMetres = 2.4) => ({
+    id, from, to, points: [a, b], widthMetres, kind, mode: 'pedestrian',
+});
+const sidewalk = makeEdge('street', 'a', 'b', [0, 0, 0], [0, 0, 10]);
+const crossing = makeEdge('cross', 'b', 'c', [0, 0, 10], [4, 0, 10], 'crosswalk');
+const exit = makeEdge('exit', 'c', 'd', [4, 0, 10], [4, 0, 17]);
+const input = (edges, controls = [], signalGroups = []) => ({ edges, controls, signalGroups });
+const tick = (traffic, seconds) => {
+    for (let i = 0; i < Math.round(seconds * 10); i++) traffic.update(0.1);
+};
+
+describe('Sidewalk traffic', () => {
+    it('never enters on red and finishes a crossing if green ends halfway through', () => {
+        let green = false;
+        const traffic = new SidewalkTraffic(input([sidewalk, crossing, exit]), id => id === 'cross' && green);
+        const agent = traffic.spawn('street', 0.8, 'walk', 0.5);
+        tick(traffic, 5);
+        assert.equal(agent.edgeId, 'street');
+        assert(agent.distance < 10 && agent.distance > 8);
+        assert(Math.abs(agent.speed) < 0.001);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+
+        green = true;
+        tick(traffic, 2);
+        assert.equal(agent.edgeId, 'cross');
+        assert(traffic.occupiedCrosswalks.has('cross'));
+
+        green = false;
+        tick(traffic, 5);
+        assert.equal(agent.edgeId, 'exit');
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+    });
+
+    it('respects a signal halfway along the authored sidewalk', () => {
+        const network = JSON.parse(fs.readFileSync(
+            'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
+        const id = 'edge.avenue.pedestrian.inner.east';
+        let green = false;
+        const traffic = new SidewalkTraffic(network, edge => green && edge === 'edge.y55.crosswalk.E.0');
+        const agent = traffic.spawn(id, 0.39, 'scooter', 0.4);
+        tick(traffic, 8);
+        assert.equal(agent.edgeId, id);
+        assert(agent.distance > 23 && agent.distance < 24.55);
+        assert(traffic.pose(agent).z > -49.8);
+
+        green = true;
+        tick(traffic, 1.6);
+        assert(traffic.occupiedCrosswalks.has('edge.y55.crosswalk.E.0'));
+        green = false;
+        tick(traffic, 5);
+        assert(traffic.pose(agent).z < -60.2);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+    });
+
+    it('varies position and pace within the authored width and leaves traffic paused at zero delta', () => {
+        const traffic = new SidewalkTraffic(input([sidewalk]), () => false);
+        const walker = traffic.spawn('street', 0.15, 'walk', 0.15);
+        const scooter = traffic.spawn('street', 0.35, 'scooter', 0.85);
+        const a = traffic.pose(walker), b = traffic.pose(scooter);
+        assert(a.x < 0 && b.x > 0);
+        assert(Math.abs(a.x) + walker.radius <= sidewalk.widthMetres / 2);
+        assert(Math.abs(b.x) + scooter.radius <= sidewalk.widthMetres / 2);
+        traffic.update(0);
+        assert.deepEqual(traffic.pose(scooter), b);
+        tick(traffic, 1);
+        assert(scooter.speed > walker.speed);
+        assert(traffic.pose(scooter).z > b.z);
+    });
+});
+
+describe('Pedestrian signals and vehicle conflicts', () => {
+    it('checks the actual pedestrian lamp and keeps conflicting vehicles behind the stop line', () => {
+        const vehicleApproach = { ...sidewalk, id: 'vehicleApproach', mode: 'vehicle', kind: 'lane' };
+        const vehicleMovement = { ...crossing, id: 'vehicleMovement', mode: 'vehicle', kind: 'lane' };
+        const junction = { id: 'j', movementEdgeIds: ['vehicleMovement', 'cross'], control: 'signals',
+            conflicts: [['vehicleMovement', 'cross']] };
+        const group = (id, edge) => ({ id, junctionId: 'j', headIds: [id], controlledEdgeIds: [edge] });
+        const network = new RoadNetwork({
+            edges: [vehicleApproach, vehicleMovement, crossing], controls: [],
+            signalGroups: [group('cars', 'vehicleMovement'), group('people', 'cross')],
+            signalHeads: [{ id: 'cars', kind: 'vehicle', lenses: [] }, { id: 'people', kind: 'pedestrian', lenses: [] }],
+        });
+        const controller = new JunctionController(junction, network, new Map());
+        const vehicle = { edgeId: 'vehicleApproach', nextEdgeId: 'vehicleMovement',
+            frontOverhangMetres: 0.5, rearOverhangMetres: 0.5, laneQueue: {}, totalDistanceMetres: 9,
+            distanceAlongEdgeMetres: 9 };
+        assert.equal(controller.canPedestrianEnter('cross'), false);
+        const green = { allowEntry: true, lamps: { red: 'off', amber: 'off', green: 'on' } };
+        assert.deepEqual(controller.getFeatures(vehicle, 1), []); // reserves the crossing for this vehicle
+        controller.setSignalOverride(new Map([['people', green]]));
+        assert.equal(controller.canPedestrianEnter('cross'), false);
+        controller.releaseVehicle(vehicle);
+        assert.equal(controller.canPedestrianEnter('cross'), true);
+
+        const activeCrossings = new Set(['cross']);
+        controller.setOccupiedCrosswalks(activeCrossings);
+        controller.setSignalOverride(new Map([['cars', green]]));
+        assert.equal(controller.getFeatures(vehicle, 1)[0].maxSpeedMps, 0);
+        activeCrossings.clear();
+        assert.deepEqual(controller.getFeatures(vehicle, 1), []);
+    });
+});

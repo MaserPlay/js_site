@@ -13,6 +13,7 @@ import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
+import { StreetCrowd } from './street-crowd.mjs';
 
 let SContext : SceneContext
 
@@ -141,4 +142,17 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         const isOverview = rContext.cameraController.isOverview;
         lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
     });
+
+    // Load people after the first city frame instead of blocking startup (ChatGPT-assisted).
+    viewer.addEventListener("beforeRender", () => {
+        void StreetCrowd.load(SContext.network.data, setup.initialCityPackUrl,
+            edgeId => SContext.roadManager.canPedestrianEnter(edgeId)).then(crowd => {
+            rContext.scene.add(crowd.group);
+            SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks);
+            viewer.addEventListener("loop", ({ delta }) => {
+                const fog = rContext.scene.fog;
+                crowd.update(delta, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+            });
+        }).catch(error => console.warn("Pedestrian traffic could not load:", error));
+    }, { once: true });
 }
