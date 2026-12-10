@@ -1,7 +1,11 @@
 // Sidewalk traffic and signal-aware movement developed with ChatGPT assistance.
 
 export type StreetUser = 'walk' | 'scooter';
-type Point = readonly [number, number, number];
+export type StreetPoint = readonly [number, number, number];
+type Point = StreetPoint;
+export type WalkableSurface = (x: number, z: number, referenceY: number) => number | undefined;
+type Bounds = readonly [number, number];
+const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 type Crossing = { id: string; start: number; end: number };
 export type StreetPose = { x: number; y: number; z: number; yaw: number };
 
@@ -9,13 +13,44 @@ class Footpath {
     readonly distances: number[] = [0];
     readonly crossings: Crossing[] = [];
     readonly length: number;
+    private readonly pavedWidths: Bounds[] = [];
 
-    constructor(readonly edge: RoadEdge) {
+    constructor(readonly edge: RoadEdge, private readonly surface?: WalkableSurface) {
         for (let i = 1; i < edge.points.length; i++) {
             const a = edge.points[i - 1], b = edge.points[i];
             this.distances.push(this.distances[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
         }
         this.length = this.distances.at(-1)!;
+        if (!surface || edge.kind !== 'sidewalk' || this.length <= 1) return;
+        // Find continuous pavement on each side of the route. Stop at the first gap;
+        // a second strip beyond grass or a carriageway is not part of this sidewalk.
+        const half = edge.widthMetres / 2;
+        for (let i = 0; i <= Math.ceil(this.length * 2); i++) {
+            const center = this.pose(i / 2);
+            const reach = (sign: number) => {
+                let last = 0;
+                for (let d = 0; d <= 2.45; d += 0.15) {
+                    const x = center.x + Math.cos(center.yaw) * d * sign;
+                    const z = center.z - Math.sin(center.yaw) * d * sign;
+                    if (surface(x, z, center.y) === undefined) break;
+                    last = d;
+                }
+                // The exported routes already include crossings and intentionally small seams.
+                return Math.max(last, half);
+            };
+            this.pavedWidths.push([-reach(-1), reach(1)]);
+        }
+    }
+
+    bounds(distance: number, radius: number): Bounds {
+        const half = this.edge.kind === 'crosswalk' ? Math.min(0.5, this.edge.widthMetres / 2) : this.edge.widthMetres / 2;
+        const row = distance * 2;
+        const a = this.pavedWidths[Math.floor(row)], b = this.pavedWidths[Math.ceil(row)];
+        const t = row - Math.floor(row);
+        const scale = clip(Math.min(distance, this.length - distance) / 1.65, 0, 1);
+        const left = a && b ? a[0] + (b[0] - a[0]) * t : -half;
+        const right = a && b ? a[1] + (b[1] - a[1]) * t : half;
+        return [Math.min(0, left + radius + 0.035) * scale, Math.max(0, right - radius - 0.035) * scale];
     }
 
     pose(distance: number, offset = 0): StreetPose {
@@ -30,14 +65,12 @@ class Footpath {
         const interval = this.distances[low] - this.distances[low - 1];
         const t = interval > 1e-6 ? (s - this.distances[low - 1]) / interval : 0;
         const yaw = Math.atan2(to[0] - from[0], to[2] - from[2]);
-        // Fade to the shared endpoint instead of jumping sideways when turning.
-        const lateral = offset * Math.min(1, s / 1.2, (this.length - s) / 1.2);
-        return {
-            x: from[0] + (to[0] - from[0]) * t + Math.cos(yaw) * lateral,
-            y: from[1] + (to[1] - from[1]) * t,
-            z: from[2] + (to[2] - from[2]) * t - Math.sin(yaw) * lateral,
-            yaw,
-        };
+        const x = from[0] + (to[0] - from[0]) * t + Math.cos(yaw) * offset;
+        const y = from[1] + (to[1] - from[1]) * t;
+        const z = from[2] + (to[2] - from[2]) * t - Math.sin(yaw) * offset;
+        // Roads and marked crossings keep their authored height. Follow the actual
+        // paving when stepping sideways on the sidewalk instead of floating above it.
+        return { x, y: offset && this.edge.kind === 'sidewalk' ? this.surface?.(x, z, y) ?? y : y, z, yaw };
     }
 
     project(point: Point): { distance: number; error: number } {
@@ -66,6 +99,9 @@ export interface StreetAgent {
     distance: number;
     offset: number;
     speed: number;
+    yaw: number;
+    vx: number;
+    vz: number;
     crossing: Crossing | undefined;
 }
 
@@ -75,10 +111,10 @@ export class SidewalkTraffic {
     readonly agents: StreetAgent[] = [];
     readonly occupiedCrosswalks = new Set<string>();
 
-    constructor(network: RoadNetworkData, private readonly mayCross: (edgeId: string) => boolean) {
+    constructor(network: RoadNetworkData, private readonly mayCross: (edgeId: string) => boolean, surface?: WalkableSurface) {
         for (const edge of network.edges) {
             if (edge.mode !== 'pedestrian' || edge.points.length < 2) continue;
-            const path = new Footpath(edge);
+            const path = new Footpath(edge, surface);
             if (!(path.length > 0)) continue;
             this.paths.set(edge.id, path);
             const exits = this.outgoing.get(edge.from) ?? [];
@@ -120,13 +156,20 @@ export class SidewalkTraffic {
         distance = Math.min(path.length - 0.6, Math.max(0, distance));
         if (this.agents.some(agent => agent.edgeId === edgeId && Math.abs(agent.distance - distance) < 1.25)) return;
         const side = variation * 2 - 1;
+        const [left, right] = path.bounds(distance, radius);
         const agent: StreetAgent = {
             kind, edgeId, distance, radius, side,
-            pace: kind === 'scooter' ? 2.45 + variation * 0.5 : 1.05 + variation * 0.55,
+            pace: kind === 'scooter' ? 2.35 + variation * 0.6 : 0.88 + variation * 0.88,
             halfLength: kind === 'scooter' ? 0.69 : 0.3,
-            offset: this.lateralLimit(path, radius) * side,
-            speed: 0, crossing: undefined,
+            offset: left + (right - left) * (0.12 + 0.76 * variation),
+            speed: 0, crossing: undefined, yaw: path.pose(distance).yaw, vx: 0, vz: 0,
         };
+        const position = this.pose(agent);
+        if (this.agents.some(other => {
+            const there = this.pose(other);
+            return Math.abs(there.y - position.y) < 0.5 &&
+                Math.hypot(there.x - position.x, there.z - position.z) < agent.radius + other.radius + 0.19;
+        })) return;
         this.agents.push(agent);
         return agent;
     }
@@ -139,7 +182,7 @@ export class SidewalkTraffic {
     }
 
     pose(agent: StreetAgent): StreetPose {
-        return this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset);
+        return { ...this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset), yaw: agent.yaw };
     }
 
     update(delta: number): void {
@@ -159,17 +202,12 @@ export class SidewalkTraffic {
         }
     }
 
-    private lateralLimit(path: Footpath, radius: number): number {
-        return Math.max(0, path.edge.widthMetres / 2 - radius - 0.025);
-    }
-
     private move(agent: StreetAgent, delta: number): void {
         const path = this.paths.get(agent.edgeId)!;
         const start = agent.distance;
-        const maximumOffset = this.lateralLimit(path, agent.radius);
         const next = this.outgoing.get(path.edge.to)?.[0];
         let limit = path.length;
-        const waitingGap = agent.halfLength + 0.17 + Math.abs(agent.side) * 0.32;
+        const waitingGap = agent.halfLength + 0.18 + (agent.side + 1) * 0.23;
         let entering: Crossing | undefined;
         if (!agent.crossing) {
             const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
@@ -182,24 +220,74 @@ export class SidewalkTraffic {
             limit = Math.min(limit, Math.max(start, limit - waitingGap));
         }
 
-        let targetOffset = maximumOffset * agent.side;
-        for (const other of this.agents) {
-            if (other === agent || other.edgeId !== agent.edgeId || other.distance <= start) continue;
-            const distance = other.distance - start;
-            const space = agent.halfLength + other.halfLength + 0.18;
-            const width = agent.radius + other.radius + 0.04;
-            if (distance > 2.8) continue;
-            const roomierSide = (other.offset > 0 ? -1 : 1) * maximumOffset;
-            if (Math.abs(roomierSide - other.offset) >= width) targetOffset = roomierSide;
-            if (Math.abs(agent.offset - other.offset) < width) limit = Math.min(limit, Math.max(start, other.distance - space));
+        if (path.edge.kind === 'crosswalk') {
+            for (const other of this.agents) {
+                if (other !== agent && other.edgeId === agent.edgeId && other.distance > start) {
+                    const gap = agent.halfLength + other.halfLength + 0.18;
+                    limit = Math.min(limit, Math.max(start, other.distance - gap));
+                }
+            }
         }
-        agent.offset += (targetOffset - agent.offset) * (1 - Math.exp(-delta * 2.7));
-        const approach = Math.min(agent.pace, Math.max(0, (limit - start) * 6));
-        let distance = Math.min(limit, start + approach * delta);
-        if (limit - distance < 0.015) distance = limit;
+        const approach = Math.min(agent.pace, Math.max(0, (limit - start) * 5));
+        const advance = Math.min(limit, start + approach * delta);
+        const [left, right] = path.bounds(advance, agent.radius);
+        const here = this.pose(agent);
+        const travelYaw = path.pose(start).yaw;
+        const lateralSpeed = agent.kind === 'walk' ? 0.78 : 0.6;
+        const drift = Math.sin(start * 0.19 + agent.side * 8) * 0.12;
+        const preferred = clip(0.5 + agent.side * 0.34 + drift, 0.12, 0.88);
+        const freeTarget = path.edge.kind === 'crosswalk' ? 0 : left + (right - left) * preferred;
+        const neighbors = this.agents.filter(other => other !== agent).map(other => ({ other, position: this.pose(other) }))
+            .filter(({ position }) => Math.abs(position.y - here.y) < 0.55 &&
+                Math.abs(position.x - here.x) < 4.5 && Math.abs(position.z - here.z) < 4.5);
+        let distance = start;
+        let offset = agent.offset;
+        let best = -Infinity;
+        // Try diagonal, passing and waiting moves over the paved surface; score
+        // clearance in world XZ, including actors on a nearby or opposing route.
+        for (const fraction of [1, 0.65, 0.3, 0]) {
+            const step = (advance - start) * fraction;
+            const s = limit - start - step < 0.014 && fraction === 1 ? limit : start + step;
+            const [lo, hi] = path.bounds(s, agent.radius);
+            const minOffset = Math.max(lo, agent.offset - lateralSpeed * delta);
+            const maxOffset = Math.min(hi, agent.offset + lateralSpeed * delta);
+            if (minOffset > maxOffset) continue;
+            for (const u of (path.edge.kind === 'crosswalk' ? [0] : [freeTarget, agent.offset, minOffset, maxOffset])) {
+                const lateral = clip(u, minOffset, maxOffset);
+                const there = path.pose(s, lateral);
+                let score = (s - start) / delta - Math.abs(lateral - freeTarget) * 0.21;
+                for (const { other, position } of neighbors) {
+                    const lateralGap = agent.radius + other.radius + 0.06;
+                    const foreGap = agent.halfLength + other.halfLength + 0.12;
+                    const sep = (x: number, z: number) => {
+                        const longitudinal = x * Math.sin(travelYaw) + z * Math.cos(travelYaw);
+                        const sideways = x * Math.cos(travelYaw) - z * Math.sin(travelYaw);
+                        return Math.hypot(longitudinal / foreGap, sideways / lateralGap);
+                    };
+                    const before = sep(here.x - position.x, here.z - position.z);
+                    const after = sep(there.x - position.x, there.z - position.z);
+                    if (after < Math.min(0.98, before) - 1e-4) { score = -Infinity; break; }
+                    const stepX = (there.x - here.x) / delta;
+                    const stepZ = (there.z - here.z) / delta;
+                    for (const horizon of [0.55, 1.2]) {
+                        const separation = sep(there.x - position.x + (stepX - other.vx) * horizon,
+                            there.z - position.z + (stepZ - other.vz) * horizon);
+                        score -= Math.max(0, 1.38 - separation) * 0.78;
+                    }
+                }
+                if (score > best) { distance = s; offset = lateral; best = score; }
+            }
+        }
+        agent.offset = offset;
         if (entering && distance > entering.start - waitingGap) agent.crossing = entering;
         if (agent.crossing && distance >= agent.crossing.end + agent.halfLength) agent.crossing = undefined;
-        agent.speed = (distance - start) / delta;
+        const arrived = path.pose(distance, agent.offset);
+        agent.vx = (arrived.x - here.x) / delta;
+        agent.vz = (arrived.z - here.z) / delta;
+        agent.speed = Math.hypot(agent.vx, agent.vz);
+        if (agent.speed > 0.12 && (distance > start || path.edge.kind === 'sidewalk')) {
+            agent.yaw = Math.atan2(agent.vx, agent.vz);
+        }
         agent.distance = distance;
 
         if (distance < path.length || !next) return;
@@ -209,7 +297,7 @@ export class SidewalkTraffic {
         if (blocked) return;
         agent.edgeId = next.edge.id;
         agent.distance = 0;
-        agent.offset = Math.max(-this.lateralLimit(next, agent.radius), Math.min(agent.offset, this.lateralLimit(next, agent.radius)));
+        agent.offset = 0;
         agent.crossing = undefined;
     }
 }

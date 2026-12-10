@@ -106,6 +106,38 @@ describe('Sidewalk traffic', () => {
         assert.equal(traffic.occupiedCrosswalks.size, 0);
     });
 
+    it('actually overtakes a slower walker on the paved surface even when the route width is one metre', () => {
+        const path = makeEdge('street', 'a', 'b', [0, 0, 0], [0, 0, 28], 'sidewalk', 1);
+        const traffic = new SidewalkTraffic(input([path]), () => false, (x, z) =>
+            Math.abs(x) < 1.3 && z >= 0 && z <= 28 ? 0 : undefined);
+        const slow = traffic.spawn('street', 0.26, 'walk', 0.12);
+        const quick = traffic.spawn('street', 0.20, 'walk', 0.89);
+        for (let frame = 0; frame < 110; frame++) {
+            traffic.update(0.1);
+            for (const agent of [slow, quick]) assert(Math.abs(traffic.pose(agent).x) + agent.radius <= 1.3);
+        }
+        assert(quick.distance > slow.distance + 1, [slow.distance, quick.distance]);
+        assert(quick.speed > slow.speed + 0.3);
+    });
+
+    it('spreads across the red-light approach and preserves clearance when letting people through', () => {
+        let green = false;
+        const traffic = new SidewalkTraffic(input([sidewalk, crossing, exit]), () => green);
+        const first = traffic.spawn('street', 0.77, 'walk', 0.11);
+        const second = traffic.spawn('street', 0.56, 'walk', 0.84);
+        const third = traffic.spawn('street', 0.31, 'walk', 0.5);
+        tick(traffic, 9);
+        assert([first, second, third].every(agent => agent.edgeId === 'street'));
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+        const waiting = [first, second, third].map(agent => traffic.pose(agent));
+        const grouped = waiting.some((p, i) => waiting.slice(i + 1).some(q =>
+            Math.abs(p.z - q.z) < 0.65 && Math.abs(p.x - q.x) > 0.55));
+        assert(grouped, JSON.stringify(waiting));
+        green = true;
+        tick(traffic, 15);
+        assert([first, second, third].every(agent => agent.edgeId === 'exit'));
+    });
+
     it('varies position and pace within the authored width and leaves traffic paused at zero delta', () => {
         const traffic = new SidewalkTraffic(input([sidewalk]), () => false);
         const walker = traffic.spawn('street', 0.15, 'walk', 0.15);

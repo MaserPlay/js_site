@@ -6,6 +6,7 @@ import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
 import { scooterPrototypes } from './scooter-models.mjs';
+import { walkablePavement } from './walkable-pavement.mjs';
 
 type Model = {
     id: string;
@@ -58,7 +59,7 @@ export class StreetCrowd {
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
-        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross), footpaths);
+        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)), footpaths);
         const models = scooterPrototypes(city);
         if (footpaths.length) models.forEach((root, index) => {
             const edge = footpaths[(index * 2) % footpaths.length];
@@ -150,6 +151,7 @@ export class StreetCrowd {
             const action = view.agent.speed > 0.09 ? view.walk : view.idle;
             if (action !== view.active) {
                 action.reset().play();
+                if (action === view.walk) action.time = action.getClip().duration * (view.agent.side + 1) / 2;
                 view.active.crossFadeTo(action, 0.19, false);
                 view.active = action;
             }
