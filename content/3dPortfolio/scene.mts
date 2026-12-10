@@ -94,7 +94,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         network: new RoadNetwork(roadNetwork),
         projectBuildings: await Promise.all(
             buildCatalog.models.filter(v => v.technical_name).map(async (v) => 
-                new ProjectBuilding(v, ((await loader.loadAsync(setup.initialCityPackUrl + "/" + v.url)).scene)))
+                new ProjectBuilding(v, (await loader.loadAsync(setup.initialCityPackUrl + "/" + v.url)).scene, () => rContext))
         ),
         projectsManager: new ProjectsManager(buildPlacements, () => SContext)
     }

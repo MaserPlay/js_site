@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { CityCameraController } from '../camera.mjs';
 
 declare global {
     interface RenderContext {
         readonly scene: THREE.Scene;
         readonly camera: THREE.PerspectiveCamera;
         readonly controls: OrbitControls;
+        readonly cameraController: CityCameraController;
         readonly sunlight: THREE.DirectionalLight;
         readonly sky: Sky;
     }

@@ -52,11 +52,14 @@ export function setup(viewer:Viewer) {
     })
     viewer.addEventListener("loop", (e : ViewerLoopEvent) => setDeltaTime(e.delta));
 
-    debugContext.starting_vehicles_count = Number(localStorage.getItem("starting_vehicles_count")) ?? 
-                                Number(elements.starting_vehicles_count.value)
-
-    elements.starting_vehicles_count_out.value = String(debugContext.starting_vehicles_count)
-    elements.starting_vehicles_count.value = String(debugContext.starting_vehicles_count)
+    const countInput = elements.starting_vehicles_count;
+    const savedCount = Number(localStorage.getItem("starting_vehicles_count") ?? countInput.value);
+    if (Number.isInteger(savedCount) &&
+        savedCount >= Number(countInput.min) && savedCount <= Number(countInput.max)) {
+        countInput.value = String(savedCount);
+    }
+    debugContext.starting_vehicles_count = countInput.valueAsNumber;
+    elements.starting_vehicles_count_out.value = countInput.value;
 
     debugContext.textMarkPool = Array(debugContext.starting_vehicles_count).fill(() => {
         const css2dObj = new CSS2DObject(document.createElement('div'))
@@ -68,7 +71,7 @@ export function setup(viewer:Viewer) {
 
     const debugMarkGroup = new THREE.Group()
     debugMarkGroup.name = "debugGroup"
-    debugMarkGroup.add(...debugContext.textMarkPool)
+    for (const marker of debugContext.textMarkPool) debugMarkGroup.add(marker);
     rContext.scene.add(debugMarkGroup)
 
     Object.assign(debugContext.debugRenderer.domElement.style, {

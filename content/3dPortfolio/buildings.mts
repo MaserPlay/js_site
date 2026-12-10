@@ -7,7 +7,11 @@ export class ProjectBuilding implements MouseInteractible {
     constructor(
         private readonly data: BuildingModel, 
         private readonly model: THREE.Group,
+        private readonly rContext: () => RenderContext
     ) {}
+    get modelId() {
+        return this.data.id;
+    }
     get technical_name() {
         return this.data.technical_name === null ? undefined : this.data.technical_name
     }
@@ -25,11 +29,20 @@ export class ProjectBuilding implements MouseInteractible {
         to.add(this.model)
     }
     isHovered(ray: THREE.Ray): boolean {
-        return ray.intersectsBox(this.boudingBox)
+        return this.model.visible && ray.intersectsBox(this.boudingBox)
     }
-    onClicked(ray: THREE.Ray): boolean {
-        console.log(this.technical_name)
-        return true
+    onClicked(_ray: THREE.Ray): boolean {
+        const route = this.data.interaction.cameraRoute;
+        const arrival = route.points.at(-1);
+        if (!arrival) return false;
+        const doorway = route.points.at(-2) ?? arrival;
+        this.model.updateWorldMatrix(true, false);
+        const toWorld = (point: PossibleVector3) => this.model.localToWorld(
+            new THREE.Vector3().fromArray(point)
+        );
+        return this.rContext().cameraController.enterBuilding(
+            toWorld(doorway), toWorld(arrival), toWorld(route.lookAt)
+        );
     }
 }
 
@@ -39,15 +52,9 @@ export class ProjectsManager {
         private readonly sContext: () => SceneContext
     ) {}
     setup() {
-        for (let i = 0; i < Math.min(this.placementData.buildings.length, this.sContext().projectBuildings.length); i++) {
-            const placement = this.placementData.buildings[i];
-            const building = this.sContext().projectBuildings[i];
-
-            if (!building.technical_name) {
-                continue
-            }
-
-            building.showProjectAt(placement)
+        const models = new Map(this.sContext().projectBuildings.map((building) => [building.modelId, building]));
+        for (const placement of this.placementData.buildings) {
+            models.get(placement.modelId)?.showProjectAt(placement);
         }
     }
 }

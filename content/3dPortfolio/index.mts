@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { CityCameraController } from './camera.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -8,7 +9,6 @@ import * as DEBUG from "./debug.mjs"
 const modules: Array<() => Promise<ViewerModule>> = [
     async () => await import('./debug.mjs'),
     async () => await import('./scene.mjs'),
-    async () => await import('./camera.mjs'),
 ];
 
 export class ViewerEvent extends Event {
@@ -57,6 +57,8 @@ export class Viewer extends EventTarget {
             const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight);
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
             const controls = new OrbitControls(camera, renderer.domElement);
+            const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
+            const cameraController = new CityCameraController(camera, controls, canvas, backButton);
             const sky = new Sky();
 
             const sunlight = new THREE.DirectionalLight("#ffffff");
@@ -65,6 +67,7 @@ export class Viewer extends EventTarget {
                 camera,
                 scene,
                 controls,
+                cameraController,
                 sunlight,
                 sky
             })
@@ -96,6 +99,7 @@ export class Viewer extends EventTarget {
             }
 
             canvas.addEventListener('mousemove', (e) => {
+                if (!cameraController.isOverview) return;
                 const ray = createRay(e)
                 if (this.mouseInteractibles.some(v => v.isHovered(ray))) {
                     canvas.style.cursor = "pointer"
@@ -104,6 +108,7 @@ export class Viewer extends EventTarget {
                 }
             })
             canvas.addEventListener('click', (e) => {
+                if (!cameraController.isOverview) return;
                 const ray = createRay(e)
                 this.mouseInteractibles.find(v => v.isHovered(ray))
                     ?.onClicked(ray)
@@ -128,7 +133,7 @@ export class Viewer extends EventTarget {
                     "loop", 
                     modificatedDelta
                 ))
-                controls.update();
+                cameraController.update(realDelta);
                 this.renders.forEach(r => r.render(scene, camera));
             });
         })().catch(NOTIFICATIONS.error);

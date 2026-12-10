@@ -23,6 +23,9 @@
 
 <canvas id="canvas" aria-label="<%= __(" City: 3D city") %>"></canvas>
 
+<button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
+        id="leave-building" hidden><%= getLocale() === 'ru' ? 'К виду города' : 'Back to city' %></button>
+
 <details id="debug" class="card shadow" open>
   <summary class="card-header fw-semibold">
     Debugging
