@@ -112,7 +112,7 @@ export class SidewalkTraffic {
     spawn(edgeId: string, fraction: number, kind: StreetUser, variation: number): StreetAgent | undefined {
         const path = this.paths.get(edgeId);
         if (!path || path.edge.kind !== 'sidewalk') return;
-        const radius = kind === 'scooter' ? 0.29 : 0.26 + 0.07 * variation;
+        const radius = kind === 'scooter' ? 0.34 : 0.26 + 0.07 * variation;
         let distance = path.length * fraction;
         for (const span of path.crossings) {
             if (distance > span.start - 1 && distance < span.end + 1) distance = span.start - 1.4;
@@ -123,7 +123,7 @@ export class SidewalkTraffic {
         const agent: StreetAgent = {
             kind, edgeId, distance, radius, side,
             pace: kind === 'scooter' ? 2.45 + variation * 0.5 : 1.05 + variation * 0.55,
-            halfLength: kind === 'scooter' ? 0.52 : 0.3,
+            halfLength: kind === 'scooter' ? 0.69 : 0.3,
             offset: this.lateralLimit(path, radius) * side,
             speed: 0, crossing: undefined,
         };

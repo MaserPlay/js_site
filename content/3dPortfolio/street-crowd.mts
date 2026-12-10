@@ -5,6 +5,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
+import { scooterPrototypes } from './scooter-models.mjs';
 
 type Model = {
     id: string;
@@ -47,33 +48,50 @@ export function rigHeadingCorrection(axis: unknown): number {
 export class StreetCrowd {
     readonly group = new THREE.Group();
     private readonly views: ActorView[] = [];
+    private readonly riders: { agent: StreetAgent; root: THREE.Group }[] = [];
+    private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
 
-    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[], private readonly prototypes: Prototype[]) {
+    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[]) {
         this.group.name = "Pedestrians";
     }
 
-    static async load(network: RoadNetworkData, baseUrl: string, mayCross: (edgeId: string) => boolean): Promise<StreetCrowd> {
-        const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
+    static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
+        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross), footpaths);
+        const models = scooterPrototypes(city);
+        if (footpaths.length) models.forEach((root, index) => {
+            const edge = footpaths[(index * 2) % footpaths.length];
+            const agent = crowd.traffic.spawn(edge.id, index ? 0.1 : 0.74, "scooter", index ? 0.33 : 0.71);
+            if (!agent) return;
+            const pose = crowd.traffic.pose(agent);
+            root.position.set(pose.x, pose.y, pose.z);
+            root.rotation.y = pose.yaw;
+            crowd.group.add(root);
+            crowd.riders.push({ agent, root });
+        });
+        return crowd;
+    }
+
+    async loadPedestrians(baseUrl: string): Promise<void> {
+        const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
         const loader = new GLTFLoader();
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
         await Promise.all(files.values());
-        const prototypes: Prototype[] = [];
         for (const model of catalog.models) {
             const gltf = await files.get(model.url)!;
             const source = tagged(gltf.scene, model.nodeId);
             const walk = THREE.AnimationClip.findByName(gltf.animations, model.animations.walk);
             const idle = THREE.AnimationClip.findByName(gltf.animations, model.animations.idle);
-            if (source && tagged(source, model.meshNodeId) && walk && idle) prototypes.push({ model, source, walk, idle });
+            if (source && tagged(source, model.meshNodeId) && walk && idle) this.prototypes.push({ model, source, walk, idle });
             else console.warn("Pedestrian rig or animation unavailable:", model.id);
         }
-        return new StreetCrowd(new SidewalkTraffic(network, mayCross), footpaths, prototypes);
     }
 
     /** Change population without restarting the crossing controllers or reloading models. */
     setPopulation(count: number): void {
+        count = Number.isFinite(count) ? Math.min(16, Math.max(0, Math.round(count))) : 0;
         while (this.views.length > count) {
             const view = this.views.pop()!;
             this.traffic.remove(view.agent);
@@ -125,16 +143,9 @@ export class StreetCrowd {
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
         this.traffic.update(delta);
+        for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         for (const view of this.views) {
-            const pose = this.traffic.pose(view.agent);
-            view.root.position.set(pose.x, pose.y, pose.z);
-            const angle = pose.yaw - view.root.rotation.y;
-            if (view.agent.speed > 0) {
-                view.root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-Math.min(delta, 0.12) * 9));
-            }
-            // Keep simulation running when the person is fully masked by ground fog.
-            view.root.visible = fogFar === undefined ||
-                Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) <= fogFar + 2;
+            this.positionActor(view.agent, view.root, delta, camera, fogFar);
             if (!view.root.visible) continue;
             const action = view.agent.speed > 0.09 ? view.walk : view.idle;
             if (action !== view.active) {
@@ -145,5 +156,15 @@ export class StreetCrowd {
             if (action === view.walk) view.walk.setEffectiveTimeScale(Math.max(0.25, Math.min(1.7, view.agent.speed / 1.3)));
             view.mixer.update(Math.min(delta, 0.12));
         }
+    }
+
+    private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
+        const pose = this.traffic.pose(agent);
+        root.position.set(pose.x, pose.y, pose.z);
+        const angle = pose.yaw - root.rotation.y;
+        if (agent.speed > 0) {
+            root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-Math.min(delta, 0.12) * 9));
+        }
+        root.visible = fogFar === undefined || Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) <= fogFar + 2;
     }
 }

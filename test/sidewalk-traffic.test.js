@@ -2,12 +2,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-let SidewalkTraffic, JunctionController, RoadNetwork, rigHeadingCorrection, THREE;
+let SidewalkTraffic, JunctionController, RoadNetwork, rigHeadingCorrection, scooterPrototypes, THREE;
 before(async () => {
     ({ SidewalkTraffic } = await import('../node_modules/.city-tests/content/3dPortfolio/sidewalk-traffic.mjs'));
     ({ JunctionController } = await import('../node_modules/.city-tests/content/3dPortfolio/road_controllers.mjs'));
     ({ RoadNetwork } = await import('../node_modules/.city-tests/content/3dPortfolio/road_network.mjs'));
     ({ rigHeadingCorrection } = await import('../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs'));
+    ({ scooterPrototypes } = await import('../node_modules/.city-tests/content/3dPortfolio/scooter-models.mjs'));
     THREE = await import('three');
 });
 
@@ -37,6 +38,28 @@ describe('Pedestrian model heading', () => {
             const corrected = new THREE.Vector3(...source).applyAxisAngle(up, rigHeadingCorrection(axis));
             assert(corrected.distanceTo(forward) < 1e-6);
         }
+    });
+});
+
+describe('Authored scooter models', () => {
+    it('reuses the rider pose, helmet and vehicle without their world placement', () => {
+        const city = new THREE.Group();
+        const make = (name, x) => {
+            const object = new THREE.Group();
+            object.name = 'RIDER_v15_\u2022_scooter_6_\u2022_' + name;
+            object.position.set(x, 0, 100);
+            city.add(object);
+            return object;
+        };
+        const vehicle = make('vehicle', 200);
+        const person = make('person', 200.25);
+        make('helmet', 200.25);
+        const [model] = scooterPrototypes(city);
+        assert.equal(model.children.length, 3);
+        assert.deepEqual(model.children[0].position.toArray(), [0, 0, 0]);
+        assert.deepEqual(model.children[1].position.toArray(), [0.25, 0, 0]);
+        assert.equal(vehicle.parent, city);
+        assert.equal(person.parent, city);
     });
 });
 
