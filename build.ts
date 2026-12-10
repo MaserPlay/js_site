@@ -137,6 +137,7 @@ function runServer() {
 }
 
 
+// Browser-only minification and import rewriting developed with ChatGPT assistance.
 const jsExt = /\.(m?js)$/;
 const minJsExt = /\.min\.(m?js)$/;
 const minPathFor = (file: string) => file.replace(jsExt, '.min.$1');
@@ -313,6 +314,7 @@ function clearBuildDir() {
     watcher.on("add", onChange)
     watcher.on("change", onChange)
 
+    // Refreshing the minified module graph developed with ChatGPT assistance.
     let minifyTimer: ReturnType<typeof setTimeout> | undefined;
     let minifyQueue = Promise.resolve();
 

@@ -120,6 +120,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     SContext.projectsManager.setup()
     SContext.roadManager.setup(setup, gltf.scene)
 
+    // Night lights and overview colliders integrated with ChatGPT assistance.
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
     rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));

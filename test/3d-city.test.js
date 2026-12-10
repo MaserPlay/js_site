@@ -1,3 +1,4 @@
+// City unit tests developed with ChatGPT assistance.
 const assert = require('node:assert/strict');
 
 let THREE, CityCameraController, OverviewCollision, NightLighting;

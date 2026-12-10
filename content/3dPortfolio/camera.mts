@@ -1,3 +1,4 @@
+// Camera modes and transitions developed with ChatGPT assistance.
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OverviewCollision } from './overview-collision.mjs';

@@ -9,6 +9,7 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly model: THREE.Group,
         private readonly rContext: () => RenderContext
     ) {}
+    // Model-ID lookup for project placement added with ChatGPT assistance.
     get modelId() {
         return this.data.id;
     }
@@ -28,6 +29,7 @@ export class ProjectBuilding implements MouseInteractible {
     addTo(to: THREE.Group) {
         to.add(this.model)
     }
+    // Visibility gating, light markers and entry route developed with ChatGPT assistance.
     isHovered(ray: THREE.Ray): boolean {
         return this.model.visible && ray.intersectsBox(this.boudingBox)
     }
@@ -62,6 +64,7 @@ export class ProjectsManager {
         private readonly sContext: () => SceneContext
     ) {}
     setup() {
+        // Placement by exported model ID developed with ChatGPT assistance.
         const models = new Map(this.sContext().projectBuildings.map((building) => [building.modelId, building]));
         for (const placement of this.placementData.buildings) {
             models.get(placement.modelId)?.showProjectAt(placement);

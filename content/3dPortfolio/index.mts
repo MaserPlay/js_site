@@ -55,6 +55,7 @@ export class Viewer extends EventTarget {
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight);
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            // Camera controller integration developed with ChatGPT assistance.
             const controls = new OrbitControls(camera.clone(), renderer.domElement);
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
@@ -89,6 +90,7 @@ export class Viewer extends EventTarget {
                 return this.raycaster.ray
             }
 
+            // Disabling building selection outside overview developed with ChatGPT assistance.
             canvas.addEventListener('mousemove', (e) => {
                 if (!cameraController.isOverview) return;
                 const ray = createRay(e)
@@ -123,6 +125,7 @@ export class Viewer extends EventTarget {
                     "loop", 
                     modificatedDelta
                 ))
+                // Updating the active camera mode developed with ChatGPT assistance.
                 cameraController.update(realDelta);
                 this.renders.forEach(r => r.render(scene, camera));
             });

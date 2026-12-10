@@ -1,3 +1,4 @@
+// Night lighting developed with ChatGPT assistance.
 import * as THREE from 'three';
 import type { ProjectBuilding } from './buildings.mjs';
 

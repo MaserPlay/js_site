@@ -7,6 +7,7 @@ declare global {
         readonly scene: THREE.Scene;
         readonly camera: THREE.PerspectiveCamera;
         readonly controls: OrbitControls;
+        // Camera context integration developed with ChatGPT assistance.
         readonly cameraController: CityCameraController;
     }
 

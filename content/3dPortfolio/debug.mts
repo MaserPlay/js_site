@@ -52,6 +52,7 @@ export function setup(viewer:Viewer) {
     })
     viewer.addEventListener("loop", (e : ViewerLoopEvent) => setDeltaTime(e.delta));
 
+    // First-run traffic default fixed with ChatGPT assistance.
     const countInput = elements.starting_vehicles_count;
     const savedCount = Number(localStorage.getItem("starting_vehicles_count") ?? countInput.value);
     if (Number.isInteger(savedCount) &&
@@ -71,6 +72,7 @@ export function setup(viewer:Viewer) {
 
     const debugMarkGroup = new THREE.Group()
     debugMarkGroup.name = "debugGroup"
+    // Empty marker group handling fixed with ChatGPT assistance.
     for (const marker of debugContext.textMarkPool) debugMarkGroup.add(marker);
     rContext.scene.add(debugMarkGroup)
 
