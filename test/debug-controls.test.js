@@ -34,11 +34,11 @@ describe('Debug form state', () => {
         assert.doesNotMatch(input[0], /\bchecked\b/);
     });
 
-    it('uses the slider and checkbox values on startup, even without events', () => {
+    it('starts the simulation at 1x despite a previously restored slider value', () => {
         const controls = fixture(0.5, false);
         bindDebugControls(controls, new EventTarget());
-        assert.equal(controls.speedOutput.value, '0.5\u00d7');
-        assert.equal(readSimulationSpeed(controls.speed), 0.5);
+        assert.equal(controls.speedOutput.value, '1\u00d7');
+        assert.equal(readSimulationSpeed(controls.speed), 1);
         assert.equal(controls.overlay.hidden, true);
     });
 
@@ -51,8 +51,11 @@ describe('Debug form state', () => {
         controls.speed.valueAsNumber = 0.5;
         controls.markers.checked = false;
         page.dispatchEvent(new Event('pageshow'));
-        assert.equal(controls.speedOutput.value, '0.5\u00d7');
+        assert.equal(controls.speedOutput.value, '1\u00d7');
         assert.equal(controls.overlay.hidden, true);
+        controls.speed.valueAsNumber = 0.5;
+        page.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+        assert.equal(controls.speedOutput.value, '0.5\u00d7');
 
         controls.speed.valueAsNumber = 3;
         controls.speed.dispatchEvent(new Event('input'));

@@ -7,8 +7,10 @@ type DebugControls = {
     crowd?: { count: HTMLInputElement; output: HTMLOutputElement };
 };
 
+const DEFAULT_SIMULATION_SPEED = 1;
+
 export function readSimulationSpeed(speed: Pick<HTMLInputElement, 'valueAsNumber'>): number {
-    return Number.isFinite(speed.valueAsNumber) ? speed.valueAsNumber : 1;
+    return Number.isFinite(speed.valueAsNumber) ? speed.valueAsNumber : DEFAULT_SIMULATION_SPEED;
 }
 
 export function readPedestrianCount(crowd: Pick<HTMLInputElement, "valueAsNumber">): number {
@@ -28,7 +30,9 @@ export function bindDebugControls({ speed, speedOutput, markers, overlay, crowd 
     speed.addEventListener('input', syncSpeed);
     markers.addEventListener('change', syncMarkers);
     crowd?.count.addEventListener("input", syncCrowd);
-    // Browsers can restore form values without dispatching input or change.
-    page.addEventListener('pageshow', sync);
-    sync();
+    // A fresh run always starts at 1x, even if the browser restores an old range value.
+    // Back/forward cache resumes the same run and keeps the selected speed.
+    const start = () => { speed.valueAsNumber = DEFAULT_SIMULATION_SPEED; sync(); };
+    page.addEventListener('pageshow', event => (event as PageTransitionEvent).persisted ? sync() : start());
+    start();
 }
