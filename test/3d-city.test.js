@@ -1,13 +1,14 @@
 // City unit tests developed with ChatGPT assistance.
 const assert = require('node:assert/strict');
 
-let THREE, CityCameraController, OverviewCollision, NightLighting;
+let THREE, CityCameraController, OverviewCollision, NightLighting, installCityFog;
 
 before(async () => {
     THREE = await import('three');
     ({ CityCameraController } = await import('../node_modules/.city-tests/content/3dPortfolio/camera.mjs'));
     ({ OverviewCollision } = await import('../node_modules/.city-tests/content/3dPortfolio/overview-collision.mjs'));
     ({ NightLighting } = await import('../node_modules/.city-tests/content/3dPortfolio/lighting.mjs'));
+    ({ installCityFog } = await import('../node_modules/.city-tests/content/3dPortfolio/city-fog.mjs'));
 });
 
 const vector = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -156,5 +157,16 @@ describe('Night lighting', () => {
         assert.equal(active.length, 1);
         assert(active[0].position.equals(position));
         assert.equal(active[0].distance, 9);
+    });
+});
+
+describe('City fog shader', () => {
+    it('uses the world-horizontal offset and applies the patch only once', () => {
+        assert(installCityFog());
+        assert.match(THREE.ShaderChunk.fog_vertex, /vCityFogOffsetXZ = \(mvPosition\.xyz \* mat3\(viewMatrix\)\)\.xz/);
+        assert.match(THREE.ShaderChunk.fog_fragment, /float cityFogDepth = length\(vCityFogOffsetXZ\)/);
+        const fragment = THREE.ShaderChunk.fog_fragment;
+        assert(installCityFog());
+        assert.equal(THREE.ShaderChunk.fog_fragment, fragment);
     });
 });
