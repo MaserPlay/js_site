@@ -10,6 +10,7 @@ import { VehicleSetupData } from "./vehicle.mjs";
 import { fetchJson } from "./utils.mjs";
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
+import { OverviewCollision } from './overview-collision.mjs';
 
 let SContext : SceneContext
 
@@ -121,7 +122,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
 
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
-    rContext.camera.position.set(0, 22, 12);
+    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));
+    rContext.controls.object.position.set(0, 22, 12);
     rContext.controls.target.set(0, 2, -20);
 
     rContext.controls.maxPolarAngle = THREE.MathUtils.degToRad(90);

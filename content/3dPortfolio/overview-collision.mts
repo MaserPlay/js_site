@@ -1,0 +1,113 @@
+import * as THREE from 'three';
+import type { ProjectBuilding } from './buildings.mjs';
+
+const clearance = 0.6;
+const down = new THREE.Vector3(0, -1, 0);
+const wallMaterial = /\/\s*(?:urban_wall|identity_wall|civic_wall)(?:\s*\/|$)/i;
+const roadMaterial = /\/\s*(?:road_asphalt|road_sidewalk|road_path)(?:\s*\/|$)/i;
+
+type Surface = { mesh: THREE.Mesh; bounds: THREE.Box3 };
+
+/** Only the overview uses these world-space colliders. The authored indoor routes do not. */
+export class OverviewCollision {
+    private readonly buildings: THREE.Box3[] = [];
+    private readonly roads: Surface[] = [];
+    private readonly raycaster = new THREE.Raycaster();
+    private readonly hits: THREE.Intersection[] = [];
+    private readonly ray = new THREE.Ray();
+    private readonly direction = new THREE.Vector3();
+    private readonly hit = new THREE.Vector3();
+    private rayTop = 0;
+
+    constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[]) {
+        city.updateWorldMatrix(true, true);
+        for (const project of projects) {
+            if (!project.boudingBox.isEmpty()) this.addBuilding(project.boudingBox.clone());
+        }
+
+        city.traverse(object => {
+            if (object.userData.web_role === 'building') {
+                this.addBuilding(new THREE.Box3().setFromObject(object));
+            }
+            if (!(object instanceof THREE.Mesh)) return;
+
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            if (materials.some(material => wallMaterial.test(material.name))) {
+                this.addBuilding(new THREE.Box3().setFromObject(object));
+            }
+            if (materials.some(material => roadMaterial.test(material.name))) {
+                const bounds = new THREE.Box3().setFromObject(object);
+                if (bounds.isEmpty()) return;
+                this.roads.push({ mesh: object, bounds });
+                this.rayTop = Math.max(this.rayTop, bounds.max.y + clearance);
+            }
+        });
+    }
+
+    private addBuilding(bounds: THREE.Box3): void {
+        if (!bounds.isEmpty() && bounds.max.y - bounds.min.y > 1) {
+            this.buildings.push(bounds.expandByScalar(clearance));
+        }
+    }
+
+    resolve(wanted: THREE.Vector3, orbitTarget: THREE.Vector3, position: THREE.Vector3): void {
+        position.copy(wanted);
+        this.raiseAboveRoad(position);
+
+        // A displacement away from one building may run into its neighbour.
+        for (let pass = 0; pass < 4; pass++) {
+            const blocker = this.buildings.find(bounds => bounds.containsPoint(position));
+            if (!blocker) break;
+            this.moveOutside(blocker, orbitTarget, position);
+            this.raiseAboveRoad(position);
+        }
+
+        // If several touching boxes still overlap, go above their roofs rather than render inside.
+        if (this.buildings.some(bounds => bounds.containsPoint(position))) {
+            for (const building of this.buildings) {
+                if (position.x >= building.min.x && position.x <= building.max.x &&
+                    position.z >= building.min.z && position.z <= building.max.z) {
+                    position.y = Math.max(position.y, building.max.y + 0.01);
+                }
+            }
+        }
+    }
+
+    private moveOutside(bounds: THREE.Box3, target: THREE.Vector3, position: THREE.Vector3): void {
+        this.direction.subVectors(position, target);
+        if (!bounds.containsPoint(target) && this.direction.lengthSq() > 0) {
+            this.ray.set(target, this.direction.normalize());
+            if (this.ray.intersectBox(bounds, this.hit)) {
+                position.copy(this.hit).addScaledVector(this.direction, -0.02);
+                return;
+            }
+        }
+
+        // The orbit target itself can be inside a façade when panning near the avenue.
+        // Leave via the nearest side or the roof, never by dropping under the building.
+        const x = position.x < (bounds.min.x + bounds.max.x) / 2 ? bounds.min.x - 0.02 : bounds.max.x + 0.02;
+        const z = position.z < (bounds.min.z + bounds.max.z) / 2 ? bounds.min.z - 0.02 : bounds.max.z + 0.02;
+        const roof = bounds.max.y + 0.02;
+        const dx = Math.abs(position.x - x);
+        const dz = Math.abs(position.z - z);
+        if (roof - position.y <= Math.min(dx, dz)) position.y = roof;
+        else if (dx <= dz) position.x = x;
+        else position.z = z;
+    }
+
+    private raiseAboveRoad(position: THREE.Vector3): void {
+        position.y = Math.max(position.y, clearance);
+        this.raycaster.ray.origin.set(position.x, this.rayTop, position.z);
+        this.raycaster.ray.direction.copy(down);
+        this.raycaster.far = this.rayTop - position.y + clearance;
+        this.hits.length = 0;
+        for (const { mesh, bounds } of this.roads) {
+            if (position.y >= bounds.max.y + clearance ||
+                position.x < bounds.min.x || position.x > bounds.max.x ||
+                position.z < bounds.min.z || position.z > bounds.max.z) continue;
+            // Many road segments share one GLB mesh. Test the actual deck, not the rectangle.
+            mesh.raycast(this.raycaster, this.hits);
+        }
+        for (const hit of this.hits) position.y = Math.max(position.y, hit.point.y + clearance);
+    }
+}

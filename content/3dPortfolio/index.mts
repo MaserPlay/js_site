@@ -55,7 +55,7 @@ export class Viewer extends EventTarget {
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight);
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-            const controls = new OrbitControls(camera, renderer.domElement);
+            const controls = new OrbitControls(camera.clone(), renderer.domElement);
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { OverviewCollision } from './overview-collision.mjs';
 
 const allowedArea = new THREE.Box3(
     new THREE.Vector3(-12, 2, -110),
@@ -33,6 +34,7 @@ export class CityCameraController {
     private readonly look = new THREE.Euler(0, 0, 0, 'YXZ');
     private readonly panTarget = new THREE.Vector3();
     private readonly panCorrection = new THREE.Vector3();
+    private overviewCollision?: OverviewCollision;
 
     constructor(
         private readonly camera: THREE.PerspectiveCamera,
@@ -42,7 +44,7 @@ export class CityCameraController {
     ) {
         this.orbit.addEventListener('change', () => {
             allowedArea.clampPoint(this.orbit.target, this.panTarget);
-            this.camera.position.add(this.panCorrection.subVectors(this.panTarget, this.orbit.target));
+            this.orbit.object.position.add(this.panCorrection.subVectors(this.panTarget, this.orbit.target));
             this.orbit.target.copy(this.panTarget);
         });
 
@@ -78,6 +80,10 @@ export class CityCameraController {
                 event.preventDefault();
             }
         });
+    }
+
+    setOverviewCollision(collision: OverviewCollision): void {
+        this.overviewCollision = collision;
     }
 
     get isOverview() {
@@ -121,6 +127,18 @@ export class CityCameraController {
         const mode = this.mode;
         if (mode.kind === 'overview') {
             this.orbit.update(delta);
+            const view = this.orbit.object;
+            if (this.overviewCollision) {
+                this.overviewCollision.resolve(view.position, this.orbit.target, this.camera.position);
+            } else {
+                this.camera.position.copy(view.position);
+            }
+
+            if (this.camera.position.equals(view.position)) {
+                this.camera.quaternion.copy(view.quaternion);
+            } else {
+                this.camera.lookAt(this.orbit.target);
+            }
         } else if (mode.kind === 'transition' && this.overview) {
             mode.elapsed += delta;
             const eased = this.transitionProgress(mode);
