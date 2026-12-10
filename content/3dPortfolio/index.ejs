@@ -63,6 +63,16 @@
     </section>
     <section>
       <dl class="row small mb-0">
+        <%# Live crowd density control developed with ChatGPT assistance. %>
+        <dt class="col-7"><label for="pedestrian-count">Плотность толпы</label></dt>
+        <dd class="col-5 text-end">
+          <input id="pedestrian-count" class="form-range flex-grow-1" type="range" min="0" max="16" step="1" value="6">
+          <output for="pedestrian-count" class="text-nowrap" style="min-width: 3rem">6</output>
+        </dd>
+      </dl>
+    </section>
+    <section>
+      <dl class="row small mb-0">
         <dt class="col-7">Debug markers</dt>
         <dd class="col-5 text-end">
           <%# Debug labels are opt-in with ChatGPT assistance. %>

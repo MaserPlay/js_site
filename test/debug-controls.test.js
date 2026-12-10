@@ -17,6 +17,16 @@ function fixture(valueAsNumber, checked) {
 }
 
 describe('Debug form state', () => {
+    it('synchronizes the crowd count on load and on input without reloading', () => {
+        const controls = fixture(1, false);
+        controls.crowd = { count: Object.assign(new EventTarget(), { valueAsNumber: 6 }), output: { value: '' } };
+        bindDebugControls(controls, new EventTarget());
+        assert.equal(controls.crowd.output.value, '6');
+        controls.crowd.count.valueAsNumber = 0;
+        controls.crowd.count.dispatchEvent(new Event('input'));
+        assert.equal(controls.crowd.output.value, '0');
+    });
+
     it('leaves the marker checkbox off in a fresh page', () => {
         const source = require('node:fs').readFileSync('content/3dPortfolio/index.ejs', 'utf8');
         const input = source.match(/<input\b[^>]*\bid="debug-labels"[^>]*>/);

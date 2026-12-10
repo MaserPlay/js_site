@@ -143,16 +143,23 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
     });
 
-    // Load people after the first city frame instead of blocking startup (ChatGPT-assisted).
-    viewer.addEventListener("beforeRender", () => {
-        void StreetCrowd.load(SContext.network.data, setup.initialCityPackUrl,
-            edgeId => SContext.roadManager.canPedestrianEnter(edgeId)).then(crowd => {
-            rContext.scene.add(crowd.group);
-            SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks);
-            viewer.addEventListener("loop", ({ delta }) => {
-                const fog = rContext.scene.fog;
-                crowd.update(delta, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
-            });
-        }).catch(error => console.warn("Pedestrian traffic could not load:", error));
-    }, { once: true });
+    // Apply the live pedestrian count without reloading the city (ChatGPT-assisted).
+    let crowd: StreetCrowd | undefined;
+    let crowdLoadStarted = false;
+    viewer.addEventListener("loop", ({ delta }) => {
+        const count = setup.pedestrianCountGetter();
+        if (crowd) {
+            crowd.setPopulation(count);
+            const fog = rContext.scene.fog;
+            crowd.update(delta, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+        } else if (count > 0 && !crowdLoadStarted) {
+            crowdLoadStarted = true;
+            void StreetCrowd.load(SContext.network.data, setup.initialCityPackUrl,
+                edgeId => SContext.roadManager.canPedestrianEnter(edgeId)).then(loaded => {
+                crowd = loaded;
+                rContext.scene.add(loaded.group);
+                SContext.roadManager.setOccupiedCrosswalks(loaded.traffic.occupiedCrosswalks);
+            }).catch(error => console.warn("Pedestrian traffic could not load:", error));
+        }
+    });
 }

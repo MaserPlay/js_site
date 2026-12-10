@@ -165,5 +165,6 @@ export const viewer = new Viewer({
     canvasSelector: "#canvas", 
     initialCityPackUrl: "exports/actors-runtime-candidate-v13-native-vehicles",
     simulationSpeedModificator: DEBUG.modificateDelta,
-    startingVehiclesCountGetter: DEBUG.getStartingVehiclesCount
+    startingVehiclesCountGetter: DEBUG.getStartingVehiclesCount,
+    pedestrianCountGetter: DEBUG.getPedestrianCount
 })

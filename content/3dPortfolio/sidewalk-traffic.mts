@@ -131,6 +131,13 @@ export class SidewalkTraffic {
         return agent;
     }
 
+    remove(agent: StreetAgent): void {
+        const index = this.agents.indexOf(agent);
+        if (index < 0) return;
+        this.agents.splice(index, 1);
+        this.updateOccupancy();
+    }
+
     pose(agent: StreetAgent): StreetPose {
         return this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset);
     }
@@ -141,8 +148,12 @@ export class SidewalkTraffic {
         const step = Math.min(delta, 0.12);
         const ordered = [...this.agents].sort((a, b) => b.distance - a.distance);
         for (const agent of ordered) this.move(agent, step);
+        this.updateOccupancy();
+    }
+
+    private updateOccupancy(): void {
         this.occupiedCrosswalks.clear();
-        for (const agent of ordered) {
+        for (const agent of this.agents) {
             if (agent.crossing) this.occupiedCrosswalks.add(agent.crossing.id);
             else if (this.paths.get(agent.edgeId)!.edge.kind === 'crosswalk') this.occupiedCrosswalks.add(agent.edgeId);
         }

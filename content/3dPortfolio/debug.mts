@@ -3,7 +3,7 @@ import { Viewer, ViewerLoopEvent } from "./index.mjs";
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as THREE from 'three';
 import { VehicleActor } from "./vehicle.mjs";
-import { bindDebugControls, readSimulationSpeed } from "./debug-controls.mjs";
+import { bindDebugControls, readSimulationSpeed, readPedestrianCount } from "./debug-controls.mjs";
 
 const elements = {
     debug_fps: $<HTMLElement>("#debug-fps")[0]!,
@@ -11,6 +11,8 @@ const elements = {
     simulation_speed_out: $<HTMLOutputElement>('output[for="simulation-speed"]')[0]!,
     starting_vehicles_count: $<HTMLInputElement>("#starting-vehicles-count")[0]!,
     starting_vehicles_count_out: $<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")[0]!,
+    pedestrian_count: $<HTMLInputElement>("#pedestrian-count")[0]!,
+    pedestrian_count_out: $<HTMLOutputElement>('output[for="pedestrian-count"]')[0]!,
     simulation_pause: $<HTMLButtonElement>("#simulation-pause")[0]!,
     debug_markers: $<HTMLInputElement>("#debug-labels")[0]!
 }
@@ -31,6 +33,10 @@ function updateFrameRate(frameDelta: DeltaTime) {
 
 export function modificateDelta(delta:DeltaTime) {
     return readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled)
+}
+
+export function getPedestrianCount(): number {
+    return readPedestrianCount(elements.pedestrian_count);
 }
 
 export function getStartingVehiclesCount() {
@@ -86,6 +92,7 @@ export function setup(viewer:Viewer) {
         speed: elements.simulation_speed,
         speedOutput: elements.simulation_speed_out,
         markers: elements.debug_markers,
+        crowd: { count: elements.pedestrian_count, output: elements.pedestrian_count_out },
         overlay,
     }, window);
     document.body.append(overlay);

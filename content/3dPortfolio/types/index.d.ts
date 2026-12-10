@@ -20,6 +20,7 @@ declare global {
         readonly canvasSelector: string;
         readonly initialCityPackUrl: string;
         readonly startingVehiclesCountGetter: () => number
+        readonly pedestrianCountGetter: () => number
         readonly simulationSpeedModificator: (DeltaTime) => DeltaTime
     }
 
