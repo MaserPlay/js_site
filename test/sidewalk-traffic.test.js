@@ -106,6 +106,47 @@ describe('Sidewalk traffic', () => {
         assert.equal(traffic.occupiedCrosswalks.size, 0);
     });
 
+    it('faces straight through the mapped Y55 zebra even with a crowd on its approach', () => {
+        const network = JSON.parse(fs.readFileSync(
+            'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
+        const paths = network.edges.filter(e => e.mode === 'pedestrian' && e.kind === 'sidewalk');
+        const fractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07, 0.53, 0.84, 0.26, 0.12, 0.68, 0.39, 0.97, 0.48];
+        let green = false;
+        const traffic = new SidewalkTraffic(network, () => green);
+        for (let i = 0; i < paths.length * fractions.length && traffic.agents.length < 18; i++) {
+            traffic.spawn(paths[i % paths.length].id, fractions[Math.floor(i / paths.length)],
+                'walk', (0.19 + i * 0.61803398875) % 1);
+        }
+        let crossingSteps = 0;
+        for (let frame = 0; frame < 60 * 22; frame++) {
+            green = frame >= 11 * 60;
+            traffic.update(1 / 60);
+            for (const agent of traffic.agents) {
+                if (agent.edgeId !== 'edge.avenue.pedestrian.inner.east' || agent.speed < 0.12) continue;
+                const p = traffic.pose(agent);
+                if (p.z > -51 || p.z < -59) continue;
+                assert(Math.abs(Math.sin(p.yaw)) < 0.06, `yaw ${p.yaw} at ${p.z}`);
+                crossingSteps++;
+            }
+        }
+        assert(crossingSteps > 60);
+    });
+
+    it('holds a settled red-light pose even as more walkers approach', () => {
+        const traffic = new SidewalkTraffic(input([sidewalk, crossing, exit]), () => false);
+        const lead = traffic.spawn('street', 0.8, 'walk', 0.36);
+        tick(traffic, 5);
+        const waiting = traffic.pose(lead);
+        assert.equal(lead.speed, 0);
+        const follower = traffic.spawn('street', 0.75, 'walk', 0.91);
+        assert(follower);
+        for (let i = 0; i < 180; i++) {
+            traffic.update(1 / 60);
+            assert.deepEqual(traffic.pose(lead), waiting);
+            assert.equal(lead.speed, 0);
+        }
+    });
+
     it('walks an optional paved detour, rejoins the sidewalk, and rejects a disconnected destination', () => {
         const path = makeEdge('street', 'a', 'b', [0, 0, 0], [0, 0, 25], 'sidewalk', 2);
         const traffic = new SidewalkTraffic(input([path]), () => false, (x, z) =>

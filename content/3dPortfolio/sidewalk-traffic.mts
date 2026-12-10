@@ -280,17 +280,29 @@ export class SidewalkTraffic {
         let limit = visit?.at ?? path.length;
         const waitingGap = agent.halfLength + 0.18 + (agent.side + 1) * 0.23;
         let entering: Crossing | undefined;
+        let waitingForGreen = false;
         if (!agent.crossing) {
             const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
             if (upcoming && start + agent.pace * delta >= upcoming.start - waitingGap) {
                 if (this.mayCross(upcoming.id)) entering = upcoming;
-                else limit = Math.min(limit, Math.max(start, upcoming.start - waitingGap));
+                else {
+                    waitingForGreen = true;
+                    limit = Math.min(limit, Math.max(start, upcoming.start - waitingGap));
+                }
             }
         }
         if (next?.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id)) {
+            waitingForGreen = start >= path.length - waitingGap - 0.014;
             limit = Math.min(limit, Math.max(start, path.length - waitingGap));
         }
+        // Once settled at red, don't "walk" sideways to improve a clearance score.
+        if (waitingForGreen && limit - start < 0.014) {
+            agent.speed = agent.vx = agent.vz = 0;
+            return;
+        }
 
+        const onCrossing = path.edge.kind === 'crosswalk' || (!!agent.crossing &&
+            start >= agent.crossing.start && start < agent.crossing.end);
         const merging = path.edge.kind === 'crosswalk' || !!agent.crossing ||
             (start > path.length - 2.45 && (!next || next.edge.kind !== 'crosswalk' || this.mayCross(next.edge.id)));
         if (merging) {
@@ -332,7 +344,11 @@ export class SidewalkTraffic {
             const minOffset = Math.max(lo, agent.offset - lateralSpeed * delta);
             const maxOffset = Math.min(hi, agent.offset + lateralSpeed * delta);
             if (minOffset > maxOffset) continue;
-            for (const u of (path.edge.kind === 'crosswalk' ? [0] : [freeTarget, agent.offset, minOffset, maxOffset])) {
+            // The same zebra can also be represented by a span on a sidewalk edge.
+            // In either encoding, stop trying alternate passing lanes in the road.
+            const targets = onCrossing ? (s > start ? [0, agent.offset] : [agent.offset])
+                : [freeTarget, agent.offset, minOffset, maxOffset];
+            for (const u of targets) {
                 const lateral = clip(u, minOffset, maxOffset);
                 const there = path.pose(s, lateral);
                 let score = (s - start) / delta - Math.abs(lateral - freeTarget) * 0.21;
@@ -365,7 +381,9 @@ export class SidewalkTraffic {
         agent.vx = (arrived.x - here.x) / delta;
         agent.vz = (arrived.z - here.z) / delta;
         agent.speed = Math.hypot(agent.vx, agent.vz);
-        if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
+        if (onCrossing) {
+            if (distance > start) agent.yaw = arrived.yaw;
+        } else if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
         agent.distance = distance;
