@@ -2,11 +2,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-let SidewalkTraffic, JunctionController, RoadNetwork;
+let SidewalkTraffic, JunctionController, RoadNetwork, rigHeadingCorrection, THREE;
 before(async () => {
     ({ SidewalkTraffic } = await import('../node_modules/.city-tests/content/3dPortfolio/sidewalk-traffic.mjs'));
     ({ JunctionController } = await import('../node_modules/.city-tests/content/3dPortfolio/road_controllers.mjs'));
     ({ RoadNetwork } = await import('../node_modules/.city-tests/content/3dPortfolio/road_network.mjs'));
+    ({ rigHeadingCorrection } = await import('../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs'));
+    THREE = await import('three');
 });
 
 const makeEdge = (id, from, to, a, b, kind = 'sidewalk', widthMetres = 2.4) => ({
@@ -19,6 +21,24 @@ const input = (edges, controls = [], signalGroups = []) => ({ edges, controls, s
 const tick = (traffic, seconds) => {
     for (let i = 0; i < Math.round(seconds * 10); i++) traffic.update(0.1);
 };
+
+describe('Pedestrian model heading', () => {
+    it('matches the published model heading without applying the legacy turn', () => {
+        const path = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/pedestrian-catalog.json';
+        const catalog = JSON.parse(fs.readFileSync(path, 'utf8'));
+        assert(catalog.models.length > 0);
+        for (const model of catalog.models) {
+            assert.equal(model.forwardAxis, '+Z');
+            assert.equal(rigHeadingCorrection(model.forwardAxis), 0);
+        }
+        const up = new THREE.Vector3(0, 1, 0);
+        const forward = new THREE.Vector3(0, 0, 1);
+        for (const [axis, source] of [['-Z', [0, 0, -1]], ['+X', [1, 0, 0]], ['-X', [-1, 0, 0]]]) {
+            const corrected = new THREE.Vector3(...source).applyAxisAngle(up, rigHeadingCorrection(axis));
+            assert(corrected.distanceTo(forward) < 1e-6);
+        }
+    });
+});
 
 describe('Sidewalk traffic', () => {
     it('never enters on red and finishes a crossing if green ends halfway through', () => {

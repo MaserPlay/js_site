@@ -11,7 +11,7 @@ type Model = {
     url: string;
     nodeId: string;
     meshNodeId: string;
-    basisRotation: PossibleQuaternion;
+    forwardAxis: Possible2DAxisSide;
     animations: { walk: string; idle: string };
 };
 
@@ -36,6 +36,16 @@ function tagged(root: THREE.Object3D, id: string): THREE.Object3D | undefined {
     let found: THREE.Object3D | undefined;
     root.traverse(object => { if (object.userData.web_id === id) found = object; });
     return found;
+}
+
+// Match the path tangent (+Z) to the GLB heading, not the legacy catalog quaternion (ChatGPT-assisted).
+export function rigHeadingCorrection(axis: unknown): number {
+    switch (axis) {
+        case "-Z": return Math.PI;
+        case "+X": return -Math.PI / 2;
+        case "-X": return Math.PI / 2;
+        default: return 0;
+    }
 }
 
 function scooterTemplate(): THREE.Group {
@@ -106,7 +116,7 @@ export class StreetCrowd {
             const root = new THREE.Group();
             root.name = kind === 'scooter' ? 'Scooter rider' : 'Pedestrian';
             const basis = new THREE.Group();
-            basis.quaternion.fromArray(model.basisRotation);
+            basis.rotation.y = rigHeadingCorrection(source.userData.web_forward_axis ?? model.forwardAxis);
             basis.add(rig);
             root.add(basis);
             if (kind === 'scooter') {
