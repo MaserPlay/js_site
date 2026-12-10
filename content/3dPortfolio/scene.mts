@@ -12,6 +12,7 @@ import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
+import { CityFogCulling } from './city-fog-culling.mjs';
 
 let SContext : SceneContext
 
@@ -47,15 +48,6 @@ async function loop(delta: DeltaTime, sContext: SceneContext) {
     sContext.actors.forEach(a => a.update(delta))
     sContext.roadManager.update(delta)
     DEBUG.loop(delta, sContext)
-    for (const [ instanced, posses ] of sContext.vehiclesModelsPoses) {
-        instanced.count = posses.length
-        let i = 0
-        for (const pose of posses) {
-            pose.updateMatrix()
-            instanced.setMatrixAt(i++, pose.matrix)
-        }
-        instanced.instanceMatrix.needsUpdate = true
-    }
 }
 
 export async function setup(viewer:Viewer, setup:ViewerSetupData) {
@@ -125,11 +117,15 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
     rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));
-    // Static draw batching and distance culling integrated with ChatGPT assistance.
-    const staticBatches = new StaticCityBatches(gltf.scene);
+    // Scene-wide render-only fog culling integrated with ChatGPT assistance.
+    new StaticCityBatches(gltf.scene);
+    const fogCulling = new CityFogCulling();
+    fogCulling.trackStatic(gltf.scene);
+    fogCulling.trackStatic(projectsGroup);
     viewer.addEventListener("beforeRender", () => {
         const fog = rContext.scene.fog;
-        staticBatches.updateFog(rContext.camera.position, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+        fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+        for (const [mesh, poses] of SContext.vehiclesModelsPoses) fogCulling.writeVehicleInstances(mesh, poses);
     });
     rContext.controls.object.position.set(0, 22, 12);
     rContext.controls.target.set(0, 2, -20);

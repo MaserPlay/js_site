@@ -1,11 +1,10 @@
-// Static vegetation batching and fog culling developed with ChatGPT assistance.
+// Static vegetation batching developed with ChatGPT assistance.
 import * as THREE from 'three';
 
 const tileSize = 24;
 const vegetation = /(?:^|\/\s*)road_(?:trunk|leaf_\d+|grass_\w+|weed_\w+)$/i;
 
 type Source = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-type Batch = { mesh: THREE.InstancedMesh; bounds: THREE.Box3 };
 
 function isStaticPlant(object: THREE.Object3D): object is Source {
     if (!(object instanceof THREE.Mesh) || object.type !== 'Mesh' || object.children.length ||
@@ -21,8 +20,6 @@ function isStaticPlant(object: THREE.Object3D): object is Source {
 
 /** Share draws between copies of the same geometry/material, but only within one tile. */
 export class StaticCityBatches {
-    private readonly batches: Batch[] = [];
-
     constructor(city: THREE.Object3D) {
         city.updateWorldMatrix(true, true);
         const groups = new Map<string, Source[]>();
@@ -63,23 +60,8 @@ export class StaticCityBatches {
                 source.visible = false;
             });
             instances.instanceMatrix.needsUpdate = true;
-            instances.computeBoundingBox();
             instances.computeBoundingSphere(); // Three.js frustum-culls each tile batch.
             root.add(instances);
-
-            if (first.material.fog && !first.castShadow && instances.boundingBox) {
-                this.batches.push({ mesh: instances, bounds: instances.boundingBox.clone().applyMatrix4(city.matrixWorld) });
-            }
-        }
-    }
-
-    /** Hide a whole batch only if the nearest point of its XZ bounds is already fully fogged. */
-    updateFog(camera: THREE.Vector3, far?: number): void {
-        const farSquared = far === undefined ? Infinity : (far + 1) ** 2;
-        for (const { mesh, bounds } of this.batches) {
-            const dx = Math.max(bounds.min.x - camera.x, 0, camera.x - bounds.max.x);
-            const dz = Math.max(bounds.min.z - camera.z, 0, camera.z - bounds.max.z);
-            mesh.visible = dx * dx + dz * dz <= farSquared;
         }
     }
 }

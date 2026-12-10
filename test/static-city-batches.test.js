@@ -54,24 +54,4 @@ describe('Static city batches', () => {
         assert(copies.every(mesh => !mesh.visible));
         assert([singleton, mirrored, ...transparentPlants].every(mesh => mesh.visible));
     });
-
-    it('uses the nearest edge of the bounds in XZ and restores batches when the camera moves', () => {
-        const { city, material, plant } = fixture();
-        material.fog = false;
-        plant(0, 0); plant(0, 2);
-        const withFog = material.clone();
-        withFog.fog = true;
-        plant(0, 45, withFog); plant(0, 47, withFog);
-        const batches = new StaticCityBatches(city);
-        const [clear, fogged] = city.getObjectByName('Static vegetation batches').children;
-        batches.updateFog(new THREE.Vector3(50, 900, 0), 6);
-        assert.equal(fogged.visible, true); // the near edge is 6 m away, even if its center isn't
-        batches.updateFog(new THREE.Vector3(49, 0, 0), 6);
-        assert.equal(fogged.visible, true); // leave a metre of margin
-        batches.updateFog(new THREE.Vector3(48, 0, 0), 6);
-        assert.equal(fogged.visible, false);
-        assert.equal(clear.visible, true);
-        batches.updateFog(new THREE.Vector3(52, 0, 0));
-        assert.equal(fogged.visible, true);
-    });
 });
