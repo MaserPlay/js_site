@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import type { WalkableSurface } from './sidewalk-traffic.mjs';
 
 type Triangle = { x: number; y: number; z: number; ux: number; uy: number; uz: number;
-    vx: number; vy: number; vz: number; det: number };
+    vx: number; vy: number; vz: number; det: number; raisedApproach: boolean };
 const size = 2;
 const paving = /\broad_(?:sidewalk|path)\b|pedestrian stone|exposition.*paving/i;
+// These authored solid decks have paving below them in the v13 city pack.
+// Normal bridges and other multilevel routes keep their separate surfaces.
+const solidPromenade = /project_promenades|0173.*(?:ArcadeGames|GamesM2023)/i;
 const key = (ix: number, iz: number) => ix + ',' + iz;
 
 /** Index actual paved top faces once, never raycast the city in the animation loop. */
@@ -19,6 +22,7 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
     city.updateWorldMatrix(true, true);
     city.traverse(object => {
         if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh) return;
+        const raisedApproach = solidPromenade.test(object.name);
         const geometry = object.geometry;
         const position = geometry.getAttribute('position');
         if (!position) return;
@@ -41,7 +45,8 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
                 const minZ = Math.max(zMin, a.z + Math.min(0, b.z, c.z));
                 const maxZ = Math.min(zMax, a.z + Math.max(0, b.z, c.z));
                 if (minX > maxX || minZ > maxZ) continue;
-                const tri = { x: a.x, y: a.y, z: a.z, ux: b.x, uy: b.y, uz: b.z, vx: c.x, vy: c.y, vz: c.z, det };
+                const tri = { x: a.x, y: a.y, z: a.z, ux: b.x, uy: b.y, uz: b.z,
+                    vx: c.x, vy: c.y, vz: c.z, det, raisedApproach };
                 for (let x = Math.floor(minX / size); x <= Math.floor(maxX / size); x++) {
                     for (let z = Math.floor(minZ / size); z <= Math.floor(maxZ / size); z++) {
                         const id = key(x, z);
@@ -55,13 +60,18 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
     });
     return (x, z, referenceY) => {
         let surface: number | undefined;
+        let lowCeiling = Infinity;
         for (const tri of cells.get(key(Math.floor(x / size), Math.floor(z / size))) ?? []) {
             const dx = x - tri.x, dz = z - tri.z;
             const u = (dx * tri.vz - dz * tri.vx) / tri.det, v = (tri.ux * dz - tri.uz * dx) / tri.det;
             if (u < -1e-5 || v < -1e-5 || u + v > 1.00001) continue;
             const height = tri.y + u * tri.uy + v * tri.vy;
-            if (Math.abs(height - referenceY) <= 0.32 && (surface === undefined || height > surface)) surface = height;
+            const relativeHeight = height - referenceY;
+            if (tri.raisedApproach && relativeHeight > 0.22) lowCeiling = Math.min(lowCeiling, height);
+            const reach = tri.raisedApproach ? 0.22 : 0.32;
+            if (Math.abs(relativeHeight) <= reach && (surface === undefined || height > surface)) surface = height;
         }
-        return surface;
+        // A lower tile is not a walking surface if it puts someone inside the deck.
+        return surface !== undefined && lowCeiling - surface >= 1.85 ? surface : undefined;
     };
 }

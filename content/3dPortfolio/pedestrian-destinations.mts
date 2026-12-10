@@ -17,20 +17,24 @@ export const cityDestinations: readonly StreetDestination[] = [
     {
         id: 'visit.promenade',
         sidewalkId: 'edge.avenue.pedestrian.outer.west',
-        waypoints: [[-6, .172, -65], [-7.15, .16, -66], [-7.35, .16, -70.5],
-            [-7.15, .16, -73], [-6, .172, -73.3]],
+        // Enter at the low end and follow the slope; entering from the side
+        // farther south puts the old ground-level route under the platform.
+        waypoints: [[-6, .172, -61.9], [-7.65, .3, -62.1], [-7.75, .57, -66],
+            [-7.15, .57, -66], [-7.05, .34, -63], [-6, .172, -63.25]],
     },
     {
         id: 'visit.exposition-garden',
         sidewalkId: 'edge.avenue.pedestrian.outer.west',
-        waypoints: [[-6, .172, -70.8], [-7.6, .16, -71.7], [-7.6, .16, -82], [-7.8, .16, -87],
+        // Stay beside the deck until it ends, then take the lower path to the garden.
+        waypoints: [[-6, .172, -70.8], [-6.15, .17, -84.8], [-7.95, .17, -85.8], [-8, .17, -87],
             [-8, .16, -89.1], [-8, .16, -102], [-8.5, .16, -105], [-8.5, .16, -107.8], [-5.5, .16, -108.2],
-            [-8.1, .16, -108], [-8, .16, -105], [-8, .16, -87], [-7.3, .16, -77], [-7.2, .16, -74.7], [-6, .172, -74.2]],
+            [-8.1, .16, -108], [-8, .16, -105], [-7.55, .17, -87.5], [-7.4, .17, -85.4],
+            [-6, .17, -84.85], [-6, .172, -74.2]],
     },
     {
         id: 'visit.east-promenade',
         sidewalkId: 'edge.avenue.pedestrian.outer.east',
-        waypoints: [[6, .172, -73.3], [7, .16, -72.5], [7.4, .16, -69.2], [7.1, .16, -66],
-            [6, .172, -65]],
+        waypoints: [[6, .172, -63.32], [7, .34, -63.2], [7.6, .34, -63], [7.65, .3, -62.2],
+            [6, .172, -61.94]],
     },
 ];
