@@ -7,7 +7,7 @@ import { RoadSimulationManager } from "./simulation.mjs";
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { VehicleSetupData } from "./vehicle.mjs";
-import { fetchJson } from "./utils.mjs";
+import { loadCityAssets } from './city-assets.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
@@ -55,19 +55,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const rContext = viewer.getContext();
     const loader = new GLTFLoader();
 
-    const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements, 
-
-    gltf, vehiclesLibrary] = await Promise.all([
-        fetchJson<VehicleCatalog>(setup.initialCityPackUrl + "/vehicle-catalog.json"),
-        fetchJson<RoadNetworkData>(setup.initialCityPackUrl + "/road-network.json"),
-        fetchJson<SimulationZonesData>(setup.initialCityPackUrl + "/simulation-zones.json"),
-        fetchJson<BuildingsCatalog>(setup.initialCityPackUrl + "/building-catalog.json"),
-        fetchJson<BuildingPlacementsData>(setup.initialCityPackUrl + "/building-placements.json"),
-
-
-        loader.loadAsync(setup.initialCityPackUrl + "/city.glb"),
-        loader.loadAsync(setup.initialCityPackUrl + "/vehicles.glb")
-    ])
+    const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
+        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels } =
+        await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url));
 
     SContext = {
         vehiclesModelsPoses: new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
@@ -88,10 +78,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
                 .map((v) => ({ id: v.id, ...vehicleSettings[v.id] ?? {}, ...defaultVehicleSetting }))
         ),
         network: new RoadNetwork(roadNetwork),
-        projectBuildings: await Promise.all(
-            buildCatalog.models.filter(v => v.technical_name).map(async (v) => 
-                new ProjectBuilding(v, (await loader.loadAsync(setup.initialCityPackUrl + "/" + v.url)).scene, () => rContext))
-        ),
+        projectBuildings: projectModels.map(({ data, model }) => new ProjectBuilding(data, model.scene, () => rContext)),
         projectsManager: new ProjectsManager(buildPlacements, () => SContext)
     }
     const vehiclesGroup = new THREE.Group()
