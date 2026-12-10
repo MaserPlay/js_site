@@ -3,10 +3,12 @@ import { Viewer, ViewerLoopEvent } from "./index.mjs";
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as THREE from 'three';
 import { VehicleActor } from "./vehicle.mjs";
+import { bindDebugControls, readSimulationSpeed } from "./debug-controls.mjs";
 
 const elements = {
     debug_fps: $<HTMLElement>("#debug-fps")[0]!,
     simulation_speed: $<HTMLInputElement>("#simulation-speed")[0]!,
+    simulation_speed_out: $<HTMLOutputElement>('output[for="simulation-speed"]')[0]!,
     starting_vehicles_count: $<HTMLInputElement>("#starting-vehicles-count")[0]!,
     starting_vehicles_count_out: $<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")[0]!,
     simulation_pause: $<HTMLButtonElement>("#simulation-pause")[0]!,
@@ -14,7 +16,6 @@ const elements = {
 }
 
 const debugContext = {
-    simulation_speed: 1,
     starting_vehicles_count: 1,
     simulationEnabled: true,
     debugRenderer: new CSS2DRenderer(),
@@ -29,7 +30,7 @@ function updateFrameRate(frameDelta: DeltaTime) {
 }
 
 export function modificateDelta(delta:DeltaTime) {
-    return debugContext.simulation_speed * delta * Number(debugContext.simulationEnabled)
+    return readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled)
 }
 
 export function getStartingVehiclesCount() {
@@ -38,20 +39,12 @@ export function getStartingVehiclesCount() {
 
 export function setup(viewer:Viewer) {
     const rContext = viewer.getContext()
-    elements.simulation_speed.addEventListener("input", () => {
-        const out = (elements.simulation_speed.nextElementSibling as HTMLOutputElement)
-        out.value = elements.simulation_speed.value + '×'
-        debugContext.simulation_speed = Number(elements.simulation_speed.value)
-    })
     elements.starting_vehicles_count.addEventListener("input", () => {
         localStorage.setItem("starting_vehicles_count", elements.starting_vehicles_count.value)
         location.reload()
     })
     elements.simulation_pause.addEventListener("click", () => {
         debugContext.simulationEnabled = !debugContext.simulationEnabled
-    })
-    elements.debug_markers.addEventListener("change", () => {
-        debugContext.debugRenderer.domElement.hidden = !elements.debug_markers.checked;
     })
     viewer.addEventListener("loop", (e : ViewerLoopEvent) => updateFrameRate(e.realDelta));
 
@@ -86,7 +79,16 @@ export function setup(viewer:Viewer) {
     });
 
     debugContext.debugRenderer.setSize(window.innerWidth, window.innerHeight);
-    document.body.append(debugContext.debugRenderer.domElement);
+    // The form is the source of truth for startup and restored values (ChatGPT-assisted).
+    const overlay = debugContext.debugRenderer.domElement;
+    overlay.id = "city-debug-overlay";
+    bindDebugControls({
+        speed: elements.simulation_speed,
+        speedOutput: elements.simulation_speed_out,
+        markers: elements.debug_markers,
+        overlay,
+    }, window);
+    document.body.append(overlay);
 
     viewer.addRenderer(debugContext.debugRenderer)
 }
