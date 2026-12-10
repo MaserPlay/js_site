@@ -4,7 +4,7 @@
   "description": "Js things",
   "main": "index.js",
   "scripts": {
-    "test": "mocha ./test/*.test.js",
+    "test": "tsc -p tsconfig.json --outDir node_modules/.city-tests && mocha ./test/*.test.js",
     "build": "tsc -p tsconfig.build.json && node build.js",
     "start": "cd build && node index.js"
   },
@@ -44,6 +44,7 @@
     "chokidar": "^5.0.0",
     "mocha": "^12.0.3",
     "supertest": "^7.3.0",
+    "three": "0.186.1",
     "typescript": "^5.9.3"
   },
   "engines": {
