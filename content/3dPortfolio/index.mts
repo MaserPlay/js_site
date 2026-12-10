@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CityCameraController } from './camera.mjs';
+import { fetchJson } from './utils.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -107,10 +108,21 @@ export class Viewer extends EventTarget {
                     ?.onClicked(ray)
             })
 
+            // Loading the exported pan bounds added with ChatGPT assistance.
+            const panArea = fetchJson<unknown>(setupData.initialCityPackUrl + "/camera-area.json")
+                .catch(error => {
+                    console.warn("Camera area unavailable; using the default bounds.", error);
+                    return undefined;
+                });
             for (const load of modules) {
                 await load()
                     .then(module => module.setup(this, setupData))
                     .catch(NOTIFICATIONS.error);
+            }
+
+            const area = await panArea;
+            if (area !== undefined && !cameraController.setPanArea(area)) {
+                console.warn("Invalid camera area; using the default bounds.");
             }
 
             const timer = new THREE.Timer();

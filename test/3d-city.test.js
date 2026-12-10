@@ -94,6 +94,15 @@ describe('City camera transitions', () => {
         assert.equal(orbit.enabled, true);
     });
 
+    it('uses the exported pan bounds and ignores malformed replacements', () => {
+        assert(controller.setPanArea({ min: [-3, 5, -12], max: [4, 5, -6] }));
+        assert.equal(controller.setPanArea({ min: [8, 5, -12], max: [4, 5, -6] }), false);
+        assert.equal(controller.setPanArea({ min: [0, 0, 0], max: [4, 5, Infinity] }), false);
+        orbit.target.set(99, 1, -99);
+        orbit.dispatchEvent(new Event('change'));
+        assert.deepEqual(orbit.target.toArray(), [4, 5, -12]);
+    });
+
     it('can cancel a partially completed flight without a positional jump', () => {
         const start = view.position.clone();
         assert(controller.enterBuilding(vector(0, 2, -15), vector(0, 2, -18), vector(0, 2, -19)));

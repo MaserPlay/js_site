@@ -3,10 +3,15 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OverviewCollision } from './overview-collision.mjs';
 
-const allowedArea = new THREE.Box3(
+const defaultPanArea = new THREE.Box3(
     new THREE.Vector3(-12, 2, -110),
     new THREE.Vector3(12, 2, -20)
 );
+// Blender camera-area validation added with ChatGPT assistance.
+function isFiniteVector(value: unknown): value is [number, number, number] {
+    return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+}
+
 const lookSpeed = 0.003;
 const pitchLimit = Math.PI / 2 - 0.01;
 
@@ -33,6 +38,7 @@ export class CityCameraController {
     };
     private drag?: { id: number; x: number; y: number };
     private readonly look = new THREE.Euler(0, 0, 0, 'YXZ');
+    private readonly panArea = defaultPanArea.clone();
     private readonly panTarget = new THREE.Vector3();
     private readonly panCorrection = new THREE.Vector3();
     private overviewCollision?: OverviewCollision;
@@ -43,11 +49,7 @@ export class CityCameraController {
         private readonly canvas: HTMLCanvasElement,
         private readonly backButton: HTMLButtonElement | null,
     ) {
-        this.orbit.addEventListener('change', () => {
-            allowedArea.clampPoint(this.orbit.target, this.panTarget);
-            this.orbit.object.position.add(this.panCorrection.subVectors(this.panTarget, this.orbit.target));
-            this.orbit.target.copy(this.panTarget);
-        });
+        this.orbit.addEventListener('change', () => this.constrainPan());
 
         this.canvas.addEventListener('pointerdown', (event) => {
             if (this.mode.kind !== 'interior' || !event.isPrimary || event.button !== 0) return;
@@ -81,6 +83,24 @@ export class CityCameraController {
                 event.preventDefault();
             }
         });
+    }
+
+    setPanArea(data: unknown): boolean {
+        if (typeof data !== 'object' || data === null || !('min' in data) || !('max' in data)) return false;
+        const { min, max } = data;
+        if (!isFiniteVector(min) || !isFiniteVector(max) || min.some((value, axis) => value > max[axis])) {
+            return false;
+        }
+        this.panArea.min.fromArray(min);
+        this.panArea.max.fromArray(max);
+        this.constrainPan();
+        return true;
+    }
+
+    private constrainPan(): void {
+        this.panArea.clampPoint(this.orbit.target, this.panTarget);
+        this.orbit.object.position.add(this.panCorrection.subVectors(this.panTarget, this.orbit.target));
+        this.orbit.target.copy(this.panTarget);
     }
 
     setOverviewCollision(collision: OverviewCollision): void {
