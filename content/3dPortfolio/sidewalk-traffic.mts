@@ -50,8 +50,23 @@ class Footpath {
         const a = this.pavedWidths[Math.floor(row)], b = this.pavedWidths[Math.ceil(row)];
         const t = row - Math.floor(row);
         const scale = clip(Math.min(distance, this.length - distance) / 1.65, 0, 1);
-        const left = a && b ? a[0] + (b[0] - a[0]) * t : -half;
-        const right = a && b ? a[1] + (b[1] - a[1]) * t : half;
+        let left = a && b ? a[0] + (b[0] - a[0]) * t : -half;
+        let right = a && b ? a[1] + (b[1] - a[1]) * t : half;
+        // Approach a narrowed surface progressively rather than hitting an invisible wall.
+        for (const [i, bounds] of [[Math.floor(row) - 2, this.pavedWidths[Math.floor(row) - 2]],
+            [Math.ceil(row) + 2, this.pavedWidths[Math.ceil(row) + 2]],
+            [Math.ceil(row) + 4, this.pavedWidths[Math.ceil(row) + 4]]] as const) {
+            if (!bounds) continue;
+            const margin = Math.abs(i / 2 - distance) * 0.42;
+            left = Math.max(left, bounds[0] - margin);
+            right = Math.min(right, bounds[1] + margin);
+        }
+        for (const span of this.crossings) {
+            const toCrossing = Math.max(0, span.start - distance, distance - span.end);
+            const reach = 0.41 + 0.5 * toCrossing;
+            left = Math.max(left, -reach);
+            right = Math.min(right, reach);
+        }
         return [Math.min(0, left + radius + 0.035) * scale, Math.max(0, right - radius - 0.035) * scale];
     }
 
@@ -259,6 +274,7 @@ export class SidewalkTraffic {
         const active = this.activeVisits.get(agent);
         const visit = agent.kind === 'walk' && !active && this.streetAfterVisit.get(agent) !== path.edge.id
             ? this.visits.get(path.edge.id)?.find(v => v.at >= start && (agent.side < 0.45 || agent.side > 0.84) &&
+                (v.at - start > 0.2 || Math.abs(agent.offset) < 0.18) &&
                 ![...this.activeVisits.values()].includes(v))
             : undefined;
         let limit = visit?.at ?? path.length;
@@ -275,10 +291,14 @@ export class SidewalkTraffic {
             limit = Math.min(limit, Math.max(start, path.length - waitingGap));
         }
 
-        if (path.edge.kind === 'crosswalk') {
+        const merging = path.edge.kind === 'crosswalk' || !!agent.crossing ||
+            (start > path.length - 2.45 && (!next || next.edge.kind !== 'crosswalk' || this.mayCross(next.edge.id)));
+        if (merging) {
             for (const other of this.agents) {
-                if (other !== agent && other.edgeId === agent.edgeId && other.distance > start) {
-                    const gap = agent.halfLength + other.halfLength + 0.18;
+                if (other === agent || other.edgeId !== agent.edgeId) continue;
+                if (other.distance > start + 0.06 ||
+                    (Math.abs(other.distance - start) <= 0.06 && other.side < agent.side)) {
+                    const gap = agent.halfLength + other.halfLength + 0.16;
                     limit = Math.min(limit, Math.max(start, other.distance - gap));
                 }
             }
@@ -292,7 +312,7 @@ export class SidewalkTraffic {
         const drift = Math.sin(start * 0.19 + agent.side * 8) * 0.12;
         const preferred = clip(0.5 + agent.side * 0.34 + drift, 0.12, 0.88);
         const naturalOffset = left + (right - left) * preferred;
-        const freeTarget = path.edge.kind === 'crosswalk' ? 0 : naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1);
+        const freeTarget = path.edge.kind === 'crosswalk' || agent.crossing ? 0 : naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1);
         const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
         for (const [other, position] of this.positions) {
             if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
@@ -303,9 +323,11 @@ export class SidewalkTraffic {
         let best = -Infinity;
         // Try diagonal, passing and waiting moves over the paved surface; score
         // clearance in world XZ, including actors on a nearby or opposing route.
-        for (const fraction of [1, 0.65, 0.3, 0]) {
-            const step = (advance - start) * fraction;
-            const s = limit - start - step < 0.014 && fraction === 1 ? limit : start + step;
+        const steps = [advance - start, (advance - start) * 0.65, (advance - start) * 0.3, 0];
+        // At a merge the losing walker can yield one small step, never reverse through a crossing.
+        if (merging && !agent.crossing && path.edge.kind === 'sidewalk' && start > 0.8) steps.push(-0.45 * delta);
+        for (const step of steps) {
+            const s = limit - start - step < 0.014 && step === steps[0] ? limit : start + step;
             const [lo, hi] = path.bounds(s, agent.radius);
             const minOffset = Math.max(lo, agent.offset - lateralSpeed * delta);
             const maxOffset = Math.min(hi, agent.offset + lateralSpeed * delta);
@@ -327,7 +349,7 @@ export class SidewalkTraffic {
                     if (after < Math.min(0.98, before) - 1e-4) { score = -Infinity; break; }
                     const stepX = (there.x - here.x) / delta;
                     const stepZ = (there.z - here.z) / delta;
-                    for (const horizon of [0.55, 1.2]) {
+                    for (const horizon of (merging ? [0.35, 0.7] : [0.55, 1.2])) {
                         const separation = sep(there.x - position.x + (stepX - other.vx) * horizon,
                             there.z - position.z + (stepZ - other.vz) * horizon);
                         score -= Math.max(0, 1.38 - separation) * 0.78;
@@ -343,12 +365,12 @@ export class SidewalkTraffic {
         agent.vx = (arrived.x - here.x) / delta;
         agent.vz = (arrived.z - here.z) / delta;
         agent.speed = Math.hypot(agent.vx, agent.vz);
-        if (agent.speed > 0.12 && (distance > start || path.edge.kind === 'sidewalk')) {
+        if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
         agent.distance = distance;
 
-        if (visit && distance >= visit.at && Math.abs(agent.offset) < 0.085 && !agent.crossing) {
+        if (visit && distance >= visit.at && Math.abs(agent.offset) < 0.18 && !agent.crossing) {
             this.activeVisits.set(agent, visit);
             agent.edgeId = visit.outing.edge.id;
             agent.distance = 0;
