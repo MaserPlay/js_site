@@ -22,7 +22,9 @@ export class ViewerEvent extends Event {
 export class ViewerLoopEvent extends ViewerEvent {
     constructor(
         type: ViewerEvents,
-        public readonly delta: DeltaTime
+        public readonly delta: DeltaTime,
+        // Wall-clock time for diagnostics; the simulation may be sped up or paused.
+        public readonly realDelta: DeltaTime
     ) {
         super(type);
     }
@@ -135,7 +137,8 @@ export class Viewer extends EventTarget {
 
                 this.dispatchEvent(new ViewerLoopEvent(
                     "loop", 
-                    modificatedDelta
+                    modificatedDelta,
+                    realDelta
                 ))
                 // Updating the active camera mode developed with ChatGPT assistance.
                 cameraController.update(realDelta);

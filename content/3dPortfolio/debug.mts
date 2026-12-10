@@ -21,8 +21,11 @@ const debugContext = {
     textMarkPool: Array<CSS2DObject>(0) 
 }
 
-function setDeltaTime(delta:DeltaTime) {
-    elements.debug_fps.textContent = (1 / delta).toFixed(3);
+// Frame-rate diagnostic corrected with ChatGPT assistance.
+function updateFrameRate(frameDelta: DeltaTime) {
+    elements.debug_fps.textContent = Number.isFinite(frameDelta) && frameDelta > 0
+        ? (1 / frameDelta).toFixed(3)
+        : "—";
 }
 
 export function modificateDelta(delta:DeltaTime) {
@@ -50,7 +53,7 @@ export function setup(viewer:Viewer) {
     elements.debug_markers.addEventListener("change", () => {
         debugContext.debugRenderer.domElement.hidden = !elements.debug_markers.checked;
     })
-    viewer.addEventListener("loop", (e : ViewerLoopEvent) => setDeltaTime(e.delta));
+    viewer.addEventListener("loop", (e : ViewerLoopEvent) => updateFrameRate(e.realDelta));
 
     // First-run traffic default fixed with ChatGPT assistance.
     const countInput = elements.starting_vehicles_count;
