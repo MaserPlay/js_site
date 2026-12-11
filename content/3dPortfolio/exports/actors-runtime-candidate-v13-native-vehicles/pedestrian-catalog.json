@@ -13,7 +13,7 @@
     {
       "id": "city-people.amara.default.high",
       "url": "pedestrians.glb",
-      "sha256": "c286cafaa70fbe702b2b9186ebf2e8a21e1d222ceb6422c227ebd73658fd9010",
+      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.amara.default.high",
       "forwardAxis": "+Z",
@@ -37,13 +37,15 @@
       },
       "animations": {
         "walk": "Walk",
-        "idle": "Idle"
+        "idle": "Idle",
+        "walkSource": "amara-motion.glb",
+        "idleSource": "amara-motion.glb"
       }
     },
     {
       "id": "city-people.daniel.tint0.high",
       "url": "pedestrians.glb",
-      "sha256": "c286cafaa70fbe702b2b9186ebf2e8a21e1d222ceb6422c227ebd73658fd9010",
+      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint0.high",
       "forwardAxis": "+Z",
@@ -69,13 +71,14 @@
         "walk": "Walk",
         "idle": "Idle",
         "idleSource": "daniel-idle.glb",
-        "walkSource": "daniel-walk.glb"
+        "walkSource": "daniel-walk.glb",
+        "plantedIdle": true
       }
     },
     {
       "id": "city-people.daniel.tint1.high",
       "url": "pedestrians.glb",
-      "sha256": "c286cafaa70fbe702b2b9186ebf2e8a21e1d222ceb6422c227ebd73658fd9010",
+      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint1.high",
       "forwardAxis": "+Z",
@@ -101,13 +104,14 @@
         "walk": "Walk",
         "idle": "Idle",
         "idleSource": "daniel-idle.glb",
-        "walkSource": "daniel-walk.glb"
+        "walkSource": "daniel-walk.glb",
+        "plantedIdle": true
       }
     },
     {
       "id": "city-people.daniel.tint2.high",
       "url": "pedestrians.glb",
-      "sha256": "c286cafaa70fbe702b2b9186ebf2e8a21e1d222ceb6422c227ebd73658fd9010",
+      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint2.high",
       "forwardAxis": "+Z",
@@ -133,7 +137,8 @@
         "walk": "Walk",
         "idle": "Idle",
         "idleSource": "daniel-idle.glb",
-        "walkSource": "daniel-walk.glb"
+        "walkSource": "daniel-walk.glb",
+        "plantedIdle": true
       }
     }
   ],

@@ -18,7 +18,7 @@ type Model = {
     nodeId: string;
     meshNodeId: string;
     forwardAxis: Possible2DAxisSide;
-    animations: { walk: string; idle: string; walkSource?: string; idleSource?: string };
+    animations: { walk: string; idle: string; walkSource?: string; idleSource?: string; plantedIdle?: boolean };
 };
 
 type ActorView = {
@@ -138,12 +138,12 @@ export class StreetCrowd {
             const gltf = await files.get(model.url)!;
             const source = tagged(gltf.scene, model.nodeId);
             if (source && tagged(source, model.meshNodeId)) {
-                const { walk: walkName, idle: idleName, walkSource, idleSource } = model.animations;
+                const { walk: walkName, idle: idleName, walkSource, idleSource, plantedIdle } = model.animations;
                 const walk = await override(walkSource, walkName, source) ?? THREE.AnimationClip.findByName(gltf.animations, walkName);
                 const alternateIdle = await override(idleSource, idleName, source);
                 const idle = alternateIdle ?? THREE.AnimationClip.findByName(gltf.animations, idleName);
                 if (walk && idle) {
-                    this.prototypes.push({ model, source, walk, idle, plantOnStop: Boolean(alternateIdle) });
+                    this.prototypes.push({ model, source, walk, idle, plantOnStop: plantedIdle === true && Boolean(alternateIdle) });
                     continue;
                 }
             }
