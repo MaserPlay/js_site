@@ -65,6 +65,10 @@
       "url": "daniel-idle.glb",
       "sha256": "1a2bb08593abe8aaba0604a7251689b1f26198d761a37e2de9575aebd39cf91b"
     },
+    "daniel-walk.glb": {
+      "url": "daniel-walk.glb",
+      "sha256": "b60107bb97f62f1ec831c9fb578bf7efb064104e52f6f7257b1f060cbbd2bfe5"
+    },
     "demo-pedestrians.json": {
       "url": "demo-pedestrians.json",
       "sha256": "6fbaacf4309f6d35337a9687334bb12e54993710fa43109d928bd686697fd687"
@@ -83,7 +87,7 @@
     },
     "pedestrian-catalog.json": {
       "url": "pedestrian-catalog.json",
-      "sha256": "ecf29706d83b3f6420aba94773cf66383608302e34e2a55ec20c3f503e68320d"
+      "sha256": "60217bb9f554fd160a9b97f864e0120d84073565d2232f53254b6d7f03a240cf"
     },
     "pedestrians.glb": {
       "url": "pedestrians.glb",

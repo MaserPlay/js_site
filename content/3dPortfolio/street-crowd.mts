@@ -1,6 +1,7 @@
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
@@ -17,7 +18,7 @@ type Model = {
     nodeId: string;
     meshNodeId: string;
     forwardAxis: Possible2DAxisSide;
-    animations: { walk: string; idle: string; idleSource?: string };
+    animations: { walk: string; idle: string; walkSource?: string; idleSource?: string };
 };
 
 type ActorView = {
@@ -41,6 +42,16 @@ function tagged(root: THREE.Object3D, id: string): THREE.Object3D | undefined {
     let found: THREE.Object3D | undefined;
     root.traverse(object => { if (object.userData.web_id === id) found = object; });
     return found;
+}
+
+// Validate separately exported animation clips against the selected rig (ChatGPT-assisted).
+function compatibleClip(asset: GLTF | undefined, name: string, rig: THREE.Object3D): THREE.AnimationClip | undefined {
+    const clip = asset && THREE.AnimationClip.findByName(asset.animations, name);
+    if (!clip || !(clip.duration > 0) || !clip.tracks.length || !clip.validate()) return;
+    if (clip.tracks.every(track => {
+        const { nodeName } = THREE.PropertyBinding.parseTrackName(track.name);
+        return THREE.PropertyBinding.findNode(rig, nodeName) instanceof THREE.Bone;
+    })) return clip;
 }
 
 // Match the path tangent (+Z) to the GLB heading, not the legacy catalog quaternion (ChatGPT-assisted).
@@ -113,28 +124,30 @@ export class StreetCrowd {
         const loader = new GLTFLoader();
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
-        // Optional per-model clip files share a fetch. A missing clip never blocks the original rig.
-        const idleSources = new Map([...new Set(catalog.models.flatMap(model =>
-            model.animations.idleSource ? [model.animations.idleSource] : []))]
-            .map(url => [url, loader.loadAsync(baseUrl + "/" + url).catch(error => {
-                console.warn("Optional pedestrian idle unavailable:", url, error);
-                return undefined;
-            })]));
-        await Promise.all([...files.values(), ...idleSources.values()]);
+        // An optional animation may be shared by multiple appearances of the same rig.
+        const sources = new Set(catalog.models.flatMap(({ animations }) =>
+            [animations.walkSource, animations.idleSource].filter((url): url is string => Boolean(url))));
+        const clips = new Map([...sources].map(url => [url, loader.loadAsync(baseUrl + "/" + url).catch(error => {
+            console.warn("Optional pedestrian animation unavailable:", url, error);
+            return undefined;
+        })]));
+        await Promise.all([...files.values(), ...clips.values()]);
+        const override = async (url: string | undefined, name: string, rig: THREE.Object3D) =>
+            url ? compatibleClip(await clips.get(url), name, rig) : undefined;
         for (const model of catalog.models) {
             const gltf = await files.get(model.url)!;
             const source = tagged(gltf.scene, model.nodeId);
-            const walk = THREE.AnimationClip.findByName(gltf.animations, model.animations.walk);
-            const idleSource = model.animations.idleSource ? await idleSources.get(model.animations.idleSource) : undefined;
-            const alternate = idleSource && THREE.AnimationClip.findByName(idleSource.animations, model.animations.idle);
-            const compatible = alternate && source && alternate.duration > 0 && alternate.tracks.length > 0 && alternate.validate() && alternate.tracks.every(track => {
-                const target = THREE.PropertyBinding.parseTrackName(track.name);
-                return THREE.PropertyBinding.findNode(source, target.nodeName) instanceof THREE.Bone;
-            });
-            const idle = compatible ? alternate : THREE.AnimationClip.findByName(gltf.animations, model.animations.idle);
-            if (source && tagged(source, model.meshNodeId) && walk && idle) {
-                this.prototypes.push({ model, source, walk, idle, plantOnStop: Boolean(compatible) });
-            } else console.warn("Pedestrian rig or animation unavailable:", model.id);
+            if (source && tagged(source, model.meshNodeId)) {
+                const { walk: walkName, idle: idleName, walkSource, idleSource } = model.animations;
+                const walk = await override(walkSource, walkName, source) ?? THREE.AnimationClip.findByName(gltf.animations, walkName);
+                const alternateIdle = await override(idleSource, idleName, source);
+                const idle = alternateIdle ?? THREE.AnimationClip.findByName(gltf.animations, idleName);
+                if (walk && idle) {
+                    this.prototypes.push({ model, source, walk, idle, plantOnStop: Boolean(alternateIdle) });
+                    continue;
+                }
+            }
+            console.warn("Pedestrian rig or animation unavailable:", model.id);
         }
     }
 

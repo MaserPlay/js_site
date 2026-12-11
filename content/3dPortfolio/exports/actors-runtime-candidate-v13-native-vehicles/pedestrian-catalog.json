@@ -68,7 +68,8 @@
       "animations": {
         "walk": "Walk",
         "idle": "Idle",
-        "idleSource": "daniel-idle.glb"
+        "idleSource": "daniel-idle.glb",
+        "walkSource": "daniel-walk.glb"
       }
     },
     {
@@ -99,7 +100,8 @@
       "animations": {
         "walk": "Walk",
         "idle": "Idle",
-        "idleSource": "daniel-idle.glb"
+        "idleSource": "daniel-idle.glb",
+        "walkSource": "daniel-walk.glb"
       }
     },
     {
@@ -130,7 +132,8 @@
       "animations": {
         "walk": "Walk",
         "idle": "Idle",
-        "idleSource": "daniel-idle.glb"
+        "idleSource": "daniel-idle.glb",
+        "walkSource": "daniel-walk.glb"
       }
     }
   ],
