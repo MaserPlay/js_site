@@ -147,6 +147,7 @@ export interface StreetAgent {
 export class SidewalkTraffic {
     private readonly paths = new Map<string, Footpath>();
     private readonly outgoing = new Map<string, Footpath[]>();
+    private readonly portalTrips = new Set<string>();
     private readonly visits = new Map<string, Visit[]>();
     private readonly destinations = new Map<string, Visit>();
     private readonly activeVisits = new Map<StreetAgent, Visit>();
@@ -278,6 +279,21 @@ export class SidewalkTraffic {
         this.updateOccupancy();
     }
 
+    // Register a terminal trip in the same actor/avoidance simulation without giving the
+    // local circuit new arbitrary exits or adding a second copy of any zebra (ChatGPT-assisted).
+    addPortalTrip(edge: RoadEdge): boolean {
+        if (edge.mode !== 'pedestrian' || edge.kind !== 'sidewalk' || edge.widthMetres !== 0 ||
+            edge.points.length < 2 || this.paths.has(edge.id) || this.outgoing.has(edge.to)) return false;
+        const path = new Footpath(edge);
+        if (!Number.isFinite(path.length) || path.length < 2) return false;
+        this.paths.set(edge.id, path);
+        this.portalTrips.add(edge.id);
+        return true;
+    }
+
+    finishedPortalTrip(agent: StreetAgent): boolean {
+        return this.portalTrips.has(agent.edgeId) && agent.distance >= this.paths.get(agent.edgeId)!.length;
+    }
     pose(agent: StreetAgent): StreetPose {
         return { ...this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset), yaw: agent.yaw };
     }

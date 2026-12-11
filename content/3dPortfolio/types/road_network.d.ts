@@ -1,4 +1,6 @@
 interface RoadNetworkData {
+    exportId?: string;
+    citySha256?: string;
     nodes: RoadNode[];
     edges: RoadEdge[];
 

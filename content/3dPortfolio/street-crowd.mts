@@ -11,6 +11,8 @@ import { walkablePavement } from './walkable-pavement.mjs';
 import { normalizePedestrianCount } from './debug-controls.mjs';
 import { cityDestinations } from './pedestrian-destinations.mjs';
 import { PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
+import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
+import type { PortalTrip } from './pedestrian-corridors.mjs';
 
 type Model = {
     id: string;
@@ -31,6 +33,7 @@ type ActorView = {
     gait: PedestrianGait;
     walkCycleSpeedMps?: number;
     plantedStop?: PlantedStop;
+    tripCorridor?: string;
 };
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
@@ -103,14 +106,16 @@ export class StreetCrowd {
     private readonly viewProjection = new THREE.Matrix4();
     private readonly animationBounds = new THREE.Sphere(new THREE.Vector3(), 1.65);
     private readonly destinations: string[] = [];
+    private portalTrips: PortalTrip[] = [];
+    private initialPopulationReady = false;
 
-    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[]) {
+    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[], private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>) {
         this.group.name = "Pedestrians";
     }
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
-        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)), footpaths);
+        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)), footpaths, { exportId: network.exportId, citySha256: network.citySha256 });
         for (const visit of cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
@@ -129,7 +134,12 @@ export class StreetCrowd {
     }
 
     async loadPedestrians(baseUrl: string): Promise<void> {
-        const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
+        const [catalog, corridorAsset] = await Promise.all([
+            fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json"),
+            this.exportIdentity.exportId && this.exportIdentity.citySha256 ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json")
+                .catch(() => undefined) : undefined,
+        ]);
+        this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
         const loader = new GLTFLoader();
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
@@ -163,16 +173,18 @@ export class StreetCrowd {
     /** Change population without restarting the crossing controllers or reloading models. */
     setPopulation(count: number): void {
         count = normalizePedestrianCount(count, 0);
-        while (this.views.length > count) {
-            const view = this.views.pop()!;
-            this.traffic.remove(view.agent);
-            this.group.remove(view.root);
-            view.mixer.stopAllAction();
-            view.mixer.uncacheRoot(view.mixer.getRoot());
-            view.root.traverse(object => {
-                if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
-            });
+        for (let i = this.views.length - 1; i >= 0; i--) {
+            if (this.traffic.finishedPortalTrip(this.views[i].agent)) this.removeView(i);
         }
+        // Keep the main city populated; narrow audited corridor centerlines allow one actor each.
+        const tripLimit = count > 1 ? Math.ceil(count / 12) : 0;
+        if (this.views.length > count) {
+            const through = this.views.flatMap((view, index) => view.tripCorridor ? [index] : []);
+            for (const index of through.slice(tripLimit).reverse()) this.removeView(index);
+            while (this.views.length > count) this.removeView(this.views.length - 1);
+        }
+        if (this.views.length === count) return;
+        const occupied = new Set(this.views.flatMap(view => view.tripCorridor ? [view.tripCorridor] : []));
         if (!this.footpaths.length || !this.prototypes.length) return;
         const slots = this.footpaths.length * spawnFractions.length;
         // Spread skeleton allocation across frames, even if the slider jumps to its maximum.
@@ -184,15 +196,34 @@ export class StreetCrowd {
             const origin = spawnFractions[Math.floor(slot / this.footpaths.length)];
             const variation = (0.19 + index * 0.61803398875) % 1;
             const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
-            const agent = (destination ? this.traffic.spawn(destination, 0.4, "walk", variation) : undefined)
+            const initial = !this.initialPopulationReady;
+            const trip = occupied.size < tripLimit ? ((initial
+                ? randomPortalTrip(this.portalTrips.filter(route => route.initialFraction !== undefined), occupied)
+                : undefined) ?? randomPortalTrip(this.portalTrips, occupied)) : undefined;
+            const traveller = trip ? this.traffic.spawn(trip.edge.id, initial ? trip.initialFraction ?? 0 : 0, "walk", variation) : undefined;
+            const agent = traveller ?? (destination ? this.traffic.spawn(destination, 0.4, "walk", variation) : undefined)
                 ?? this.traffic.spawn(path.id, origin, "walk", variation);
             if (!agent) continue;
             const prototype = this.prototypes[(index + Math.floor(index / this.footpaths.length)) % this.prototypes.length];
-            this.createView(agent, prototype, variation);
+            if (traveller && trip) occupied.add(trip.corridor);
+            this.createView(agent, prototype, variation, traveller ? trip?.corridor : undefined);
         }
+        if (count > 0 && this.views.length === count) this.initialPopulationReady = true;
     }
 
-    private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip, plantOnStop }: Prototype, variation: number): void {
+    private removeView(index: number): void {
+        const [view] = this.views.splice(index, 1);
+        this.traffic.remove(view.agent);
+        this.group.remove(view.root);
+        view.mixer.stopAllAction();
+        view.mixer.uncacheRoot(view.mixer.getRoot());
+        view.root.traverse(object => {
+            if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
+        });
+    }
+
+    private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip, plantOnStop }: Prototype,
+        variation: number, tripCorridor?: string): void {
         const rig = clone(source);
         rig.traverse(object => {
             if (typeof object.userData.web_variant_id === "string") {
@@ -216,7 +247,7 @@ export class StreetCrowd {
         const left = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.L'));
         const right = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.R'));
         const plantedStop = left && right ? new PlantedStop(root, basis, left, right) : undefined;
-        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop });
+        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop, tripCorridor });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
