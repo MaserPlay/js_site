@@ -1,5 +1,6 @@
 // Reuse the authored rider, helmet and vehicle meshes from the city GLB (ChatGPT-assisted).
 import * as THREE from 'three';
+import { repairAuthoredScooter } from './scooter-fit.mjs';
 
 type Parts = Partial<Record<'helmet' | 'person' | 'vehicle', THREE.Object3D>>;
 
@@ -25,14 +26,16 @@ export function scooterPrototypes(city: THREE.Object3D): THREE.Group[] {
         const root = new THREE.Group();
         root.name = 'Authored scooter rider';
         const toLocal = parts.vehicle.matrixWorld.clone().invert();
-        for (const source of [parts.vehicle, parts.person, parts.helmet]) {
+        const [vehicle, person, helmet] = [parts.vehicle, parts.person, parts.helmet].map(source => {
             const visual = source.clone();
             visual.visible = true;
             const relative = new THREE.Matrix4().multiplyMatrices(toLocal, source.matrixWorld);
             relative.decompose(visual.position, visual.quaternion, visual.scale);
             if (!visual.matrixAutoUpdate) visual.matrix.copy(relative);
-            root.add(visual);
-        }
+            return visual;
+        });
+        repairAuthoredScooter(vehicle, helmet, id);
+        root.add(vehicle, person, helmet);
         // The modeled handlebar and rider face local +Z; their relative pose is preserved.
         prototypes.push(root);
     }
