@@ -67,7 +67,8 @@
       },
       "animations": {
         "walk": "Walk",
-        "idle": "Idle"
+        "idle": "Idle",
+        "idleSource": "daniel-idle.glb"
       }
     },
     {
@@ -97,7 +98,8 @@
       },
       "animations": {
         "walk": "Walk",
-        "idle": "Idle"
+        "idle": "Idle",
+        "idleSource": "daniel-idle.glb"
       }
     },
     {
@@ -127,10 +129,11 @@
       },
       "animations": {
         "walk": "Walk",
-        "idle": "Idle"
+        "idle": "Idle",
+        "idleSource": "daniel-idle.glb"
       }
     }
   ],
-  "idleQuality": "held neutral pose; no breathing",
+  "idleQuality": "held neutral pose by default; Daniel uses a planted idle override",
   "footprintSpace": "after basisRotation, relative to the unchanged rig origin"
 }

@@ -9,6 +9,7 @@ import { scooterPrototypes } from './scooter-models.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
 import { normalizePedestrianCount } from './debug-controls.mjs';
 import { cityDestinations } from './pedestrian-destinations.mjs';
+import { PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
 
 type Model = {
     id: string;
@@ -16,7 +17,7 @@ type Model = {
     nodeId: string;
     meshNodeId: string;
     forwardAxis: Possible2DAxisSide;
-    animations: { walk: string; idle: string };
+    animations: { walk: string; idle: string; idleSource?: string };
 };
 
 type ActorView = {
@@ -27,9 +28,12 @@ type ActorView = {
     idle: THREE.AnimationAction;
     active: THREE.AnimationAction;
     gait: PedestrianGait;
+    plantedStop?: PlantedStop;
 };
 
-type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip };
+type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
+
+const gaitBlendSeconds = 0.19;
 
 const spawnFractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07, 0.53, 0.84, 0.26, 0.12, 0.68, 0.39, 0.97, 0.48];
 
@@ -109,14 +113,28 @@ export class StreetCrowd {
         const loader = new GLTFLoader();
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
-        await Promise.all(files.values());
+        // Optional per-model clip files share a fetch. A missing clip never blocks the original rig.
+        const idleSources = new Map([...new Set(catalog.models.flatMap(model =>
+            model.animations.idleSource ? [model.animations.idleSource] : []))]
+            .map(url => [url, loader.loadAsync(baseUrl + "/" + url).catch(error => {
+                console.warn("Optional pedestrian idle unavailable:", url, error);
+                return undefined;
+            })]));
+        await Promise.all([...files.values(), ...idleSources.values()]);
         for (const model of catalog.models) {
             const gltf = await files.get(model.url)!;
             const source = tagged(gltf.scene, model.nodeId);
             const walk = THREE.AnimationClip.findByName(gltf.animations, model.animations.walk);
-            const idle = THREE.AnimationClip.findByName(gltf.animations, model.animations.idle);
-            if (source && tagged(source, model.meshNodeId) && walk && idle) this.prototypes.push({ model, source, walk, idle });
-            else console.warn("Pedestrian rig or animation unavailable:", model.id);
+            const idleSource = model.animations.idleSource ? await idleSources.get(model.animations.idleSource) : undefined;
+            const alternate = idleSource && THREE.AnimationClip.findByName(idleSource.animations, model.animations.idle);
+            const compatible = alternate && source && alternate.duration > 0 && alternate.tracks.length > 0 && alternate.validate() && alternate.tracks.every(track => {
+                const target = THREE.PropertyBinding.parseTrackName(track.name);
+                return THREE.PropertyBinding.findNode(source, target.nodeName) instanceof THREE.Bone;
+            });
+            const idle = compatible ? alternate : THREE.AnimationClip.findByName(gltf.animations, model.animations.idle);
+            if (source && tagged(source, model.meshNodeId) && walk && idle) {
+                this.prototypes.push({ model, source, walk, idle, plantOnStop: Boolean(compatible) });
+            } else console.warn("Pedestrian rig or animation unavailable:", model.id);
         }
     }
 
@@ -152,7 +170,7 @@ export class StreetCrowd {
         }
     }
 
-    private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip }: Prototype, variation: number): void {
+    private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip, plantOnStop }: Prototype, variation: number): void {
         const rig = clone(source);
         rig.traverse(object => {
             if (typeof object.userData.web_variant_id === "string") {
@@ -173,7 +191,10 @@ export class StreetCrowd {
         root.position.set(pose.x, pose.y, pose.z);
         root.rotation.y = pose.yaw;
         this.group.add(root);
-        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait() });
+        const left = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.L'));
+        const right = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.R'));
+        const plantedStop = left && right ? new PlantedStop(root, basis, left, right) : undefined;
+        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), plantedStop });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
@@ -190,14 +211,18 @@ export class StreetCrowd {
             this.animationBounds.center.y += 0.85;
             if (!this.viewVolume.intersectsSphere(this.animationBounds)) continue;
             const action = walking ? view.walk : view.idle;
+            view.plantedStop?.beforeAnimation();
             if (action !== view.active) {
                 action.reset().play();
                 if (action === view.walk) action.time = action.getClip().duration * (view.agent.side + 1) / 2;
-                view.active.crossFadeTo(action, 0.19, false);
+                if (action === view.idle && view.agent.speed < 0.02) view.plantedStop?.begin();
+                view.active.crossFadeTo(action, gaitBlendSeconds, false);
                 view.active = action;
             }
-            if (action === view.walk) view.walk.setEffectiveTimeScale(Math.max(0.25, Math.min(1.7, view.agent.speed / 1.3)));
+            if (action === view.walk) view.walk.setEffectiveTimeScale(view.plantedStop && view.agent.speed < 0.02
+                ? 0 : Math.max(0.25, Math.min(1.7, view.agent.speed / 1.3)));
             view.mixer.update(animationDelta);
+            view.plantedStop?.update(animationDelta, walking);
         }
     }
 

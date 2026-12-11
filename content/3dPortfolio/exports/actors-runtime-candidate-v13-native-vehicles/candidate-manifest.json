@@ -61,6 +61,10 @@
       "url": "city.glb",
       "sha256": "a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab"
     },
+    "daniel-idle.glb": {
+      "url": "daniel-idle.glb",
+      "sha256": "1a2bb08593abe8aaba0604a7251689b1f26198d761a37e2de9575aebd39cf91b"
+    },
     "demo-pedestrians.json": {
       "url": "demo-pedestrians.json",
       "sha256": "6fbaacf4309f6d35337a9687334bb12e54993710fa43109d928bd686697fd687"
@@ -79,7 +83,7 @@
     },
     "pedestrian-catalog.json": {
       "url": "pedestrian-catalog.json",
-      "sha256": "dced67827fbfe6ee57e78284f2cd352f7229cf66f84d7623e65fe2c01e5b01d4"
+      "sha256": "ecf29706d83b3f6420aba94773cf66383608302e34e2a55ec20c3f503e68320d"
     },
     "pedestrians.glb": {
       "url": "pedestrians.glb",
