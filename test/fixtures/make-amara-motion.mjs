@@ -101,8 +101,8 @@ function rolledFoot(side, t, ankle, footQ) {
     const phase = (t + (side === 'R' ? .5 : 0)) % 1;
     // Heel strike -> flat stance -> toe-off -> swing to the next heel strike.
     const pitch = phase <= .5
-        ? -11 * (1 - ease(0, .127, phase)) + 15 * ease(.362, .5, phase)
-        : 15 * (1 - ease(.5, .69, phase)) - 11 * ease(.77, .97, phase);
+        ? -17 * (1 - ease(0, .142, phase)) + 27 * ease(.348, .5, phase)
+        : 27 * (1 - ease(.5, .72, phase)) - 17 * ease(.78, .97, phase);
     const { contour, bottom, heel, toe } = soles.get(side);
     const roll = rotation(X, pitch);
     const pivot = new Vector3(0, bottom, pitch < 0 ? heel : toe);

@@ -63,7 +63,7 @@
     },
     "amara-motion.glb": {
       "url": "amara-motion.glb",
-      "sha256": "a285fe18ad7891ae475ffd03544ec3fa2aa61af2895d8db03bd0f0802790b27c"
+      "sha256": "ffb228dae3b41901fda3ff3d7ff99ac93cc055317255604dfca939a0cd872ff0"
     },
     "daniel-idle.glb": {
       "url": "daniel-idle.glb",
@@ -91,11 +91,11 @@
     },
     "pedestrian-catalog.json": {
       "url": "pedestrian-catalog.json",
-      "sha256": "fe112b004fcdb3c41281ae071afcfc2f6b49fe1aa9651584c282bc9f35ad9242"
+      "sha256": "e7db0dfd762d2a5f70b8eb9b54a9a523aeb899931fe634d154945d4d6a442b37"
     },
     "pedestrians.glb": {
       "url": "pedestrians.glb",
-      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a"
+      "sha256": "3b98ad08c5bfd79681a76ec7bcade79a7c1c89617c8c6d804cd0f3a3daf079c4"
     },
     "README.md": {
       "url": "README.md",

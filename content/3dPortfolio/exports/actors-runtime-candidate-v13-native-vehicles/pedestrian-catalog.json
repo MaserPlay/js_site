@@ -13,7 +13,7 @@
     {
       "id": "city-people.amara.default.high",
       "url": "pedestrians.glb",
-      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
+      "sha256": "3b98ad08c5bfd79681a76ec7bcade79a7c1c89617c8c6d804cd0f3a3daf079c4",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.amara.default.high",
       "forwardAxis": "+Z",
@@ -46,7 +46,7 @@
     {
       "id": "city-people.daniel.tint0.high",
       "url": "pedestrians.glb",
-      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
+      "sha256": "3b98ad08c5bfd79681a76ec7bcade79a7c1c89617c8c6d804cd0f3a3daf079c4",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint0.high",
       "forwardAxis": "+Z",
@@ -79,7 +79,7 @@
     {
       "id": "city-people.daniel.tint1.high",
       "url": "pedestrians.glb",
-      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
+      "sha256": "3b98ad08c5bfd79681a76ec7bcade79a7c1c89617c8c6d804cd0f3a3daf079c4",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint1.high",
       "forwardAxis": "+Z",
@@ -112,7 +112,7 @@
     {
       "id": "city-people.daniel.tint2.high",
       "url": "pedestrians.glb",
-      "sha256": "bf5f5cc03ecd73146e51e7d982e82e9db2c09be4191ef5d6b2ba35a680bb673a",
+      "sha256": "3b98ad08c5bfd79681a76ec7bcade79a7c1c89617c8c6d804cd0f3a3daf079c4",
       "nodeId": "city-people.rig.v1",
       "meshNodeId": "city-people.daniel.tint2.high",
       "forwardAxis": "+Z",

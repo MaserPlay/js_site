@@ -100,6 +100,29 @@ describe('Amara pedestrian motion', () => {
                     return { ankle: point(foot), sole, q: foot.getWorldQuaternion(new T.Quaternion()) };
                 });
             }
+            const skirt = variant.children.find(o => o.material?.name === 'woman female_elegantsuit01');
+            assert(skirt?.isSkinnedMesh);
+            const skirtVertices = skirt.geometry.attributes.position, edges = skirt.geometry.index;
+            const rearSeam = new Map(), a = new T.Vector3(), b = new T.Vector3();
+            for (let i = 0; i < edges.count; i += 3) {
+                for (let j = 0; j < 3; j++) {
+                    const left = edges.getX(i + j), right = edges.getX(i + (j + 1) % 3);
+                    a.fromBufferAttribute(skirtVertices, left);
+                    b.fromBufferAttribute(skirtVertices, right);
+                    const length = a.distanceTo(b);
+                    if (Math.abs((a.x + b.x) / 2) < .035 && (a.z + b.z) / 2 < -.04 &&
+                            (a.y + b.y) / 2 > .5 && (a.y + b.y) / 2 < .85 && length > .0035) {
+                        rearSeam.set([Math.min(left, right), Math.max(left, right)].join(':'), { left, right, length });
+                    }
+                }
+            }
+            assert(rearSeam.size > 20);
+            const seamStretch = () => Math.max(...[...rearSeam.values()].map(({ left, right, length }) => {
+                skirt.getVertexPosition(left, a);
+                skirt.getVertexPosition(right, b);
+                const travel = a.distanceTo(b);
+                return travel - length > .016 ? travel / length : 1;
+            }));
             const mixer = new T.AnimationMixer(actor);
             mixer.clipAction(clip).play();
             return Array.from({ length: 60 }, (_, i) => {
@@ -111,7 +134,7 @@ describe('Amara pedestrian motion', () => {
                     shoulders: T.MathUtils.radToDeg(Math.atan2(across.z, across.x)),
                     arm: point(bone('handL')).z,
                     wristAngles: palms.map(measure => measure()),
-                    feet: sampleFeet(),
+                    feet: sampleFeet(), seamStretch: seamStretch(),
                 };
             });
         }
@@ -128,6 +151,13 @@ describe('Amara pedestrian motion', () => {
                 assert(range(after, 'sway') > .03 && range(after, 'sway') < .045);
                 assert(range(after, 'shoulders') > 11 && range(after, 'shoulders') < 15);
                 assert(range(after, 'arm') > .22);
+                for (let f = 0; f < 2; f++) {
+                    const start = f * 30 + 9;
+                    const worldContact = after.slice(start, start + 13).map((row, i) =>
+                        row.feet[f].ankle.z + i * amara.animations.walkCycleSpeedMps / 60);
+                    assert(Math.max(...worldContact) - Math.min(...worldContact) < .005);
+                }
+                assert(after.every(row => row.seamStretch < 1.8), 'rear skirt seam must not stretch between opposite thighs');
             }
             for (let i = 0; i < after.length; i++) {
                 assert(after[i].wristAngles.every(a => a > 5 && a < 21));
@@ -140,8 +170,8 @@ describe('Amara pedestrian motion', () => {
                         assert(p.ankle.distanceTo(oldFoot.ankle) < .003);
                         assert(Math.abs(pitch) < .15);
                     }
-                    if (name === 'Walk' && phase === 0) assert(pitch < -9 && pitch > -13);
-                    if (name === 'Walk' && phase === 30) assert(pitch > 12 && pitch < 18);
+                    if (name === 'Walk' && phase === 0) assert(pitch < -15 && pitch > -19);
+                    if (name === 'Walk' && phase === 30) assert(pitch > 24 && pitch < 30);
                     assert(Math.abs(p.sole - oldFoot.sole) < .003, 'sole must not sink or float as it rolls');
                 });
             }

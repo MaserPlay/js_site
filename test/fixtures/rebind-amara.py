@@ -1,4 +1,4 @@
-"""Rebind stray Amara wrist/cuff influences, with ChatGPT assistance.
+"""Rebind Amara wrists, skirt and ankle cuffs, with ChatGPT assistance.
 
 Run with Blender's Python: blender --background --python this.py -- INPUT.glb OUTPUT.glb
 The rest pose, material/texture data, motion, and the other actors are unchanged.
@@ -56,7 +56,7 @@ def rebind(doc, binary):
     clearance = .018
     for part in doc['meshes'][amara['mesh']]['primitives']:
         material = doc['materials'][part['material']]['name']
-        if material not in {'woman skin', 'woman female_elegantsuit01'}:
+        if material not in {'woman skin', 'woman female_elegantsuit01', 'woman shoes03'}:
             continue
         attributes = part['attributes']
         points, joint_ids, weights = [data(doc, binary, attributes[k]) for k in ('POSITION', 'JOINTS_0', 'WEIGHTS_0')]
@@ -67,7 +67,9 @@ def rebind(doc, binary):
                 and (low[0] > .124 or high[0] < -.124)
             is_skirt = material != 'woman skin' and len(indices) > 500 and .50 < low[1] < .60 and .96 < high[1] < 1.02
             is_jacket = material != 'woman skin' and len(indices) > 4500 and .80 < low[1] < .92 and high[1] > 1.39
-            if not (is_hand or is_jacket or is_skirt):
+            is_boot = material == 'woman shoes03'
+            is_leg = material == 'woman skin' and not is_hand
+            if not (is_hand or is_jacket or is_skirt or is_boot or is_leg):
                 continue
             for i in indices:
                 x, y, _ = points[i]
@@ -85,9 +87,31 @@ def rebind(doc, binary):
                     # Arm bones must not be able to pull up independent panels of the skirt.
                     moved = sum(current.pop(k) for k in list(current)
                                 if k.startswith(('hand.', 'forearm.', 'upper_arm.')))
+                    current['hips'] = current.get('hips', 0.) + moved
+                    # The center seam must not switch abruptly between opposite thigh bones.
+                    # Distribute its weights continuously and keep the waist on the pelvis.
+                    thigh = .90 * (1 - smooth(.67, .985, y))
+                    right = smooth(-.102, .102, x)
+                    goal = {'hips': 1 - thigh, 'thigh.L': thigh * (1 - right), 'thigh.R': thigh * right}
+                    factor = .97 * (1 - smooth(.035, .102, abs(x))) * (1 - smooth(.92, .99, y))
+                    current = {k: (1 - factor) * w for k, w in current.items()}
+                    for k, w in goal.items():
+                        current[k] = current.get(k, 0.) + factor * w
+                elif is_boot:
+                    # Keep the shoe rigid and blend the sock through the ankle rather
+                    # than letting neighboring polygons follow the shin abruptly.
+                    if y > .32 or abs(x) < .035:
+                        continue
+                    ankle = 1 - smooth(.109, .228, y)
+                    current = {'foot.' + side: ankle, 'shin.' + side: 1 - ankle}
+                elif is_leg:
+                    if y > .93 or y < .48 or abs(x) > .20 or current.get('thigh.' + side, 0.) < .36:
+                        continue
+                    moved = sum(current.pop(k) for k in list(current)
+                                if k.startswith(('hand.', 'forearm.', 'upper_arm.')))
                     if moved < 1e-6:
                         continue
-                    current['hips'] = current.get('hips', 0.) + moved
+                    current['thigh.' + side] += moved
                 else:
                     # Follow the same wrist blend on both sides of the visible sleeve seam.
                     factor = 1. if is_hand else smooth(.151, .185, abs(x)) * (1 - smooth(1.05, 1.26, y))
@@ -110,7 +134,7 @@ def rebind(doc, binary):
         assert edited > 500, (material, edited)
         result[material] = edited
         fields = [('JOINTS_0', joint_ids.astype('u1'), 5121), ('WEIGHTS_0', weights.astype('<f4'), 5126)]
-        if material != 'woman skin':
+        if material == 'woman female_elegantsuit01':
             fields.append(('POSITION', points.astype('<f4'), 5126))
         for key, array, component in fields:
             payload = array.tobytes()
@@ -123,7 +147,7 @@ def rebind(doc, binary):
                                      'count': len(array), 'type': 'VEC3' if key == 'POSITION' else 'VEC4'})
             if key == 'POSITION':
                 doc['accessors'][-1].update(min=array.min(axis=0).tolist(), max=array.max(axis=0).tolist())
-    assert len(result) == 2, result
+    assert len(result) == 3, result
     return result
 
 
