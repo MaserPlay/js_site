@@ -19,6 +19,50 @@ const tick = (traffic, seconds) => {
 };
 
 describe('Crossing exit clearance', () => {
+
+    it('lets two opposite scooter lanes at the real Y55 zebra start on the same green', () => {
+        const network = JSON.parse(require('node:fs').readFileSync(
+            'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
+        const inner = 'edge.avenue.pedestrian.inner.west';
+        const outer = 'edge.avenue.pedestrian.outer.west';
+        const signals = ['edge.y55.crosswalk.W.1', 'edge.y55.crosswalk.W.0'];
+        let green = false;
+        const traffic = new SidewalkTraffic(network, id => signals.includes(id) && green);
+        const first = traffic.spawn(inner, 0.235, 'scooter', 0.33);
+        const second = traffic.spawn(outer, 0.43, 'scooter', 0.71);
+        assert(first && second);
+        tick(traffic, 5);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+        const clearances = [
+            -60.2 - traffic.pose(first).z - first.halfLength,
+            traffic.pose(second).z - (-49.8) - second.halfLength,
+        ];
+        for (const gap of clearances) assert(gap >= 0.08 && gap <= 0.21, 'front-to-curb gap: ' + gap);
+        green = true;
+        tick(traffic, 1);
+        assert(signals.every(id => traffic.occupiedCrosswalks.has(id)));
+        green = false;
+        tick(traffic, 6);
+        assert(traffic.pose(first).z > -49.1);
+        assert(traffic.pose(second).z < -60.9);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+    });
+
+    it('lets a walker wait right at the curb without putting a foot in the street', () => {
+        let green = false;
+        const traffic = new SidewalkTraffic({ edges: [approach, zebra, exit], controls: [], signalGroups: [] }, () => green);
+        const walker = traffic.spawn('approach', 0.8, 'walk', 0.95);
+        assert(walker);
+        tick(traffic, 5);
+        const gap = 10 - traffic.pose(walker).z - walker.halfLength;
+        assert(gap >= 0.08 && gap <= 0.21, 'front-to-curb gap: ' + gap);
+        assert.equal(walker.speed, 0);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+        green = true;
+        tick(traffic, 0.6);
+        assert.equal(walker.edgeId, 'zebra');
+    });
+
     it('holds a five-person queue on the sidewalk even on green when the far landing is blocked', () => {
         let green = false;
         const traffic = new SidewalkTraffic({ edges: [approach, zebra, exit, corner], controls: [], signalGroups: [] }, () => green);
