@@ -34,7 +34,7 @@ export function scooterPrototypes(city: THREE.Object3D): THREE.Group[] {
             if (!visual.matrixAutoUpdate) visual.matrix.copy(relative);
             return visual;
         });
-        repairAuthoredScooter(vehicle, helmet, id);
+        repairAuthoredScooter(vehicle, helmet);
         root.add(vehicle, person, helmet);
         // The modeled handlebar and rider face local +Z; their relative pose is preserved.
         prototypes.push(root);

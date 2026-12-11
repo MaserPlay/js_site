@@ -1,8 +1,11 @@
 // Repair the v15 authored scooter assembly in the runtime copies only (ChatGPT-assisted).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { scooterWheelParts } from './scooter-wheel-geometry.mjs';
 
 const SOURCE_FRAME = 'v15 / scooter frame';
+const SOURCE_RUBBER = 'v15 / scooter rubber';
+const SOURCE_HARDWARE = 'v15 / scooter hardware';
 const SOURCE_HELMET = 'v15 / scooter helmet';
 
 function at(x: number, y: number, z: number): THREE.Vector3 {
@@ -70,38 +73,50 @@ function repairFrame(vehicle: THREE.Object3D): boolean {
     return true;
 }
 
-function fitHelmet(root: THREE.Object3D, rider: number): boolean {
-    const helmet = materialMesh(root, SOURCE_HELMET);
-    if (!helmet) return false;
-    const source = helmet.geometry as THREE.BufferGeometry;
-    source.computeBoundingBox();
-    const box = source.boundingBox!;
-    const size = box.getSize(at(0, 0, 0));
-    const centre = box.getCenter(at(0, 0, 0));
-    if (Math.abs(size.y - 0.12) > 0.003 || Math.abs(centre.y - 1.916) > 0.015) return false;
-
-    const geometry = source.clone();
-    const vertices = geometry.getAttribute('position');
-    // Keep the existing shell and colour. Bring its wide ring down to the hairline and
-    // stretch the upper dome over the crown, rather than perching an oval on the hair.
-    const helmetX = rider === 6 ? -0.018 : 0.025;
-    const rimY = rider === 6 ? 1.857 : 1.851;
-    const crownY = rider === 6 ? 1.972 : 1.968;
-    for (let i = 0; i < vertices.count; i++) {
-        const p = (vertices.getY(i) - centre.y) / (size.y / 2);
-        const y = rimY + (p >= 0 ? (crownY - rimY) * p : 0.032 * p);
-        const x = helmetX + (vertices.getX(i) - centre.x) * (p >= 0 ? 1.08 : 1.04);
-        const z = 0.086 + (vertices.getZ(i) - centre.z) * (p >= 0 ? 1.05 : 1.00);
-        vertices.setXYZ(i, x, y, z);
+function replaceTorusWheels(vehicle: THREE.Object3D): boolean {
+    const rubber = materialMesh(vehicle, SOURCE_RUBBER);
+    const hardware = materialMesh(vehicle, SOURCE_HARDWARE);
+    if (!rubber || !hardware) return false;
+    const source = rubber.geometry as THREE.BufferGeometry;
+    const vertices = source.getAttribute('position');
+    const indices = source.index;
+    if (!indices || vertices.count !== 2240 || indices.count !== 3432) return false;
+    const gripIndices: number[] = [];
+    for (let i = 0; i < indices.count; i += 3) {
+        const tri = [indices.getX(i), indices.getX(i + 1), indices.getX(i + 2)];
+        if (tri.every(index => vertices.getY(index) > 1)) gripIndices.push(...tri);
     }
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    helmet.geometry = geometry;
+    if (gripIndices.length !== 360) return false;
+
+    const grips = source.clone();
+    grips.setIndex(gripIndices);
+    rubber.geometry = grips;
+    const materials = [rubber.material, hardware.material, hardware.material];
+    const names = ['Scooter tire', 'Scooter hub disc', 'Scooter bearing'];
+    for (const [index, part] of scooterWheelParts.entries()) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.position, 3));
+        geometry.setIndex(part.index);
+        geometry.computeVertexNormals();
+        const wheels = new THREE.InstancedMesh(geometry, materials[index], 2);
+        wheels.name = names[index];
+        wheels.castShadow = rubber.castShadow;
+        wheels.receiveShadow = rubber.receiveShadow;
+        const transform = new THREE.Matrix4();
+        wheels.setMatrixAt(0, transform.makeTranslation(0, 0.12, -0.55));
+        wheels.setMatrixAt(1, transform.makeTranslation(0, 0.12, 0.55));
+        wheels.instanceMatrix.needsUpdate = true;
+        rubber.add(wheels);
+    }
     return true;
 }
 
-export function repairAuthoredScooter(vehicle: THREE.Object3D, helmet: THREE.Object3D, rider: number): void {
+export function repairAuthoredScooter(vehicle: THREE.Object3D, helmet: THREE.Object3D): void {
     repairFrame(vehicle);
-    fitHelmet(helmet, rider);
+    if (replaceTorusWheels(vehicle)) {
+        // The v15 add-on was an oversized cap separate from the hair. Retain the original
+        // character head and hair on the moving model instead of reshaping the cap again.
+        const cap = materialMesh(helmet, SOURCE_HELMET);
+        if (cap) cap.visible = false;
+    }
 }
