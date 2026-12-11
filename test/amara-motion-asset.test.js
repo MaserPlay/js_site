@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 describe('Amara pedestrian motion', () => {
-    it('sways through the torso with steady foot contact and relaxed hands', async function () {
+    it('transfers weight, rolls heel to toe, and relaxes the wrists', async function () {
         const pack = path.resolve(__dirname, '../content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles');
         const base = fs.readFileSync(path.join(pack, 'pedestrians.glb'));
         const motion = fs.readFileSync(path.join(pack, 'amara-motion.glb'));
@@ -74,6 +74,32 @@ describe('Amara pedestrian motion', () => {
                     return T.MathUtils.radToDeg(palm.angleTo(wrist.clone().sub(point(fore))));
                 };
             });
+            const shoes = variant.children.find(o => o.material?.name === 'woman shoes03');
+            assert(shoes?.isSkinnedMesh);
+            const feet = [bone('footL'), bone('footR')];
+            const { position: bootPosition, skinIndex: bootIndex, skinWeight: bootWeight } = shoes.geometry.attributes;
+            const shoePoints = feet.map(foot => {
+                const joint = shoes.skeleton.bones.indexOf(foot), vertices = [];
+                for (let i = 0; i < bootPosition.count; ++i) {
+                    let w = 0;
+                    for (let k = 0; k < 4; ++k) if (bootIndex.getComponent(i, k) === joint) w += bootWeight.getComponent(i, k);
+                    if (w >= .85) vertices.push(i);
+                }
+                assert(vertices.length > 100);
+                return vertices;
+            });
+            const v = new T.Vector3();
+            function sampleFeet() {
+                return feet.map((foot, i) => {
+                    let sole = Infinity;
+                    for (const index of shoePoints[i]) {
+                        shoes.getVertexPosition(index, v);
+                        shoes.localToWorld(v);
+                        sole = Math.min(sole, v.y);
+                    }
+                    return { ankle: point(foot), sole, q: foot.getWorldQuaternion(new T.Quaternion()) };
+                });
+            }
             const mixer = new T.AnimationMixer(actor);
             mixer.clipAction(clip).play();
             return Array.from({ length: 60 }, (_, i) => {
@@ -85,7 +111,7 @@ describe('Amara pedestrian motion', () => {
                     shoulders: T.MathUtils.radToDeg(Math.atan2(across.z, across.x)),
                     arm: point(bone('handL')).z,
                     wristAngles: palms.map(measure => measure()),
-                    feet: [point(bone('footL')), point(bone('footR'))],
+                    feet: sampleFeet(),
                 };
             });
         }
@@ -105,7 +131,19 @@ describe('Amara pedestrian motion', () => {
             }
             for (let i = 0; i < after.length; i++) {
                 assert(after[i].wristAngles.every(a => a > 5 && a < 21));
-                assert(after[i].feet.every((p, f) => p.distanceTo(before[i].feet[f]) < .003));
+                after[i].feet.forEach((p, f) => {
+                    const oldFoot = before[i].feet[f];
+                    const phase = (i + 30 * f) % 60;
+                    const pitch = T.MathUtils.radToDeg(new T.Euler().setFromQuaternion(
+                        p.q.clone().multiply(oldFoot.q.clone().invert())).x);
+                    if (name === 'Idle' || (phase >= 9 && phase <= 21)) {
+                        assert(p.ankle.distanceTo(oldFoot.ankle) < .003);
+                        assert(Math.abs(pitch) < .15);
+                    }
+                    if (name === 'Walk' && phase === 0) assert(pitch < -9 && pitch > -13);
+                    if (name === 'Walk' && phase === 30) assert(pitch > 12 && pitch < 18);
+                    assert(Math.abs(p.sole - oldFoot.sole) < .003, 'sole must not sink or float as it rolls');
+                });
             }
         }
     });

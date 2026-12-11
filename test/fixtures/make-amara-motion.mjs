@@ -28,8 +28,8 @@ const names = ['hips', 'spine', 'head', ...suffixes.flatMap(side =>
     ['thigh', 'shin', 'foot', 'upper_arm', 'forearm', 'hand'].map(part => part + '.' + side))];
 const bones = new Map(names.map(name => [name, bone(name)]));
 const rest = new Map(names.map(name => [name, bone(name).quaternion.clone()]));
-const skin = rig.children.find(o => o.userData.web_variant_id === 'city-people.amara.default.high')
-    .children.find(o => o.material?.name === 'woman skin');
+const amara = rig.children.find(o => o.userData.web_variant_id === 'city-people.amara.default.high');
+const skin = amara.children.find(o => o.material?.name === 'woman skin');
 assert(skin?.isSkinnedMesh);
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
@@ -65,13 +65,61 @@ const palm = new Map(suffixes.map(side => {
     return [side, axis.normalize().applyQuaternion(q)];
 }));
 
+// Measure Amara's own shoes in flat stance. A generic toe pivot made the shoe
+// sink into the paving; measuring the lower silhouette also catches heel height.
+const shoe = amara.children.find(o => o.material?.name === 'woman shoes03');
+assert(shoe?.isSkinnedMesh);
+const flatStance = new AnimationMixer(rig);
+flatStance.clipAction(gltf.animations.find(clip => clip.name === 'Walk')).play();
+const soles = new Map(suffixes.map((side, index) => {
+    flatStance.setTime(.25 + .5 * index);
+    rig.updateMatrixWorld(true);
+    const foot = bone('foot.' + side), ankle = point(foot);
+    const joint = shoe.skeleton.bones.indexOf(foot);
+    const { position, skinIndex, skinWeight } = shoe.geometry.attributes;
+    const bands = new Map(), vertex = new Vector3();
+    for (let i = 0; i < position.count; i++) {
+        if (weight(i, joint, skinIndex, skinWeight) < .85) continue;
+        shoe.getVertexPosition(i, vertex);
+        shoe.localToWorld(vertex).sub(ankle);
+        const band = Math.round(vertex.z / .004);
+        if (!bands.has(band) || vertex.y < bands.get(band).y) bands.set(band, vertex.clone());
+    }
+    const contour = [...bands.values()];
+    assert(contour.length > 30);
+    const bottom = Math.min(...contour.map(v => v.y));
+    const contact = contour.filter(v => v.y < bottom + .018);
+    return [side, { contour, bottom, heel: Math.min(...contact.map(v => v.z)), toe: Math.max(...contact.map(v => v.z)) }];
+}));
+flatStance.stopAllAction();
+
+const ease = (lo, hi, value) => {
+    const t = Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
+    return t * t * (3 - 2 * t);
+};
+function rolledFoot(side, t, ankle, footQ) {
+    const phase = (t + (side === 'R' ? .5 : 0)) % 1;
+    // Heel strike -> flat stance -> toe-off -> swing to the next heel strike.
+    const pitch = phase <= .5
+        ? -11 * (1 - ease(0, .127, phase)) + 15 * ease(.362, .5, phase)
+        : 15 * (1 - ease(.5, .69, phase)) - 11 * ease(.77, .97, phase);
+    const { contour, bottom, heel, toe } = soles.get(side);
+    const roll = rotation(X, pitch);
+    const pivot = new Vector3(0, bottom, pitch < 0 ? heel : toe);
+    const shift = pivot.clone().sub(pivot.applyQuaternion(roll));
+    // Keep the baseline sole height throughout the support and airborne phases.
+    const scratch = new Vector3();
+    shift.y = bottom - Math.min(...contour.map(v => scratch.copy(v).applyQuaternion(roll).y));
+    return { ankle: ankle.add(shift), footQ: roll.multiply(footQ) };
+}
+
 function walkPose(t) {
     const phase = 2 * Math.PI * t;
     const stride = Math.cos(phase), sideLoad = Math.sin(phase);
     const hips = bone('hips'), spine = bone('spine'), head = bone('head');
     const legs = suffixes.map(side => {
         const [thigh, shin, foot] = ['thigh', 'shin', 'foot'].map(part => bone(part + '.' + side));
-        return { thigh, shin, foot, knee: point(shin), ankle: point(foot), footQ: orientation(foot) };
+        return { thigh, shin, foot, knee: point(shin), ...rolledFoot(side, t, point(foot), orientation(foot)) };
     });
     // Move weight over the planted side. Re-solve both legs against their original foot
     // locations so the expressive upper body doesn't translate the feet across the paving.
