@@ -6,7 +6,23 @@ type Point = StreetPoint;
 export type WalkableSurface = (x: number, z: number, referenceY: number) => number | undefined;
 type Bounds = readonly [number, number];
 const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-type Crossing = { id: string; start: number; end: number };
+type Landing = { approach: StreetPose; curb: StreetPose; pavement: StreetPose };
+type Crossing = { id: string; start: number; end: number; landing: Landing };
+const landingDepth = 1.15;
+
+// Distance to the short landing corridor, which follows the first turn on the pavement.
+function landingDistance(point: StreetPose, { approach, curb, pavement }: Landing): number {
+    if (Math.abs(point.y - curb.y) > 0.55) return Infinity;
+    const distanceTo = (a: StreetPose, b: StreetPose) => {
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const lengthSq = dx * dx + dz * dz;
+        const t = lengthSq > 0 ? clip(((point.x - a.x) * dx + (point.z - a.z) * dz) / lengthSq, 0, 1) : 0;
+        return Math.hypot(point.x - a.x - dx * t, point.z - a.z - dz * t);
+    };
+    return Math.min(distanceTo(approach, curb), distanceTo(curb, pavement));
+}
+const landingGap = (a: StreetAgent, b: StreetAgent) =>
+    Math.max(a.halfLength, a.radius, 0.35) + Math.max(b.halfLength, b.radius, 0.35) + 0.07;
 type Visit = { at: number; street: Footpath; outing: Footpath; returnDistance: number };
 export type StreetDestination = {
     id: string;
@@ -136,6 +152,9 @@ export class SidewalkTraffic {
     private readonly activeVisits = new Map<StreetAgent, Visit>();
     private readonly streetAfterVisit = new WeakMap<StreetAgent, string>();
     private readonly positions = new Map<StreetAgent, StreetPose>();
+    private readonly zebraLandings = new Map<string, Landing>();
+    private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
+    private readonly reservedLandings = new Map<StreetAgent, Landing>();
     readonly agents: StreetAgent[] = [];
     readonly occupiedCrosswalks = new Set<string>();
 
@@ -149,6 +168,13 @@ export class SidewalkTraffic {
             const exits = this.outgoing.get(edge.from) ?? [];
             exits.push(path);
             this.outgoing.set(edge.from, exits);
+        }
+        for (const path of this.paths.values()) {
+            if (path.edge.kind !== 'crosswalk') continue;
+            const exit = this.outgoing.get(path.edge.to)?.[0];
+            if (exit?.edge.kind === 'sidewalk') {
+                this.zebraLandings.set(path.edge.id, { approach: path.pose(path.length - landingDepth), curb: path.pose(path.length), pavement: exit.pose(landingDepth) });
+            }
         }
         // Some authored sidewalks pass straight through a junction. Map their signal
         // controls to the parallel marked crossing so the next vehicle phase can wait.
@@ -166,7 +192,8 @@ export class SidewalkTraffic {
                 const score = start.error + end.error + Math.abs(start.distance - control.distanceAlongMetres);
                 if (start.error > 1.5 || end.error > 1.5 || end.distance < start.distance + marked.length * 0.65 ||
                     Math.abs(start.distance - control.distanceAlongMetres) > 1.5 || score >= bestScore) continue;
-                best = { id, start: start.distance, end: end.distance };
+                best = { id, start: start.distance, end: end.distance,
+                    landing: { approach: path.pose(end.distance - landingDepth), curb: path.pose(end.distance), pavement: path.pose(end.distance + landingDepth) } };
                 bestScore = score;
             }
             if (best) path.crossings.push(best);
@@ -229,6 +256,8 @@ export class SidewalkTraffic {
         };
         const position = this.pose(agent);
         if (this.agents.some(other => {
+            const landing = this.activeLanding(other);
+            if (landing && landingDistance(position, landing) < landingGap(agent, other)) return true;
             const there = this.pose(other);
             return Math.abs(there.y - position.y) < 0.5 &&
                 Math.hypot(there.x - position.x, there.z - position.z) < agent.radius + other.radius + 0.19;
@@ -244,6 +273,8 @@ export class SidewalkTraffic {
         this.agents.splice(index, 1);
         this.activeVisits.delete(agent);
         this.positions.delete(agent);
+        this.clearing.delete(agent);
+        this.reservedLandings.delete(agent);
         this.updateOccupancy();
     }
 
@@ -255,20 +286,46 @@ export class SidewalkTraffic {
         if (!(delta > 0) || !Number.isFinite(delta)) return;
         // Don't teleport through a corner or a red light after a long browser stall.
         const step = Math.min(delta, 0.12);
-        const ordered = [...this.agents].sort((a, b) => b.distance - a.distance);
         this.positions.clear();
-        for (const agent of ordered) this.positions.set(agent, this.pose(agent));
+        this.reservedLandings.clear();
+        for (const agent of this.agents) {
+            this.positions.set(agent, this.pose(agent));
+            this.updateLanding(agent);
+        }
+        const ordered = [...this.agents].sort((a, b) =>
+            Number(this.reservedLandings.has(b)) - Number(this.reservedLandings.has(a)) || b.distance - a.distance);
         for (const agent of ordered) {
             this.move(agent, step);
             this.positions.set(agent, this.pose(agent));
+            this.updateLanding(agent);
         }
         this.updateOccupancy();
+    }
+
+    private activeLanding(agent: StreetAgent): Landing | undefined {
+        return agent.crossing?.landing ?? this.clearing.get(agent)?.landing ?? this.zebraLandings.get(agent.edgeId);
+    }
+
+    private updateLanding(agent: StreetAgent): void {
+        const landing = this.activeLanding(agent);
+        if (landing) this.reservedLandings.set(agent, landing);
+        else this.reservedLandings.delete(agent);
+    }
+
+    private canEnter(agent: StreetAgent, edge: string, landing: Landing | undefined): boolean {
+        if (!landing || !this.mayCross(edge)) return false;
+        for (const [other, position] of this.positions) {
+            if (other !== agent && landingDistance(position, landing) < landingGap(agent, other)) return false;
+        }
+        return true;
     }
 
     private updateOccupancy(): void {
         this.occupiedCrosswalks.clear();
         for (const agent of this.agents) {
+            const clearing = this.clearing.get(agent);
             if (agent.crossing) this.occupiedCrosswalks.add(agent.crossing.id);
+            else if (clearing) this.occupiedCrosswalks.add(clearing.id);
             else if (this.paths.get(agent.edgeId)!.edge.kind === 'crosswalk') this.occupiedCrosswalks.add(agent.edgeId);
         }
     }
@@ -278,7 +335,9 @@ export class SidewalkTraffic {
         const start = agent.distance;
         const next = this.outgoing.get(path.edge.to)?.[0];
         const active = this.activeVisits.get(agent);
-        const visit = agent.kind === 'walk' && !active && this.streetAfterVisit.get(agent) !== path.edge.id
+        const clearing = this.clearing.get(agent);
+        const committed = !!agent.crossing || path.edge.kind === 'crosswalk' || !!clearing;
+        const visit = agent.kind === 'walk' && !committed && !active && this.streetAfterVisit.get(agent) !== path.edge.id
             ? this.visits.get(path.edge.id)?.find(v => v.at >= start && (agent.side < 0.45 || agent.side > 0.84) &&
                 (v.at - start > 0.2 || Math.abs(agent.offset) < 0.18) &&
                 ![...this.activeVisits.values()].includes(v))
@@ -286,23 +345,27 @@ export class SidewalkTraffic {
         let limit = visit?.at ?? path.length;
         const waitingGap = agent.halfLength + 0.18 + (agent.side + 1) * 0.23;
         let entering: Crossing | undefined;
-        let waitingForGreen = false;
-        if (!agent.crossing) {
+        let waitingForClearance = false;
+        if (!committed) {
             const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
             if (upcoming && start + agent.pace * delta >= upcoming.start - waitingGap) {
-                if (this.mayCross(upcoming.id)) entering = upcoming;
+                if (this.canEnter(agent, upcoming.id, upcoming.landing)) entering = upcoming;
                 else {
-                    waitingForGreen = true;
+                    waitingForClearance = true;
                     limit = Math.min(limit, Math.max(start, upcoming.start - waitingGap));
                 }
             }
         }
-        if (next?.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id)) {
-            waitingForGreen = start >= path.length - waitingGap - 0.014;
+        const nextCrossing = next?.edge.kind === 'crosswalk' ? next.edge.id : undefined;
+        const nextLanding = nextCrossing ? this.zebraLandings.get(nextCrossing) : undefined;
+        const canEnterNext = !nextCrossing || agent.crossing?.id === nextCrossing ||
+            (start > path.length - 2.45 && this.canEnter(agent, nextCrossing, nextLanding));
+        if (nextCrossing && !canEnterNext && !committed) {
+            waitingForClearance = start >= path.length - waitingGap - 0.014;
             limit = Math.min(limit, Math.max(start, path.length - waitingGap));
         }
-        // Once settled at red, don't "walk" sideways to improve a clearance score.
-        if (waitingForGreen && limit - start < 0.014) {
+        // A red signal or a full exit stays a wait on the pavement, not a lane search.
+        if (waitingForClearance && limit - start < 0.014) {
             agent.speed = agent.vx = agent.vz = 0;
             return;
         }
@@ -310,7 +373,7 @@ export class SidewalkTraffic {
         const onCrossing = path.edge.kind === 'crosswalk' || (!!agent.crossing &&
             start >= agent.crossing.start && start < agent.crossing.end);
         const merging = path.edge.kind === 'crosswalk' || !!agent.crossing ||
-            (start > path.length - 2.45 && (!next || next.edge.kind !== 'crosswalk' || this.mayCross(next.edge.id)));
+            (start > path.length - 2.45 && canEnterNext);
         if (merging) {
             for (const other of this.agents) {
                 if (other === agent || other.edgeId !== agent.edgeId) continue;
@@ -321,7 +384,7 @@ export class SidewalkTraffic {
                 }
             }
         }
-        const approach = Math.min(agent.pace, Math.max(0, (limit - start) * 5));
+        const approach = committed ? agent.pace : Math.min(agent.pace, Math.max(0, (limit - start) * 5));
         const advance = Math.min(limit, start + approach * delta);
         const [left, right] = path.bounds(advance, agent.radius);
         const here = this.positions.get(agent)!;
@@ -336,6 +399,9 @@ export class SidewalkTraffic {
             if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
                 Math.abs(position.x - here.x) < 4.5 && Math.abs(position.z - here.z) < 4.5) neighbors.push({ other, position });
         }
+        const landingStops = committed ? [] : [...this.reservedLandings]
+            .map(([other, landing]) => ({ landing, before: landingDistance(here, landing), gap: landingGap(agent, other) }))
+            .filter(({ before, gap }) => before < gap + 0.45);
         let distance = start;
         let offset = agent.offset;
         let best = -Infinity;
@@ -357,6 +423,8 @@ export class SidewalkTraffic {
             for (const u of targets) {
                 const lateral = clip(u, minOffset, maxOffset);
                 const there = path.pose(s, lateral);
+                if (landingStops.some(({ landing, before, gap }) =>
+                    landingDistance(there, landing) < Math.min(before, gap) - 1e-4)) continue;
                 let score = (s - start) / delta - Math.abs(lateral - freeTarget) * 0.21;
                 for (const { other, position } of neighbors) {
                     const lateralGap = agent.radius + other.radius + 0.06;
@@ -371,6 +439,9 @@ export class SidewalkTraffic {
                     if (after < Math.min(0.98, before) - 1e-4) { score = -Infinity; break; }
                     const stepX = (there.x - here.x) / delta;
                     const stepZ = (there.z - here.z) / delta;
+                    // An admitted pedestrian keeps moving through the zebra. Still
+                    // enforce body clearance; don't wait for speculative avoidance.
+                    if (committed) continue;
                     for (const horizon of (merging ? [0.35, 0.7] : [0.55, 1.2])) {
                         const separation = sep(there.x - position.x + (stepX - other.vx) * horizon,
                             there.z - position.z + (stepZ - other.vz) * horizon);
@@ -381,7 +452,13 @@ export class SidewalkTraffic {
             }
         }
         agent.offset = offset;
-        if (entering && distance > entering.start - waitingGap) agent.crossing = entering;
+        if (entering && distance >= entering.start - agent.halfLength) agent.crossing = entering;
+        // A body whose front has already entered does not wait across the
+        // stripe just because its centre is still on the approach edge.
+        if (!agent.crossing && nextCrossing && nextLanding && canEnterNext && distance >= path.length - agent.halfLength) {
+            agent.crossing = { id: nextCrossing, start: path.length, end: path.length, landing: nextLanding };
+        }
+        if (clearing && distance >= agent.halfLength) this.clearing.delete(agent);
         if (agent.crossing && distance >= agent.crossing.end + agent.halfLength) agent.crossing = undefined;
         const arrived = path.pose(distance, agent.offset);
         agent.vx = (arrived.x - here.x) / delta;
@@ -412,11 +489,15 @@ export class SidewalkTraffic {
             agent.offset = 0;
             return;
         }
-        if (!next || (next.edge.kind === 'crosswalk' && !this.mayCross(next.edge.id))) return;
+        if (!next || !canEnterNext) return;
         const blocked = this.agents.some(other => other !== agent && other.edgeId === next.edge.id &&
             other.distance < agent.halfLength + other.halfLength + 0.18);
         if (blocked) return;
         this.streetAfterVisit.delete(agent);
+        if (path.edge.kind === 'crosswalk') {
+            const landing = this.zebraLandings.get(path.edge.id);
+            if (landing) this.clearing.set(agent, { id: path.edge.id, landing });
+        }
         agent.edgeId = next.edge.id;
         agent.distance = 0;
         agent.offset = 0;
