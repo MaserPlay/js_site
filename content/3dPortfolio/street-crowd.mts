@@ -18,7 +18,7 @@ type Model = {
     nodeId: string;
     meshNodeId: string;
     forwardAxis: Possible2DAxisSide;
-    animations: { walk: string; idle: string; walkSource?: string; idleSource?: string; plantedIdle?: boolean };
+    animations: { walk: string; idle: string; walkSource?: string; idleSource?: string; plantedIdle?: boolean; walkCycleSpeedMps?: number };
 };
 
 type ActorView = {
@@ -29,6 +29,7 @@ type ActorView = {
     idle: THREE.AnimationAction;
     active: THREE.AnimationAction;
     gait: PedestrianGait;
+    walkCycleSpeedMps?: number;
     plantedStop?: PlantedStop;
 };
 
@@ -82,6 +83,14 @@ export class PedestrianGait {
         }
         return this.walking;
     }
+}
+
+// Match the playback rate to the authored flat-foot travel (ChatGPT-assisted).
+export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): number {
+    if (cycleSpeedMps && Number.isFinite(cycleSpeedMps) && cycleSpeedMps > 0) {
+        return Math.max(0, Math.min(1.7, speed / cycleSpeedMps));
+    }
+    return Math.max(0.25, Math.min(1.7, speed / 1.3));
 }
 
 export class StreetCrowd {
@@ -207,7 +216,7 @@ export class StreetCrowd {
         const left = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.L'));
         const right = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.R'));
         const plantedStop = left && right ? new PlantedStop(root, basis, left, right) : undefined;
-        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), plantedStop });
+        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
@@ -233,7 +242,7 @@ export class StreetCrowd {
                 view.active = action;
             }
             if (action === view.walk) view.walk.setEffectiveTimeScale(view.plantedStop && view.agent.speed < 0.02
-                ? 0 : Math.max(0.25, Math.min(1.7, view.agent.speed / 1.3)));
+                ? 0 : pedestrianWalkRate(view.agent.speed, view.walkCycleSpeedMps));
             view.mixer.update(animationDelta);
             view.plantedStop?.update(animationDelta, walking);
         }

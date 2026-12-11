@@ -39,7 +39,8 @@
         "walk": "Walk",
         "idle": "Idle",
         "walkSource": "amara-motion.glb",
-        "idleSource": "amara-motion.glb"
+        "idleSource": "amara-motion.glb",
+        "walkCycleSpeedMps": 1.1
       }
     },
     {
