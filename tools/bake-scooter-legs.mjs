@@ -2,13 +2,14 @@
 import fs from 'node:fs'; import assert from 'node:assert/strict'; import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
-const [city, temp, output] = process.argv.slice(2);
+const [city, temp, output, target = 'legs'] = process.argv.slice(2);
+assert(['legs', 'arms'].includes(target));
 const m=await new GLTFLoader().parseAsync(Uint8Array.from(fs.readFileSync(city)).buffer,'');
 
 const hash=p=>{let h=2166136261;for(let i=0;i<p.count;i++) for(const v of [p.getX(i),p.getY(i),p.getZ(i)])h=Math.imul(h^Math.round(v*1e5),16777619);return h>>>0;};
 const edited={};
 for(const id of [6,7]) {
- const records=Object.values(JSON.parse(fs.readFileSync(temp+'/pose-legs-'+id+'.json')));
+ const records=Object.values(JSON.parse(fs.readFileSync(temp+'/pose-'+target+'-'+id+'.json')));
  const byKey = new Map(), touched=new Set();
  const key = v=>v.map(x=>Math.round(x*1e5)).join(',');
  for(const [a,b] of records) {
@@ -38,8 +39,9 @@ for(const id of [6,7]) {
  console.log('unique',id,touched.size,byKey.size, 'totals', records.length);
  assert(touched.size>byKey.size*.78);
 }
-const js='// Generated from Blender rider knee poses; see tools/bake-scooter-legs.py and .mjs. ChatGPT-assisted.\n'
-  +'export const scooterLegGeometry: Record<number, { name: string; count: number; hash: number; data: string }[]> = {\n'
+const type = target === 'legs' ? 'Leg' : 'Arm';
+const js='// Generated from Blender rider poses; see tools/bake-scooter-'+target+'.py and bake-scooter-legs.mjs. ChatGPT-assisted.\n'
+  +'export const scooter'+type+'Geometry: Record<number, { name: string; count: number; hash: number; data: string }[]> = {\n'
   +Object.entries(edited).map(([id, parts])=> '    '+id+': [\n'+parts.map(({name,count,hash,data})=>
      '        { name: '+JSON.stringify(name)+', count: '+count+', hash: '+hash+', data:\n'
       +data.match(/.{1,112}/g).map(s=>'            '+JSON.stringify(s)).join(' +\n')+' },\n'
