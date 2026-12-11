@@ -1,20 +1,27 @@
 // Concurrent city asset loading developed with ChatGPT assistance.
 import { fetchJson } from './utils.mjs';
+import { restoreMissingPavingColors } from './city-paving.mjs';
+import type { Object3D } from 'three';
 
-export async function loadCityAssets<Model>(
+export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
     readJson: <T>(url: string) => Promise<T> = fetchJson,
 ) {
     const path = (file: string) => `${base}/${file}`;
-    const city = loadModel(path('city.glb'));
+    const loadWithPaving = async (url: string) => {
+        const model = await loadModel(url);
+        if (model.scene) restoreMissingPavingColors(model.scene);
+        return model;
+    };
+    const city = loadWithPaving(path('city.glb'));
     const vehicles = loadModel(path('vehicles.glb'));
     const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
 
     // Only the catalog is needed to start fetching the project buildings.
     const projects = catalog.then(({ models }) => Promise.all(models
         .filter(data => data.technical_name)
-        .map(async data => ({ data, model: await loadModel(path(data.url)) }))));
+        .map(async data => ({ data, model: await loadWithPaving(path(data.url)) }))));
 
     const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
         cityModel, vehicleModels, projectModels] = await Promise.all([
