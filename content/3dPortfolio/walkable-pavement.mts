@@ -9,6 +9,19 @@ const paving = /\broad_(?:sidewalk|path)\b|pedestrian stone|exposition.*paving/i
 // These authored solid decks have paving below them in the v13 city pack.
 // Normal bridges and other multilevel routes keep their separate surfaces.
 const solidPromenade = /project_promenades|0173.*(?:ArcadeGames|GamesM2023)/i;
+// Escape From Lava's deck also lives in the v09 mesh, but the same mesh
+// contains ground paths and other sites. Match the authored deck footprint
+// from the south ramp foot to the west promenade; don't tag the whole mesh.
+const lavaPromenadeMesh = /v09_pedestrian_connections|0173.*__v09/i;
+const lavaDeck = { west: -8.45, east: -6.50, south: -47.41, north: -21.49 };
+function isLavaDeck(a: THREE.Vector3, u: THREE.Vector3, v: THREE.Vector3): boolean {
+    return a.x + Math.min(0, u.x, v.x) >= lavaDeck.west &&
+        a.x + Math.max(0, u.x, v.x) <= lavaDeck.east &&
+        a.z + Math.min(0, u.z, v.z) >= lavaDeck.south &&
+        a.z + Math.max(0, u.z, v.z) <= lavaDeck.north &&
+        a.y + Math.min(0, u.y, v.y) >= 0.16 &&
+        a.y + Math.max(0, u.y, v.y) >= 0.22;
+}
 const key = (ix: number, iz: number) => ix + ',' + iz;
 
 /** Index actual paved top faces once, never raycast the city in the animation loop. */
@@ -22,7 +35,8 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
     city.updateWorldMatrix(true, true);
     city.traverse(object => {
         if (!(object instanceof THREE.Mesh) || object instanceof THREE.InstancedMesh) return;
-        const raisedApproach = solidPromenade.test(object.name);
+        const promenade = solidPromenade.test(object.name);
+        const possibleLavaDeck = lavaPromenadeMesh.test(object.name);
         const geometry = object.geometry;
         const position = geometry.getAttribute('position');
         if (!position) return;
@@ -46,7 +60,8 @@ export function walkablePavement(city: THREE.Object3D, paths: readonly RoadEdge[
                 const maxZ = Math.min(zMax, a.z + Math.max(0, b.z, c.z));
                 if (minX > maxX || minZ > maxZ) continue;
                 const tri = { x: a.x, y: a.y, z: a.z, ux: b.x, uy: b.y, uz: b.z,
-                    vx: c.x, vy: c.y, vz: c.z, det, raisedApproach };
+                    vx: c.x, vy: c.y, vz: c.z, det,
+                    raisedApproach: promenade || (possibleLavaDeck && isLavaDeck(a, b, c)) };
                 for (let x = Math.floor(minX / size); x <= Math.floor(maxX / size); x++) {
                     for (let z = Math.floor(minZ / size); z <= Math.floor(maxZ / size); z++) {
                         const id = key(x, z);

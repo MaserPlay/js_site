@@ -32,6 +32,17 @@ export const cityDestinations: readonly StreetDestination[] = [
             [-6, .17, -84.85], [-6, .172, -74.2]],
     },
     {
+        id: 'visit.lava-promenade',
+        sidewalkId: 'edge.avenue.pedestrian.outer.west',
+        followCenterline: true,
+        // Join the approach where its south end is level with the sidewalk.
+        // Stay in front of the building and return down the same ramp.
+        waypoints: [[-6, .172, -47.4], [-7.65, .18, -47.32], [-7.72, .918, -37.9],
+            [-7.72, .918, -35.75], [-7.57, .918, -35.46], [-7.37, .918, -35.37],
+            [-7.16, .918, -35.62], [-7.16, .918, -37.9],
+            [-7.16, .18, -47.33], [-6, .172, -48.17]],
+    },
+    {
         id: 'visit.east-promenade',
         sidewalkId: 'edge.avenue.pedestrian.outer.east',
         waypoints: [[6, .172, -63.32], [7, .34, -63.2], [7.6, .34, -63], [7.65, .3, -62.2],

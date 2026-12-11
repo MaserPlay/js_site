@@ -8,7 +8,13 @@ type Bounds = readonly [number, number];
 const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 type Crossing = { id: string; start: number; end: number };
 type Visit = { at: number; street: Footpath; outing: Footpath; returnDistance: number };
-export type StreetDestination = { id: string; sidewalkId: string; waypoints: PossibleVector3[] };
+export type StreetDestination = {
+    id: string;
+    sidewalkId: string;
+    waypoints: PossibleVector3[];
+    /** A narrow ramp can have a lower path directly beside or beneath it. */
+    followCenterline?: boolean;
+};
 export type StreetPose = { x: number; y: number; z: number; yaw: number };
 
 class Footpath {
@@ -169,7 +175,7 @@ export class SidewalkTraffic {
     }
 
     /** A local foot-only trip must stay on connected paving and rejoin without crossing a signal. */
-    addDestination({ id, sidewalkId, waypoints }: StreetDestination): boolean {
+    addDestination({ id, sidewalkId, waypoints, followCenterline }: StreetDestination): boolean {
         const street = this.paths.get(sidewalkId);
         if (!street || street.edge.kind !== 'sidewalk' || this.paths.has(id) || !this.surface || waypoints.length < 2) return false;
         const start = street.project(waypoints[0]), end = street.project(waypoints.at(-1)!);
@@ -190,7 +196,7 @@ export class SidewalkTraffic {
         }
         if (points.length < 2) return false;
         const outing = new Footpath({ id, from: '', to: '', points, kind: 'sidewalk', mode: 'pedestrian',
-            widthMetres: 0.75 }, this.surface);
+            widthMetres: followCenterline ? 0 : 0.75 }, followCenterline ? undefined : this.surface);
         const visits = this.visits.get(sidewalkId) ?? [];
         const visit = { at: start.distance, street, outing, returnDistance: end.distance };
         visits.push(visit);
