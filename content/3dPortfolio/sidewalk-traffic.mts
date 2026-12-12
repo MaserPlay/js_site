@@ -8,11 +8,33 @@ type Bounds = readonly [number, number];
 const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 type Landing = { approach: StreetPose; curb: StreetPose; pavement: StreetPose };
 export type PortalCrossing = { id: string; start: number; end: number };
-type Crossing = PortalCrossing & { landing: Landing };
+type Crossing = PortalCrossing & { landing: Landing; band?: true };
 export type PortalPause = { readonly at: number; readonly seconds: number };
 type PortalStop = { at: number; remaining: number };
 const landingDepth = 1.15;
 const lookaroundRows = [-2, 2, 4] as const;
+// The exported Y55 paint is 2.8m across. Both live sidewalk routes lie
+// 0.5m toward their own bank from the divider, with this half on their right.
+const surveyedCity = 'a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab';
+const sideBySideStrip = /^edge\.y55\.crosswalk\.[EW]\.[01]$/;
+const pedestrianBand = (radius: number): Bounds => [-.5 + radius + .025, .9 - radius - .025];
+const shifted = (p: StreetPose, offset: number): StreetPose => ({
+    ...p, x: p.x + offset * Math.cos(p.yaw), z: p.z - offset * Math.sin(p.yaw),
+});
+function passesAuditedY55Band(path: Footpath, span: Crossing, surface: WalkableSurface): boolean {
+    if (!sideBySideStrip.test(span.id) || span.start < 1.2 || path.length - span.end < 1.2) return false;
+    const first = path.pose(span.start), last = path.pose(span.end);
+    if (Math.abs(first.x - last.x) > .035 || ![5,6].some(x => Math.abs(Math.abs(first.x) - x) < .035) ||
+        Math.abs(Math.min(first.z, last.z) + 60.2) > .035 || Math.abs(Math.max(first.z, last.z) + 49.8) > .035) return false;
+    for (const d of [0.3, 0.6, 1.15]) for (const at of [span.start - d, span.end + d]) {
+        const center = path.pose(at);
+        for (const u of [-.50, -.25, 0, .25, .50, .70, .90]) {
+            const p = shifted(center, u), height = surface(p.x, p.z, center.y);
+            if (height === undefined || Math.abs(height - center.y) > .10) return false;
+        }
+    }
+    return true;
+}
 
 // ChatGPT-assisted: reserve the actual width of the exit and the extra space
 // needed in front of a walker or scooter, not a scooter-length radius sideways.
@@ -132,8 +154,18 @@ class Footpath {
         for (const span of this.crossings) {
             const toCrossing = Math.max(0, span.start - distance, distance - span.end);
             const reach = 0.425 + 0.12 * toCrossing + 0.65 * Math.max(0, toCrossing - 1.3);
-            left = Math.max(left, -reach);
-            right = Math.min(right, reach);
+
+            // Keep the proven entry/exit funnels unchanged. Spread the group
+            // over the painted half only after the curb, and regroup before landing.
+            const depth = Math.min(distance - span.start, span.end - distance);
+            const blend = span.band ? clip((depth - 0.9) / 1.3, 0, 1) : 0;
+            if (blend) {
+                left = Math.max(left, -reach) * (1 - blend) - .5 * blend;
+                right = Math.min(right, reach) * (1 - blend) + .9 * blend;
+            } else {
+                left = Math.max(left, -reach);
+                right = Math.min(right, reach);
+            }
         }
         return [Math.min(0, left + radius + 0.035) * scale, Math.max(0, right - radius - 0.035) * scale];
     }
@@ -278,7 +310,11 @@ export class SidewalkTraffic {
                     landing: { approach: path.pose(end.distance - landingDepth), curb: path.pose(end.distance), pavement: path.pose(end.distance + landingDepth) } };
                 bestScore = score;
             }
-            if (best) path.crossings.push(best);
+            if (best) {
+                if (network.citySha256 === surveyedCity && this.surface && passesAuditedY55Band(path, best, this.surface))
+                    best.band = true;
+                path.crossings.push(best);
+            }
         }
         for (const path of this.paths.values()) path.crossings.sort((a, b) => a.start - b.start);
     }
@@ -705,7 +741,12 @@ export class SidewalkTraffic {
         // against its edge and missing an otherwise clear green phase.
         const [aimLeft, aimRight] = nearZebra ? path.bounds(Math.min(path.length, advance + 0.8), agent.radius) : [left, right];
         const naturalOffset = aimLeft + (aimRight - aimLeft) * preferred;
-        const freeTarget = path.edge.kind === 'crosswalk' || agent.crossing ? 0 : naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1);
+        const band = agent.crossing?.band && agent.kind === 'walk' && onCrossing;
+        const [bandLeft, bandRight] = pedestrianBand(agent.radius);
+        const bodyOffset = agent.side < -.03 ? bandLeft : bandRight;
+        const freeTarget = band ? clip(bodyOffset, left, right) :
+            (path.edge.kind === 'crosswalk' || agent.crossing ? 0 :
+                naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1));
         const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
         for (const [other, position] of this.positions) {
             if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
@@ -741,7 +782,7 @@ export class SidewalkTraffic {
             if (minOffset > maxOffset) continue;
             // The same zebra can also be represented by a span on a sidewalk edge.
             // In either encoding, stop trying alternate passing lanes in the road.
-            const targets = onCrossing ? (s > start ? [0, agent.offset] : [agent.offset])
+            const targets = onCrossing ? (s > start ? [freeTarget, agent.offset] : [agent.offset])
                 : [freeTarget, agent.offset, minOffset, maxOffset];
             for (const u of targets) {
                 const lateral = clip(u, minOffset, maxOffset);
@@ -798,7 +839,7 @@ export class SidewalkTraffic {
         if (onCrossing) {
             if (distance > start) agent.yaw = arrived.yaw;
         } else if (nearZebra && distance - start < 0.26 * delta) {
-            agent.yaw = waitYaw ?? travelYaw;
+            agent.yaw = waitYaw ?? (upcoming ? path.pose(upcoming.start).yaw : nextCrossing ? next!.pose(0).yaw : travelYaw);
         } else if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
