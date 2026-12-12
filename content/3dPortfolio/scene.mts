@@ -6,6 +6,7 @@ import { RoadSimulationManager } from "./simulation.mjs";
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VehicleSetupData } from "./vehicle.mjs";
 import { loadCityAssets } from './city-assets.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
@@ -53,11 +54,11 @@ async function loop(delta: DeltaTime, sContext: SceneContext) {
 
 export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const rContext = viewer.getContext();
-    const loader = new GLTFLoader();
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
         cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels } =
-        await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url));
+        await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported });
 
     SContext = {
         vehiclesModelsPoses: new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>

@@ -4,17 +4,34 @@ import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } 
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import type { Object3D } from 'three';
 
+// Optional Meshopt transfer for this exact export; the original is still the fallback.
+// Developed with ChatGPT assistance.
+type CityAssetLoadOptions = {
+    readJson?: typeof fetchJson;
+    loadPaving?: typeof loadCityPavingMaps;
+    meshopt?: boolean;
+};
+
 export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
-    readJson: <T>(url: string) => Promise<T> = fetchJson,
-    loadPaving = loadCityPavingMaps,
+    { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false }: CityAssetLoadOptions = {},
 ) {
     const path = (file: string) => `${base}/${file}`;
-    const city = loadModel(path('city.glb'));
+    const network = readJson<RoadNetworkData>(path('road-network.json'));
+    const original = () => loadModel(path('city.glb'));
+    const city = meshopt ? network.then(async data => {
+        if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
+            try {
+                return await loadModel(path('city.meshopt.glb'));
+            } catch (error) {
+                console.warn("The packed city could not load; using the original GLB:", error);
+            }
+        }
+        return original();
+    }) : original();
     const vehicles = loadModel(path('vehicles.glb'));
     const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
-    const network = readJson<RoadNetworkData>(path('road-network.json'));
     const paving = network.then(data => usesOriginalPavingExport(data) && typeof document !== 'undefined'
         ? loadPaving(base) : undefined);
 

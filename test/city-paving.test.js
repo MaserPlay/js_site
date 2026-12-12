@@ -76,7 +76,7 @@ describe('City paving colors', () => {
         const readJson = async url => url.endsWith('/building-catalog.json')
             ? { models: [{ technical_name: 'Project', url: 'project.glb' }] }
             : url.endsWith('/road-network.json') ? originalCityNetwork() : {};
-        const data = await loadCityAssets('/test', loadModel, readJson);
+        const data = await loadCityAssets('/test', loadModel, { readJson });
         const color = ({ scene }) => scene.children[0].material.color.toArray();
         assert.deepEqual(color(data.cityModel), [0.36, 0.39, 0.40]);
         assert.deepEqual(color(data.projectModels[0].model), color(data.cityModel));

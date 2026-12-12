@@ -16,7 +16,7 @@ describe('City asset loading', () => {
             ? { models: [building, { technical_name: null, url: 'not-an-interior.glb' }] }
             : { url };
 
-        const loading = loadCityAssets('pack', loadModel, readJson);
+        const loading = loadCityAssets('pack', loadModel, { readJson });
         await Promise.resolve();
         assert.deepEqual(requested, ['pack/city.glb', 'pack/vehicles.glb', 'pack/buildings/GamesM2023.glb']);
         finishCity({ url: 'pack/city.glb' });
