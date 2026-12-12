@@ -1,5 +1,6 @@
 // Headless, seeded soak on exported streets. Developed with ChatGPT assistance.
 // Compile with npm test first. Example: node scripts/soak-city-pedestrians.mjs mixed 23 36 420 10 3 report.json
+// CITY_SOAK_REPLAY=test/fixtures/west-y55-queue-stage1.json replays the saved crowd in 'open' mode.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { Box3, Vector3 } from 'three';
@@ -21,7 +22,8 @@ if (!['open', 'signals', 'mixed'].includes(mode) ||
     throw Error('usage: [open|signals|mixed] [seed] [walkers] [sim-seconds] [fps|jitter] [sim-speed] [report.json]');
 }
 const pack = new URL('../content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/', import.meta.url);
-const useStage = process.env.CITY_SOAK_EXPORT === 'astra-stage1';
+const replay = process.env.CITY_SOAK_REPLAY ? JSON.parse(readFileSync(process.env.CITY_SOAK_REPLAY, 'utf8')) : undefined;
+const useStage = (replay?.export ?? process.env.CITY_SOAK_EXPORT) === 'astra-stage1';
 const stage = new URL('astra-stage1/', pack);
 const json = (file, base = pack) => JSON.parse(readFileSync(new URL(file + '.json', base), 'utf8'));
 globalThis.self = globalThis;
@@ -62,6 +64,44 @@ crowd.prototypes.push({});
 crowd.createView = function (agent, _prototype, _variation, tripCorridor) { this.views.push({agent,tripCorridor}); };
 crowd.removeView = function (i) { this.traffic.remove(this.views[i].agent); this.views.splice(i,1); };
 const walk = crowd.traffic;
+function restore(queue) {
+    walk.agents.splice(0);
+    for (const row of queue) {
+        const path = walk.paths.get(row.edge);
+        if (!path) throw Error('Replay path missing: ' + row.edge);
+        const agent = { kind:row.kind, edgeId:row.edge, distance:row.distance, offset:row.offset,
+            pace:row.pace, radius:row.radius, halfLength:row.halfLength, side:row.side, yaw:row.heading,
+            vx:row.velocity[0], vz:row.velocity[1], speed:row.speed, diagnosticMotion:row.motion };
+        if (row.crosswalk) {
+            const span = path.crossings.find(c => c.id === row.crosswalk);
+            const landing = span?.landing ?? walk.zebraLandings.get(row.crosswalk);
+            if (span && row.crosswalkState !== 'leaving') agent.crossing = span;
+            else if (landing && path.edge.kind === 'crosswalk')
+                agent.crossing = {id:row.crosswalk, start:0, end:path.length, landing};
+            else if (landing && row.crosswalkState === 'crossing') {
+                agent.crossing = {id:row.crosswalk, start:path.length, end:path.length, landing};
+            } else if (landing) walk.clearing.set(agent,{id:row.crosswalk,landing});
+        }
+        const circuit = astra?.circuits.find(c => c.includes(row.edge));
+        if (circuit) {
+            const i = circuit.indexOf(row.edge);
+            if (!walk.setDirectedRoute(agent,[...circuit.slice(i),...circuit.slice(0,i)],true))
+                throw Error('Replay directed route rejected: ' + row.edge);
+        }
+        const visit = walk.destinations.get(row.edge);
+        if (visit) walk.activeVisits.set(agent,visit);
+        const pauses = walk.portalStops.get(row.edge)?.filter(x => x.at >= row.distance-.015);
+        if (pauses?.length) walk.stops.set(agent,pauses.map(x=>({at:x.at,remaining:x.seconds})));
+        ids.set(agent,row.id ?? ++serial);
+        serial = Math.max(serial,ids.get(agent));
+        walk.agents.push(agent);
+        lastCross.set(agent, agent.crossing?.id ?? (path.edge.kind === 'crosswalk' ? row.edge : undefined));
+    }
+}
+const replayIncident = replay?.incidents.find(x => x.key === process.env.CITY_SOAK_INCIDENT) ?? replay?.incidents[0];
+if (replay && (!replayIncident?.snapshot?.length || mode !== 'open'))
+    throw Error('Replay requires a full incident snapshot and the open (no cars) mode.');
+
 const localFetch = globalThis.fetch;
 const round = value => Math.round(value * 1000) / 1000;
 const position = a => walk.pose(a);
@@ -87,6 +127,7 @@ function snapshot(a) {
         position: [round(p.x),round(p.y),round(p.z)], motion: a.diagnosticMotion,
         next: next?.edge.id, destination: walk.stops.get(a)?.[0]?.at,
         crosswalk: a.crossing?.id ?? walk.clearing.get(a)?.id,
+        crosswalkState: a.crossing ? 'crossing' : walk.clearing.has(a) ? 'leaving' : undefined,
         pace: a.pace, radius: a.radius, halfLength: a.halfLength, side: a.side, velocity: [round(a.vx), round(a.vz)],
         routeLength: round(path.length),
     };
@@ -156,6 +197,7 @@ try {
     };
     manager.setup({ startingVehiclesCountGetter: () => mode === 'mixed' ? 12 : 0, initialCityPackUrl: 'city-test' }, city, astra?.byJunction);
     await setImmediate();
+    if (replayIncident) restore(replayIncident.snapshot);
     manager.setOccupiedCrosswalks(walk.occupiedCrosswalks, walk.waitingCrosswalks, walk.readyPriorityCrosswalks);
     const crossingIds = new Set([...walk.paths.values()].flatMap(path => [
         ...(path.edge.kind === 'crosswalk' ? [path.edge.id] : []), ...path.crossings.map(span => span.id),
@@ -180,7 +222,7 @@ try {
     }
     let lastInspect = 0;
     for (let frame=0; clock < +seconds - 1e-8; frame++) {
-        crowd.setPopulation(+count);
+        if (!replayIncident) crowd.setPopulation(+count);
         advanceCitySimulation(Math.min(+seconds-clock, frameTimes[frame%frameTimes.length] * +rate), step => {
             clock += step;
             manager.updateControllers(step);
@@ -212,7 +254,7 @@ try {
 }
 const incidents = [...report.values()];
 const result = { mode, export: useStage ? 'astra-stage1' : 'original', seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
-    admissions, finishes, incidents, greenWindows: [...greenWindows, ...currentGreens.values()] };
+    replay: replayIncident?.key, admissions, finishes, incidents, greenWindows: [...greenWindows, ...currentGreens.values()] };
 if (output) writeFileSync(output, JSON.stringify(result,null,2)+'\n');
 console.log(JSON.stringify({...result, greenWindows: result.greenWindows.length, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
 if (incidents.length) process.exitCode = 1;
