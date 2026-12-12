@@ -6,6 +6,22 @@
 [[__glsl_uniform]] vec2 riverAcrossX;
 [[__glsl_out]] vec4 riverColor;
 
+// Continuous, non-repeating fields; only the interpolation grid is regular.
+float surfaceHash(vec2 p) {
+    vec2 q = fract(p * vec2(0.1031, 0.1379));
+    q = q + dot(q, q.yx + 19.19);
+    return fract(q.x * q.y);
+}
+
+float surfaceField(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 weight = fract(p);
+    weight = weight * weight * (float(3) - float(2) * weight);
+    float nearSide = mix(surfaceHash(cell), surfaceHash(cell + vec2(float(1), float(0))), weight.x);
+    float farSide = mix(surfaceHash(cell + vec2(float(0), float(1))), surfaceHash(cell + vec2(float(1))), weight.x);
+    return mix(nearSide, farSide, weight.y);
+}
+
 void main() {
     float full = float(1);
     float zero = float(0);
@@ -24,8 +40,14 @@ void main() {
     float v = z + 0.68 * turn + 0.23 * sin(x * 1.17 - z * 0.38 + eddy);
     // Slow, downstream-moving wavelength and amplitude changes, not frame noise.
     float stretch = sin(x * 0.093 + z * 0.117 + 0.72 * sin(x * 0.23 - z * 0.058));
-    float a = v * 1.36 + u * 0.29 - t * 0.088 + stretch * 1.37;
-    float b = v * 2.71 - u * 0.83 + eddy * 0.75 + t * 0.15 - stretch * 0.84;
+    // Broad smooth patches drift slower than the capillary waves; change phase
+    // as well as amplitude so a patch doesn't look like a clipped wallpaper.
+    vec2 flowCell = vec2(x * 0.39, (along - t * 0.53) * 0.17);
+    float drift = surfaceField(flowCell);
+    float wind = surfaceField(vec2(flowCell.y * 0.57 + flowCell.x * 1.71, flowCell.y * 2.69 - flowCell.x * 0.55));
+    float roughPatch = 0.14 + 0.86 * smoothstep(0.24, 0.72, drift * 0.76 + wind * 0.24);
+    float a = v * 1.36 + u * 0.29 - t * 0.088 + stretch * 1.37 + (drift - 0.5) * 4.1;
+    float b = v * 2.71 - u * 0.83 + eddy * 0.75 + t * 0.15 - stretch * 0.84 + (wind - 0.5) * 2.8;
     float c = z * 4.93 + x * 1.84 + 1.64 * sin(u * 1.36 - v * 0.91) - t * 0.29;
     float d = z * 8.29 - u * 2.53 + 1.15 * sin(x * 2.53 + z * 1.72) + t * 0.31;
     float roughZone = 0.54 + 0.19 * turn + 0.16 * eddy + 0.14 * stretch;
@@ -49,19 +71,24 @@ void main() {
     float facing = clamp(dot(eye, normal), zero, full);
     float grazing = full - facing;
     float horizon = grazing * grazing;
-    float sheen = smoothstep(0.23, 0.78, 0.46 + slope + 0.72 * lateral + 0.09 * turn);
+    // From above, see larger quiet/ruffled patches rather than parallel bands.
+    // Preserve the stronger slope response when looking along the river.
+    float overhead = smoothstep(0.51, 0.90, eye.y);
+    float waveSheen = 0.46 + slope + 0.72 * lateral + 0.09 * turn;
+    float topSheen = 0.41 + 0.23 * drift + roughPatch * (slope * 0.37 + lateral * 0.29);
+    float sheen = smoothstep(0.23, 0.78, mix(waveSheen, topSheen, overhead));
     vec3 deep = vec3(0.0028, 0.0076, 0.0173);
     vec3 steel = vec3(0.019, 0.044, 0.083);
     vec3 water = mix(deep, steel, sheen * (0.77 + 0.22 * horizon));
     water = water + vec3(0.009, 0.017, 0.029) * horizon;
     // Smooth capillary glints. No tile masks, threshold cut-outs or white foam.
-    float glint = smoothstep(0.225, 0.41, slope + 0.062 * cap + 0.12 * sparkle) * (0.18 + 0.82 * roughZone);
+    float glint = smoothstep(0.225, 0.41, slope + 0.062 * cap + 0.12 * sparkle) * mix(0.18 + 0.82 * roughZone, roughPatch * 0.51, overhead);
     water = water + vec3(0.063, 0.087, 0.117) * glint;
     float skyShard = smoothstep(0.69, 0.98, 0.52 * cap + 0.67 * sparkle + 0.25 * sin(b));
-    water = water + vec3(0.031, 0.044, 0.063) * skyShard * (0.21 + 0.79 * horizon);
+    water = water + vec3(0.031, 0.044, 0.063) * skyShard * (0.21 + 0.79 * horizon) * mix(full, roughPatch * 0.56, overhead);
     float lamps = cos(0.43 * along + 0.73 * sin(0.19 * along) + 0.89 * lateral + 0.38 * eddy + 0.084 * x);
     float amber = smoothstep(0.34, 0.98, bank) * smoothstep(0.44, 0.99, lamps);
     float facets = smoothstep(0.071, 0.32, 0.16 * cap + 0.91 * lateral + 0.53 * slope + 0.15 * sparkle);
-    water = water + vec3(0.172, 0.081, 0.026) * amber * (0.048 + facets);
+    water = water + vec3(0.172, 0.081, 0.026) * amber * mix(0.048 + facets, 0.051 + facets * roughPatch * 0.46, overhead);
     riverColor = vec4(water, full);
 }
