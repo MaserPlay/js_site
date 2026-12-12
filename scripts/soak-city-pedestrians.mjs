@@ -9,6 +9,7 @@ import { StreetCrowd } from '../node_modules/.city-tests/content/3dPortfolio/str
 import { readPortalTrips } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-corridors.mjs';
 import { readPortalVisits } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-visit-trips.mjs';
 import { readPedestrianItineraries } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-itineraries.mjs';
+import { readAstraStage1 } from '../node_modules/.city-tests/content/3dPortfolio/astra-stage1.mjs';
 import { RoadNetwork } from '../node_modules/.city-tests/content/3dPortfolio/road_network.mjs';
 import { RoadSimulationManager } from '../node_modules/.city-tests/content/3dPortfolio/simulation.mjs';
 import { advanceCitySimulation } from '../node_modules/.city-tests/content/3dPortfolio/simulation-step.mjs';
@@ -20,17 +21,21 @@ if (!['open', 'signals', 'mixed'].includes(mode) ||
     throw Error('usage: [open|signals|mixed] [seed] [walkers] [sim-seconds] [fps|jitter] [sim-speed] [report.json]');
 }
 const pack = new URL('../content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/', import.meta.url);
-const json = file => JSON.parse(readFileSync(new URL(file + '.json', pack), 'utf8'));
+const useStage = process.env.CITY_SOAK_EXPORT === 'astra-stage1';
+const stage = new URL('astra-stage1/', pack);
+const json = (file, base = pack) => JSON.parse(readFileSync(new URL(file + '.json', base), 'utf8'));
 globalThis.self = globalThis;
 globalThis.createImageBitmap = async () => ({width: 1, height: 1, close() {}});
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-async function model(file) {
-    const bytes = readFileSync(new URL(file, pack));
+async function model(file, base = pack) {
+    const bytes = readFileSync(new URL(file, base));
     return (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
 }
-const [city, garden] = await Promise.all([model('city.meshopt.glb'), model('north-gardens-v1/north-gardens.glb')]);
+const [city, garden] = await Promise.all([model('city.meshopt.glb', useStage ? stage : pack), model('north-gardens-v1/north-gardens.glb')]);
 city.add(garden);
-const roads = json('road-network');
+const roads = json('road-network', useStage ? stage : pack);
+const astra = useStage ? readAstraStage1(roads, json('priority-approaches', stage)) : undefined;
+if (useStage && !astra) throw Error('Astra test export does not match the runtime navigation contract');
 const catalog = json('vehicle-catalog').models;
 const instances = new Map(catalog.map(model => {
     const { halfWidthMetres: w, halfLengthMetres: l, heightMetres: h, centerOffset = [0,0,0] } = model.footprint;
@@ -41,15 +46,15 @@ const network = new RoadNetwork(roads);
 const actors = [];
 const scene = { network, actors, findVehicaleInstanceByName: id => instances.get(id) };
 const vehicles = catalog.map(({id}) => ({id, speed: 15, rotatingSpeed: 8}));
-const manager = new RoadSimulationManager(json('simulation-zones'), scene, {}, () => vehicles);
+const manager = new RoadSimulationManager(json('simulation-zones', useStage ? stage : pack), scene, {}, () => vehicles);
 const random = Math.random;
 let prng = +seed;
 let clock = 0, admissions = 0, finishes = 0, serial = 0;
 const report = new Map(), ids = new WeakMap(), tracking = new Map(), lastCross = new WeakMap();
 const mayCross = id => mode === 'open' || manager.canPedestrianEnter(id);
-const crowd = StreetCrowd.create(roads, city, mayCross);
+const crowd = StreetCrowd.create(roads, city, mayCross, undefined, astra);
 const visits = json('pedestrian-visit-trips');
-crowd.portalTrips = readPortalTrips(json('pedestrian-corridors'), roads).filter(({edge}) => crowd.traffic.addPortalTrip(edge));
+crowd.portalTrips = readPortalTrips(json('pedestrian-corridors', useStage ? stage : pack), roads).filter(({edge}) => crowd.traffic.addPortalTrip(edge));
 crowd.portalVisits = readPortalVisits(visits, roads).filter(({edge,crossings,haltAt}) => crowd.traffic.addPortalTrip(edge,crossings,haltAt));
 crowd.itineraries = readPedestrianItineraries(visits, roads).filter(({edge,crossings,pauses}) => crowd.traffic.addPortalTrip(edge,crossings,pauses));
 crowd.prototypes.push({});
@@ -136,9 +141,9 @@ try {
         if (!String(url).endsWith('/north-gardens-v1/parking.json')) throw Error('Unexpected soak request: ' + url);
         return new Response(readFileSync(new URL('north-gardens-v1/parking.json', pack)));
     };
-    manager.setup({ startingVehiclesCountGetter: () => mode === 'mixed' ? 12 : 0, initialCityPackUrl: 'city-test' }, city);
+    manager.setup({ startingVehiclesCountGetter: () => mode === 'mixed' ? 12 : 0, initialCityPackUrl: 'city-test' }, city, astra?.byJunction);
     await setImmediate();
-    manager.setOccupiedCrosswalks(walk.occupiedCrosswalks, walk.waitingCrosswalks);
+    manager.setOccupiedCrosswalks(walk.occupiedCrosswalks, walk.waitingCrosswalks, walk.readyPriorityCrosswalks);
     const crossingIds = new Set([...walk.paths.values()].flatMap(path => [
         ...(path.edge.kind === 'crosswalk' ? [path.edge.id] : []), ...path.crossings.map(span => span.id),
     ]));
@@ -174,7 +179,7 @@ try {
     globalThis.fetch = localFetch;
 }
 const incidents = [...report.values()];
-const result = { mode, seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
+const result = { mode, export: useStage ? 'astra-stage1' : 'original', seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
     admissions, finishes, incidents };
 if (output) writeFileSync(output, JSON.stringify(result,null,2)+'\n');
 console.log(JSON.stringify({...result, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
