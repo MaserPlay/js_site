@@ -141,8 +141,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     fogCulling.trackStatic(gltf.scene);
     fogCulling.trackStatic(projectsGroup);
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+    // Boat routes use the same elapsed simulation time as street traffic (ChatGPT-assisted).
+    let riverTrafficSeconds = 0;
     viewer.addEventListener("beforeRender", () => {
-        updateCityRiverWater(gltf.scene, rContext.camera);
+        updateCityRiverWater(gltf.scene, rContext.camera, undefined, riverTrafficSeconds);
         const fog = rContext.scene.fog;
         fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
         for (const [mesh, poses] of SContext.vehiclesModelsPoses) {
@@ -176,6 +178,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         }
         crowd.setPopulation(count);
         const advanced = loop(delta, SContext, crowd);
+        riverTrafficSeconds += advanced;
         const isOverview = rContext.cameraController.isOverview;
         lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
         const fog = rContext.scene.fog;
