@@ -51,6 +51,7 @@ const random = Math.random;
 let prng = +seed;
 let clock = 0, admissions = 0, finishes = 0, serial = 0;
 const report = new Map(), ids = new WeakMap(), tracking = new Map(), lastCross = new WeakMap();
+const currentGreens = new Map(), greenWindows = [];
 const mayCross = id => mode === 'open' || manager.canPedestrianEnter(id);
 const crowd = StreetCrowd.create(roads, city, mayCross, undefined, astra);
 const visits = json('pedestrian-visit-trips');
@@ -65,9 +66,19 @@ const localFetch = globalThis.fetch;
 const round = value => Math.round(value * 1000) / 1000;
 const position = a => walk.pose(a);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const outbound = a => walk.outgoing.get(walk.paths.get(a.edgeId).edge.to)?.[0];
+const outbound = a => walk.nextForAgent(walk.paths.get(a.edgeId), a);
+function approach(a) {
+    const path = walk.paths.get(a.edgeId);
+    if (path.edge.kind !== 'sidewalk' || a.crossing || walk.clearing.has(a)) return;
+    const up = path.crossings.find(c => c.start >= a.distance - .05 && c.start - a.distance <= 2.7);
+    if (up) return { id: up.id, remaining: up.start - a.distance };
+    const next = outbound(a);
+    if (next?.edge.kind === 'crosswalk' && path.length - a.distance <= 2.7)
+        return { id: next.edge.id, remaining: path.length - a.distance };
+}
 function snapshot(a) {
     const path = walk.paths.get(a.edgeId);
+    if (!ids.has(a)) ids.set(a, ++serial);
     const p = position(a);
     const next = outbound(a);
     return {
@@ -101,9 +112,7 @@ function inspect() {
         if (!ids.has(a)) ids.set(a,++serial);
         const p = walk.paths.get(a.edgeId);
         const cross = a.crossing?.id ?? (p.edge.kind === 'crosswalk' ? a.edgeId : undefined);
-        const up = p.crossings.find(c => c.start >= a.distance - .05 && c.start - a.distance <= 2.7);
-        const next = outbound(a);
-        const wait = up?.id ?? (next?.edge.kind === 'crosswalk' && p.length-a.distance <= 2.7 ? next.edge.id : undefined);
+        const wait = approach(a)?.id;
         const valid = a.distance >= -1e-5 && a.distance <= p.length + 1e-5;
         let s = tracking.get(a);
         const pose = poses[i];
@@ -148,6 +157,23 @@ try {
         ...(path.edge.kind === 'crosswalk' ? [path.edge.id] : []), ...path.crossings.map(span => span.id),
     ]));
     const frameTimes = fps === 'jitter' ? [.05,.083,.012,.033,.027,.1,.041] : [1 / +fps];
+    function sampleGreens() {
+        for (const id of crossingIds) {
+            const situation = manager.readPedestrianDiagnostic(id);
+            const green = mode === 'open' || situation?.lamp === 'on' || (!situation && mayCross(id));
+            const window = currentGreens.get(id);
+            if (green && !window) {
+                const waiting = walk.agents.flatMap(a => {
+                    const intent = approach(a);
+                    return intent?.id === id ? [{ remaining: round(intent.remaining), ...snapshot(a) }] : [];
+                });
+                currentGreens.set(id, { id, openedAt: round(clock), waiting, admissions: [] });
+            } else if (!green && window) {
+                greenWindows.push({ ...window, closedAt: round(clock) });
+                currentGreens.delete(id);
+            }
+        }
+    }
     let lastInspect = 0;
     for (let frame=0; clock < +seconds - 1e-8; frame++) {
         crowd.setPopulation(+count);
@@ -158,6 +184,7 @@ try {
             manager.update(step);
             // Observe entry in the simulation step itself, not at a later diagnostic sample.
             const openBefore = new Set([...crossingIds].filter(mayCross));
+            sampleGreens();
             walk.update(step);
             for (const agent of walk.agents) {
                 const edge = walk.paths.get(agent.edgeId).edge;
@@ -165,6 +192,7 @@ try {
                 const previous = lastCross.get(agent);
                 if (cross && cross !== previous) {
                     admissions++;
+                    currentGreens.get(cross)?.admissions.push({ at: round(clock), ...snapshot(agent) });
                     if (mode !== 'open' && !openBefore.has(cross) && !mayCross(cross))
                         record('entered-on-red',cross,0,agent,{zebra:cross});
                 }
@@ -180,7 +208,7 @@ try {
 }
 const incidents = [...report.values()];
 const result = { mode, export: useStage ? 'astra-stage1' : 'original', seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
-    admissions, finishes, incidents };
+    admissions, finishes, incidents, greenWindows: [...greenWindows, ...currentGreens.values()] };
 if (output) writeFileSync(output, JSON.stringify(result,null,2)+'\n');
-console.log(JSON.stringify({...result, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
+console.log(JSON.stringify({...result, greenWindows: result.greenWindows.length, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
 if (incidents.length) process.exitCode = 1;
