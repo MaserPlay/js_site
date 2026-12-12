@@ -1,0 +1,181 @@
+// Headless, seeded soak on exported streets. Developed with ChatGPT assistance.
+// Compile with npm test first. Example: node scripts/soak-city-pedestrians.mjs mixed 23 36 420 10 3 report.json
+import { readFileSync, writeFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
+import { Box3, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { StreetCrowd } from '../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs';
+import { readPortalTrips } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-corridors.mjs';
+import { readPortalVisits } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-visit-trips.mjs';
+import { readPedestrianItineraries } from '../node_modules/.city-tests/content/3dPortfolio/pedestrian-itineraries.mjs';
+import { RoadNetwork } from '../node_modules/.city-tests/content/3dPortfolio/road_network.mjs';
+import { RoadSimulationManager } from '../node_modules/.city-tests/content/3dPortfolio/simulation.mjs';
+import { advanceCitySimulation } from '../node_modules/.city-tests/content/3dPortfolio/simulation-step.mjs';
+
+const [mode = 'mixed', seed = '23', count = '36', seconds = '420', fps = '30', rate = '1', output] = process.argv.slice(2);
+if (!['open', 'signals', 'mixed'].includes(mode) ||
+    ![seed, count, seconds, rate].every(x => Number.isFinite(+x) && +x > 0) ||
+    (fps !== 'jitter' && !(Number.isFinite(+fps) && +fps > 0))) {
+    throw Error('usage: [open|signals|mixed] [seed] [walkers] [sim-seconds] [fps|jitter] [sim-speed] [report.json]');
+}
+const pack = new URL('../content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/', import.meta.url);
+const json = file => JSON.parse(readFileSync(new URL(file + '.json', pack), 'utf8'));
+globalThis.self = globalThis;
+globalThis.createImageBitmap = async () => ({width: 1, height: 1, close() {}});
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+async function model(file) {
+    const bytes = readFileSync(new URL(file, pack));
+    return (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
+}
+const [city, garden] = await Promise.all([model('city.meshopt.glb'), model('north-gardens-v1/north-gardens.glb')]);
+city.add(garden);
+const roads = json('road-network');
+const catalog = json('vehicle-catalog').models;
+const instances = new Map(catalog.map(model => {
+    const { halfWidthMetres: w, halfLengthMetres: l, heightMetres: h, centerOffset = [0,0,0] } = model.footprint;
+    const [x,y,z] = centerOffset;
+    return [model.id, [{geometry: {boundingBox: new Box3(new Vector3(x-w,y-h/2,z-l),new Vector3(x+w,y+h/2,z+l))}}, []]];
+}));
+const network = new RoadNetwork(roads);
+const actors = [];
+const scene = { network, actors, findVehicaleInstanceByName: id => instances.get(id) };
+const vehicles = catalog.map(({id}) => ({id, speed: 15, rotatingSpeed: 8}));
+const manager = new RoadSimulationManager(json('simulation-zones'), scene, {}, () => vehicles);
+const random = Math.random;
+let prng = +seed;
+let clock = 0, admissions = 0, finishes = 0, serial = 0;
+const report = new Map(), ids = new WeakMap(), tracking = new Map(), lastCross = new WeakMap();
+const mayCross = id => mode === 'open' || manager.canPedestrianEnter(id);
+const crowd = StreetCrowd.create(roads, city, mayCross);
+const visits = json('pedestrian-visit-trips');
+crowd.portalTrips = readPortalTrips(json('pedestrian-corridors'), roads).filter(({edge}) => crowd.traffic.addPortalTrip(edge));
+crowd.portalVisits = readPortalVisits(visits, roads).filter(({edge,crossings,haltAt}) => crowd.traffic.addPortalTrip(edge,crossings,haltAt));
+crowd.itineraries = readPedestrianItineraries(visits, roads).filter(({edge,crossings,pauses}) => crowd.traffic.addPortalTrip(edge,crossings,pauses));
+crowd.prototypes.push({});
+crowd.createView = function (agent, _prototype, _variation, tripCorridor) { this.views.push({agent,tripCorridor}); };
+crowd.removeView = function (i) { this.traffic.remove(this.views[i].agent); this.views.splice(i,1); };
+const walk = crowd.traffic;
+const localFetch = globalThis.fetch;
+const round = value => Math.round(value * 1000) / 1000;
+const position = a => walk.pose(a);
+const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const outbound = a => walk.outgoing.get(walk.paths.get(a.edgeId).edge.to)?.[0];
+function snapshot(a) {
+    const path = walk.paths.get(a.edgeId);
+    const p = position(a);
+    const next = outbound(a);
+    return {
+        id: ids.get(a) ?? null, kind: a.kind, edge: a.edgeId, distance: round(a.distance),
+        offset: round(a.offset), speed: round(a.speed), heading: round(a.yaw),
+        position: [round(p.x),round(p.y),round(p.z)], motion: a.diagnosticMotion,
+        next: next?.edge.id, destination: walk.stops.get(a)?.[0]?.at,
+        routeLength: round(path.length),
+    };
+}
+function record(kind, key, score, actor, extra) {
+    const token = kind + ':' + key;
+    const prior = report.get(token);
+    const t = round(clock);
+    if (!prior) {
+        const p = position(actor);
+        report.set(token, {kind, key, firstSeen: t, lastSeen: t, seconds: round(score), actor: snapshot(actor),
+            nearby: walk.agents.filter(other => other !== actor && distance(position(other),p) < 3.2).map(snapshot),
+            signal: extra?.zebra ? manager.readPedestrianDiagnostic(extra.zebra) : undefined, ...extra});
+    } else {
+        prior.lastSeen = t;
+        prior.seconds = Math.max(prior.seconds, round(score));
+    }
+}
+function inspect() {
+    const agents = walk.agents;
+    const currentAgents = new Set(agents);
+    for (const [a] of tracking) if (!currentAgents.has(a)) tracking.delete(a);
+    const poses = agents.map(position);
+    agents.forEach((a,i) => {
+        if (!ids.has(a)) ids.set(a,++serial);
+        const p = walk.paths.get(a.edgeId);
+        const cross = a.crossing?.id ?? (p.edge.kind === 'crosswalk' ? a.edgeId : undefined);
+        const up = p.crossings.find(c => c.start >= a.distance - .05 && c.start - a.distance <= 2.7);
+        const next = outbound(a);
+        const wait = up?.id ?? (next?.edge.kind === 'crosswalk' && p.length-a.distance <= 2.7 ? next.edge.id : undefined);
+        const valid = a.distance >= -1e-5 && a.distance <= p.length + 1e-5;
+        let s = tracking.get(a);
+        const pose = poses[i];
+        if (!s) {
+            s = { start: clock, anchor: pose, cross: undefined, elapsed: clock, green: 0, overlap: 0, onStripe: 0 };
+            tracking.set(a,s);
+        }
+        const dt = clock - s.elapsed;
+        s.elapsed = clock;
+        const intendingToCross = !cross && !!wait;
+        const open = intendingToCross && mayCross(wait);
+        const paused = a.diagnosticMotion === 'pause-at-destination';
+        if (distance(pose,s.anchor)>=.24 || paused || s.cross !== cross) {
+            s.start=clock; s.anchor=pose; s.green=0;
+        }
+        if (open && !paused) s.green += dt;
+        s.cross = cross;
+        const inRoad = p.edge.kind === 'crosswalk' ? a.distance>.45&&a.distance<p.length-.3 :
+            a.crossing && a.distance>a.crossing.start+.35 && a.distance<a.crossing.end-.28;
+        s.onStripe = inRoad && a.speed < .13 ? s.onStripe + dt : 0;
+        const other = agents.find((b,j) => i !== j && Math.abs(poses[j].y-pose.y) < .24 &&
+            distance(poses[j],pose) < .70 * (a.radius+b.radius));
+        s.overlap = other ? s.overlap + dt : 0;
+        if (!valid) record('outside-route',a.edgeId,clock-s.start,a);
+        if (s.onStripe > 2.25) record('stopped-on-zebra',cross,s.onStripe,a,{zebra:cross});
+        if (s.green > 8.6) record('waiting-on-green',wait,s.green,a,{zebra:wait});
+        if (!intendingToCross && !cross && !paused && clock-s.start>11.5)
+            record('stopped-on-sidewalk',a.edgeId,clock-s.start,a);
+        if (s.overlap > 1) record('body-overlap',a.edgeId,s.overlap,a,{other:snapshot(other)});
+    });
+}
+try {
+    Math.random = () => ((prng = (Math.imul(prng,1664525)+1013904223)>>>0)/4294967296);
+    globalThis.fetch = async url => {
+        if (!String(url).endsWith('/north-gardens-v1/parking.json')) throw Error('Unexpected soak request: ' + url);
+        return new Response(readFileSync(new URL('north-gardens-v1/parking.json', pack)));
+    };
+    manager.setup({ startingVehiclesCountGetter: () => mode === 'mixed' ? 12 : 0, initialCityPackUrl: 'city-test' }, city);
+    await setImmediate();
+    manager.setOccupiedCrosswalks(walk.occupiedCrosswalks, walk.waitingCrosswalks);
+    const crossingIds = new Set([...walk.paths.values()].flatMap(path => [
+        ...(path.edge.kind === 'crosswalk' ? [path.edge.id] : []), ...path.crossings.map(span => span.id),
+    ]));
+    const frameTimes = fps === 'jitter' ? [.05,.083,.012,.033,.027,.1,.041] : [1 / +fps];
+    let lastInspect = 0;
+    for (let frame=0; clock < +seconds - 1e-8; frame++) {
+        crowd.setPopulation(+count);
+        advanceCitySimulation(Math.min(+seconds-clock, frameTimes[frame%frameTimes.length] * +rate), step => {
+            clock += step;
+            manager.updateControllers(step);
+            for (const actor of actors) actor.update(step);
+            manager.update(step);
+            // Observe entry in the simulation step itself, not at a later diagnostic sample.
+            const openBefore = new Set([...crossingIds].filter(mayCross));
+            walk.update(step);
+            for (const agent of walk.agents) {
+                const edge = walk.paths.get(agent.edgeId).edge;
+                const cross = agent.crossing?.id ?? (edge.kind === 'crosswalk' ? edge.id : undefined);
+                const previous = lastCross.get(agent);
+                if (cross && cross !== previous) {
+                    admissions++;
+                    if (mode !== 'open' && !openBefore.has(cross) && !mayCross(cross))
+                        record('entered-on-red',cross,0,agent,{zebra:cross});
+                }
+                if (previous && cross !== previous) finishes++;
+                lastCross.set(agent,cross);
+            }
+            if (clock-lastInspect >= .16) { inspect(); lastInspect = clock; }
+        });
+    }
+} finally {
+    Math.random = random;
+    globalThis.fetch = localFetch;
+}
+const incidents = [...report.values()];
+const result = { mode, seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
+    admissions, finishes, incidents };
+if (output) writeFileSync(output, JSON.stringify(result,null,2)+'\n');
+console.log(JSON.stringify({...result, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
+if (incidents.length) process.exitCode = 1;
