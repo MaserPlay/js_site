@@ -207,6 +207,8 @@ export class SidewalkTraffic {
     private readonly reversedZebras = new Map<string, string>();
     private readonly yieldRequests = new Map<StreetAgent, Landing[]>();
     private readonly greenExitWait = new WeakMap<StreetAgent, { crossing: string; seconds: number }>();
+    private readonly greenApproachWait = new WeakMap<StreetAgent, { crossing: string; seconds: number; tick: number }>();
+    private approachTick = 0;
     private readonly blockedVisitors = new WeakMap<StreetAgent, number>();
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
     private readonly reservedLandings = new Map<StreetAgent, Landing>();
@@ -467,6 +469,7 @@ export class SidewalkTraffic {
             if (requests.length) this.yieldRequests.set(agent, requests);
         }
         this.requestOpenCrossingExits(step);
+        this.requestOpenCrossingApproaches(step);
         const ordered = [...this.agents].sort((a, b) =>
             Number(this.reservedLandings.has(b)) - Number(this.reservedLandings.has(a)) || b.distance - a.distance);
         for (const agent of ordered) {
@@ -527,6 +530,42 @@ export class SidewalkTraffic {
         // One lead request per direction. It changes sidewalk steering only;
         // canEnter still requires a green signal and a genuinely clear landing.
         for (const { agent, landing } of selected.values()) this.yieldRequests.set(agent, [landing]);
+    }
+
+    /** ChatGPT-assisted: let the front actor reach a green curb when a taper pins the queue. */
+    private requestOpenCrossingApproaches(step: number): void {
+        const tick = ++this.approachTick;
+        const leaders = new Map<string, { agent: StreetAgent; path: Footpath; span: Crossing; remaining: number }>();
+        for (const agent of this.agents) {
+            const path = this.paths.get(agent.edgeId)!;
+            if (agent.crossing || this.clearing.has(agent) || path.edge.kind !== 'sidewalk' || this.portalStops.has(agent.edgeId)) continue;
+            const span = path.crossings.find(c => c.start >= agent.distance && c.start - agent.distance <= 2.45 &&
+                this.reversedZebras.has(c.id) && this.mayCross(c.id));
+            if (!span) continue;
+            const remaining = span.start - agent.distance;
+            if (remaining < agent.halfLength + 0.55) continue;
+            if ((leaders.get(span.id)?.remaining ?? Infinity) > remaining) leaders.set(span.id, { agent, path, span, remaining });
+        }
+        for (const { agent, path, span } of leaders.values()) {
+            if (agent.speed > 0.20) continue;
+            const position = agent.distance;
+            const end = Math.min(position + 1.25, span.start - agent.halfLength - 0.32);
+            if (end - position < 0.40) continue;
+            // Keep the entire request on the near pavement, clear of the curb.
+            const approach = { approach: path.pose(position), curb: path.pose((position + end) / 2), pavement: path.pose(end) };
+            let blocked = false;
+            for (const [other, pose] of this.positions) {
+                if (other !== agent && !this.reservedLandings.has(other) && landingClearance(pose, other, approach, agent) < 1.02) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) continue;
+            const previous = this.greenApproachWait.get(agent);
+            const seconds = Math.min(0.55, (previous?.crossing === span.id && previous.tick === tick - 1 ? previous.seconds : 0) + step);
+            this.greenApproachWait.set(agent, { crossing: span.id, seconds, tick });
+            if (seconds >= 0.45) this.yieldRequests.set(agent, [approach]);
+        }
     }
 
     private activeLanding(agent: StreetAgent): Landing | undefined {
