@@ -22,11 +22,13 @@ void main() {
     float eddy = sin(z * 0.72 - x * 0.26 - turn * 1.21);
     float u = x + 0.54 * eddy + 0.25 * sin(x * 1.37 + z * 0.62);
     float v = z + 0.68 * turn + 0.23 * sin(x * 1.17 - z * 0.38 + eddy);
-    float a = v * 1.36 + u * 0.29 - t * 0.088;
-    float b = v * 2.71 - u * 0.83 + eddy * 0.75 + t * 0.15;
+    // Slow, downstream-moving wavelength and amplitude changes, not frame noise.
+    float stretch = sin(x * 0.093 + z * 0.117 + 0.72 * sin(x * 0.23 - z * 0.058));
+    float a = v * 1.36 + u * 0.29 - t * 0.088 + stretch * 1.37;
+    float b = v * 2.71 - u * 0.83 + eddy * 0.75 + t * 0.15 - stretch * 0.84;
     float c = z * 4.93 + x * 1.84 + 1.64 * sin(u * 1.36 - v * 0.91) - t * 0.29;
     float d = z * 8.29 - u * 2.53 + 1.15 * sin(x * 2.53 + z * 1.72) + t * 0.31;
-    float roughZone = 0.54 + 0.26 * turn + 0.20 * eddy;
+    float roughZone = 0.54 + 0.19 * turn + 0.16 * eddy + 0.14 * stretch;
     float middle = full - smoothstep(25.5, 76.5, rangeEye);
     float fine = full - smoothstep(6.5, 26.5, rangeEye);
     float detail = sin(x * 5.13 + z * 16.8 + 1.43 * sin(c)) + 0.58 * sin(u * 8.11 - z * 24.7 + 1.53 * cos(d));
@@ -38,6 +40,11 @@ void main() {
     float sparkle = 0.47 * middle * chops + fine * (0.54 * grain + 0.59 * ripple);
     float lateral = 0.037 * sin(b) - 0.044 * cos(a) + 0.023 * cap + middle * 0.038 * cos(d) + 0.065 * sparkle;
     float slope = 0.104 * sin(a) + 0.093 * cos(b) + 0.102 * cap + 0.061 * sparkle;
+    // Feed the actual surface slopes into the Astra lighting as a soft detail.
+    vec3 relief = normalize(cross(dFdx(vRiverWorld), dFdy(vRiverWorld)));
+    float up = sign(relief.y);
+    lateral = lateral + relief.x * up * 0.26;
+    slope = slope + relief.z * up * 0.31;
     vec3 normal = normalize(vec3(lateral, full, slope));
     float facing = clamp(dot(eye, normal), zero, full);
     float grazing = full - facing;
