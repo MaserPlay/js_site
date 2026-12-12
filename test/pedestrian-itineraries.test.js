@@ -44,6 +44,32 @@ describe('Audited city pedestrian itineraries', function () {
         assert.deepEqual(readPedestrianItineraries(pack, { ...roads, citySha256: 'wrong' }), []);
     });
 
+    it('advances from a wide-to-centerline pavement sample before a green zebra', () => {
+        const route = readPedestrianItineraries(pack, roads).find(r =>
+            r.kind === 'building-loop' && r.edge.from === 'target.02.goal' && r.waypoints[1] === 'target.03.goal');
+        assert(route);
+        const zebra = route.crossings[0].id;
+        const traffic = new SidewalkTraffic(roads, id => id === zebra);
+        assert(traffic.addPortalTrip(route.edge, route.crossings, route.pauses));
+        const footpath = traffic.paths.get(route.edge.id);
+        // Same narrowing rows and lateral offset as the ArcadeGames→Lava jam,
+        // without loading the complete city GLB into this unit test.
+        footpath.widthAt = row => row < 147 ? [-1.44, 1.44] : [0, 0];
+        const start = 71.992;
+        const agent = traffic.spawn(route.edge.id, start / footpath.length, 'walk', 0.19);
+        assert(agent);
+        agent.offset = footpath.bounds(start, agent.radius)[0];
+        const after = footpath.bounds(start + .04, agent.radius)[0];
+        assert(after - agent.offset < .078, 'four centimetres forward must not require a discontinuous sidestep');
+        let crossed = false;
+        for (let i = 0; i < 220; ++i) {
+            traffic.update(.1);
+            if (agent.crossing?.id === zebra) crossed = true;
+        }
+        assert(crossed);
+        assert(agent.distance > footpath.crossings[0].end + agent.halfLength);
+    });
+
     it('walks an outing home and a two-stop exit without teleporting or entering on red', () => {
         const routes = readPedestrianItineraries(pack, roads);
         const examples = [

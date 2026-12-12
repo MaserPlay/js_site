@@ -12,6 +12,7 @@ type Crossing = PortalCrossing & { landing: Landing };
 export type PortalPause = { readonly at: number; readonly seconds: number };
 type PortalStop = { at: number; remaining: number };
 const landingDepth = 1.15;
+const lookaroundRows = [-2, 2, 4] as const;
 
 // ChatGPT-assisted: reserve the actual width of the exit and the extra space
 // needed in front of a walker or scooter, not a scooter-length radius sideways.
@@ -107,20 +108,20 @@ class Footpath {
 
     bounds(distance: number, radius: number): Bounds {
         const half = this.edge.kind === 'crosswalk' ? Math.min(0.5, this.edge.widthMetres / 2) : this.edge.widthMetres / 2;
-        const row = distance * 2;
-        const a = this.widthAt(Math.floor(row)), b = this.widthAt(Math.ceil(row));
-        const t = row - Math.floor(row);
+        const row = distance * 2, lower = Math.floor(row), upper = Math.ceil(row);
+        const t = row - lower, a = this.widthAt(lower), b = this.widthAt(upper);
         const scale = clip(Math.min(distance, this.length - distance) / 1.65, 0, 1);
         let left = a && b ? a[0] + (b[0] - a[0]) * t : -half;
         let right = a && b ? a[1] + (b[1] - a[1]) * t : half;
-        // Approach a narrowed surface progressively rather than hitting an invisible wall.
-        for (const [i, bounds] of [[Math.floor(row) - 2, this.widthAt(Math.floor(row) - 2)],
-            [Math.ceil(row) + 2, this.widthAt(Math.ceil(row) + 2)],
-            [Math.ceil(row) + 4, this.widthAt(Math.ceil(row) + 4)]] as const) {
-            if (!bounds) continue;
-            const margin = Math.abs(i / 2 - distance) * 0.42;
-            left = Math.max(left, bounds[0] - margin);
-            right = Math.min(right, bounds[1] + margin);
+        // ChatGPT-assisted: interpolate lookaround probes too. Rounding them to a
+        // new half-metre row made a curb approach narrow faster than a body can turn.
+        if (a && b) for (const step of lookaroundRows) {
+            const from = this.widthAt(lower + step);
+            const to = upper === lower ? from : this.widthAt(upper + step);
+            if (!from || !to) continue;
+            const margin = Math.abs(step) * 0.21;
+            left = Math.max(left, from[0] + (to[0] - from[0]) * t - margin);
+            right = Math.min(right, from[1] + (to[1] - from[1]) * t + margin);
         }
         // Separate incoming and outgoing foot traffic at nearby opposing curbs.
         const curbReach = (d: number) => 0.59 + 0.09 * d + 0.65 * Math.max(0, d - 1.65);
