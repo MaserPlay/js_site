@@ -2,6 +2,7 @@
 import { fetchJson } from './utils.mjs';
 import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } from './city-paving.mjs';
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
+import { applyCityRiverWater } from './city-river-water.mjs';
 import type { Object3D } from 'three';
 
 // Optional Meshopt transfer for this exact export; the original is still the fallback.
@@ -53,6 +54,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     if (cityModel.scene) {
         applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256, maps);
         registerActorMotionPack(cityModel.scene, base, roadNetwork);
+        applyCityRiverWater(cityModel.scene);
     }
     const placements = new Map((buildPlacements.buildings ?? []).map(p => [p.modelId, p]));
     for (const { data, model } of projectModels) {
