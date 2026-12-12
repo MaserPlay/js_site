@@ -86,6 +86,8 @@ function snapshot(a) {
         offset: round(a.offset), speed: round(a.speed), heading: round(a.yaw),
         position: [round(p.x),round(p.y),round(p.z)], motion: a.diagnosticMotion,
         next: next?.edge.id, destination: walk.stops.get(a)?.[0]?.at,
+        crosswalk: a.crossing?.id ?? walk.clearing.get(a)?.id,
+        pace: a.pace, radius: a.radius, halfLength: a.halfLength, side: a.side, velocity: [round(a.vx), round(a.vz)],
         routeLength: round(path.length),
     };
 }
@@ -97,6 +99,7 @@ function record(kind, key, score, actor, extra) {
         const p = position(actor);
         report.set(token, {kind, key, firstSeen: t, lastSeen: t, seconds: round(score), actor: snapshot(actor),
             nearby: walk.agents.filter(other => other !== actor && distance(position(other),p) < 3.2).map(snapshot),
+            snapshot: walk.agents.map(snapshot),
             signal: extra?.zebra ? manager.readPedestrianDiagnostic(extra.zebra) : undefined, ...extra});
     } else {
         prior.lastSeen = t;
@@ -128,6 +131,7 @@ function inspect() {
         if (distance(pose,s.anchor)>=.24 || paused || s.cross !== cross) {
             s.start=clock; s.anchor=pose; s.green=0;
         }
+        if (s.wait !== wait) { s.wait = wait; s.green = 0; }
         if (open && !paused) s.green += dt;
         s.cross = cross;
         const inRoad = p.edge.kind === 'crosswalk' ? a.distance>.45&&a.distance<p.length-.3 :
@@ -138,7 +142,7 @@ function inspect() {
         s.overlap = other ? s.overlap + dt : 0;
         if (!valid) record('outside-route',a.edgeId,clock-s.start,a);
         if (s.onStripe > 2.25) record('stopped-on-zebra',cross,s.onStripe,a,{zebra:cross});
-        if (s.green > 8.6) record('waiting-on-green',wait,s.green,a,{zebra:wait});
+        if (open && s.green > 8.6) record('waiting-on-green',wait,s.green,a,{zebra:wait});
         if (!intendingToCross && !cross && !paused && clock-s.start>11.5)
             record('stopped-on-sidewalk',a.edgeId,clock-s.start,a);
         if (s.overlap > 1) record('body-overlap',a.edgeId,s.overlap,a,{other:snapshot(other)});
