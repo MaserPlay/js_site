@@ -16,6 +16,13 @@ const lookaroundRows = [-2, 2, 4] as const;
 // The exported Y55 paint is 2.8m across. Both live sidewalk routes lie
 // 0.5m toward their own bank from the divider, with this half on their right.
 const surveyedCity = 'a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab';
+// The v13 avenue crosswalk has two staggered curb turns, not one shared axis.
+const lowerAvenue = ['edge.avenue.pedestrian.inner.bottom', 'edge.avenue.pedestrian.outer.bottom'] as const;
+const lowerExitDepth = 3.6;
+const lowerPlatoonSize = 3; // Limit admissions until the short receiving pavement drains.
+const bankDepth = 2.65;
+const bankReach = 0.86;
+const waitingOffset = 0.48;
 const sideBySideStrip = /^edge\.y55\.crosswalk\.[EW]\.[01]$/;
 const pedestrianBand = (radius: number): Bounds => [-.5 + radius + .025, .9 - radius - .025];
 const shifted = (p: StreetPose, offset: number): StreetPose => ({
@@ -74,6 +81,7 @@ class Footpath {
     readonly crossings: Crossing[] = [];
     startFunnel = false;
     endFunnel = false;
+    waitingBank = false;
     readonly length: number;
     private readonly pavedWidths: Bounds[] = [];
 
@@ -167,7 +175,15 @@ class Footpath {
                 right = Math.min(right, reach);
             }
         }
-        return [Math.min(0, left + radius + 0.035) * scale, Math.max(0, right - radius - 0.035) * scale];
+        const radialMargin = radius + 0.035;
+        const rightLimit = Math.max(0, right - radialMargin) * scale;
+        if (this.waitingBank) {
+            const d = this.length - distance;
+            const blend = clip((d - .06) / .36, 0, 1) * clip((bankDepth - d) / .50, 0, 1);
+            return [Math.min(0, left + radialMargin) * scale,
+                Math.max(rightLimit, (bankReach - radialMargin) * blend)];
+        }
+        return [Math.min(0, left + radialMargin) * scale, rightLimit];
     }
 
     pose(distance: number, offset = 0): StreetPose {
@@ -237,6 +253,10 @@ export class SidewalkTraffic {
     private readonly zebraLandings = new Map<string, Landing>();
     private readonly signaledCrossings: ReadonlySet<string>;
     private readonly reversedZebras = new Map<string, string>();
+    private readonly staggeredZebras = new Map<string, string>();
+    private releaseDirection = new Set<string>();
+    private readonly dischargingSidewalk = new Set<StreetAgent>();
+    private readonly lowerExits = new WeakMap<StreetAgent, Footpath>();
     private readonly yieldRequests = new Map<StreetAgent, Landing[]>();
     private readonly greenExitWait = new WeakMap<StreetAgent, { crossing: string; seconds: number }>();
     private readonly greenApproachWait = new WeakMap<StreetAgent, { crossing: string; seconds: number; tick: number }>();
@@ -282,6 +302,36 @@ export class SidewalkTraffic {
         const paired = new Set(zebras.filter(path => zebras.some(other => other !== path &&
             nearCurb(path.pose(0), other.pose(other.length)) &&
             nearCurb(path.pose(path.length), other.pose(0)))).map(path => path.edge.id));
+        const [lowerInner, lowerOuter] = lowerAvenue.map(id => this.paths.get(id));
+        const eastWaiting = lowerOuter && [...this.paths.values()].find(path =>
+            path.edge.kind === 'sidewalk' && path.edge.to === lowerOuter.edge.from);
+        if (network.citySha256 === surveyedCity && this.surface && lowerInner && lowerOuter && eastWaiting &&
+            lowerAvenue.every(id => paired.has(id) && this.signaledCrossings.has(id))) {
+            const ground = this.surface;
+            // A short parking bay beside the approach supplies waiting room.
+            // Check that it actually narrows afterward; the general solver is
+            // preferable on an uninterrupted sidewalk or a different layout.
+            const narrowAt = eastWaiting.length - 3.0;
+            const center = eastWaiting.pose(narrowAt), shoulder = eastWaiting.pose(narrowAt, bankReach);
+            const centerHeight = ground(center.x, center.z, center.y);
+            const shoulderHeight = ground(shoulder.x, shoulder.z, shoulder.y);
+            const hasApron = centerHeight !== undefined && Math.abs(centerHeight - center.y) < .08 &&
+                (shoulderHeight === undefined || Math.abs(shoulderHeight - shoulder.y) >= .08);
+            const paved = hasApron && Array.from({ length: 25 }, (_, i) => 0.1 + i * 0.1).every(d => {
+                const s = eastWaiting.length - d;
+                const center = eastWaiting.pose(s);
+                return [.18, .35, .5, bankReach].every(offset => {
+                    const p = eastWaiting.pose(s, offset);
+                    const y = ground(p.x, p.z, center.y);
+                    return y !== undefined && Math.abs(y - center.y) < .08;
+                });
+            });
+            if (paved) {
+                eastWaiting.waitingBank = true;
+                this.staggeredZebras.set(lowerInner.edge.id, lowerOuter.edge.id);
+                this.staggeredZebras.set(lowerOuter.edge.id, lowerInner.edge.id);
+            }
+        }
         for (const path of this.paths.values()) {
             if (path.edge.kind !== 'sidewalk') continue;
             const next = this.outgoing.get(path.edge.to)?.[0];
@@ -506,6 +556,7 @@ export class SidewalkTraffic {
         }
         this.requestOpenCrossingExits(step);
         this.requestOpenCrossingApproaches(step);
+        this.requestRoomForLowerExits();
         const ordered = [...this.agents].sort((a, b) =>
             Number(this.reservedLandings.has(b)) - Number(this.reservedLandings.has(a)) || b.distance - a.distance);
         for (const agent of ordered) {
@@ -518,10 +569,30 @@ export class SidewalkTraffic {
         this.updateOccupancy();
     }
 
+    /** The lane must keep flowing past the bend, not stop immediately after leaving the stripe. */
+    private requestRoomForLowerExits(): void {
+        if (!this.staggeredZebras.size) return;
+        for (const agent of this.agents) {
+            const path = this.paths.get(agent.edgeId)!;
+            const far = this.lowerExits.get(agent);
+            if (far && (far !== path || agent.distance > lowerExitDepth)) this.lowerExits.delete(agent);
+            if (this.staggeredZebras.has(path.edge.id) && path.length - agent.distance < 2.4) {
+                const exit = this.outgoing.get(path.edge.to)?.[0];
+                if (exit) this.yieldRequests.set(agent, [
+                    { approach: path.pose(agent.distance), curb: path.pose(path.length), pavement: exit.pose(1) },
+                    { approach: exit.pose(.9), curb: exit.pose(1.8), pavement: exit.pose(3) },
+                ]);
+            } else if (far === path && agent.distance < lowerExitDepth) {
+                const s = agent.distance;
+                this.yieldRequests.set(agent, [{ approach: path.pose(s), curb: path.pose(s + .6),
+                    pavement: path.pose(s + 1.34) }]);
+            }
+        }
+    }
+
     /** ChatGPT-assisted: opposing sidewalk queues can block both directions of one zebra. */
     private requestOpenCrossingExits(step: number): void {
-        const delay = 0.30;
-        const selected = new Map<string, { agent: StreetAgent; landing: Landing; remaining: number }>();
+        const selected = new Map<string, { agent: StreetAgent; landing: Landing; remaining: number; opposite?: string }>();
         for (const agent of this.agents) {
             const path = this.paths.get(agent.edgeId)!;
             if (agent.crossing || this.clearing.has(agent) || path.edge.kind !== 'sidewalk' || this.portalStops.has(agent.edgeId)) {
@@ -532,9 +603,12 @@ export class SidewalkTraffic {
             const next = this.outgoing.get(path.edge.to)?.[0];
             const crossing = marked?.id ?? (next?.edge.kind === 'crosswalk' ? next.edge.id : undefined);
             const remaining = (marked?.start ?? path.length) - agent.distance;
-            // The two directions here must mark the same physical zebra, not
-            // merely nearby or independent crossings with their own exits.
-            if (!crossing || !this.reversedZebras.has(crossing) ||
+            // Pair only the same marked zebra, either exactly reversible or
+            // the separately surveyed staggered curb turns of the lower avenue.
+            const exact = crossing !== undefined && this.reversedZebras.has(crossing);
+            const opposite = crossing ? this.staggeredZebras.get(crossing) : undefined;
+            const delay = exact ? .30 : .60;
+            if (!crossing || (!exact && !opposite) || !this.signaledCrossings.has(crossing) ||
                 remaining > agent.halfLength + 0.21 || !this.mayCross(crossing)) {
                 this.greenExitWait.delete(agent);
                 continue;
@@ -548,7 +622,8 @@ export class SidewalkTraffic {
             const threshold = waited >= delay ? 1.1 : 1;
             let blocked = false;
             for (const [other, position] of this.positions) {
-                if (other !== agent && landingClearance(position, other, landing, agent) < threshold) {
+                if (other !== agent && (exact || !this.reservedLandings.has(other)) &&
+                    landingClearance(position, other, landing, agent) < threshold) {
                     blocked = true;
                     break;
                 }
@@ -560,12 +635,40 @@ export class SidewalkTraffic {
             const seconds = Math.min(delay + step, waited + step);
             this.greenExitWait.set(agent, { crossing, seconds });
             if (seconds >= delay && (selected.get(crossing)?.remaining ?? Infinity) > remaining) {
-                selected.set(crossing, { agent, landing, remaining });
+                selected.set(crossing, { agent, landing, remaining, opposite });
             }
         }
         // One lead request per direction. It changes sidewalk steering only;
         // canEnter still requires a green signal and a genuinely clear landing.
-        for (const { agent, landing } of selected.values()) this.yieldRequests.set(agent, [landing]);
+        this.dischargingSidewalk.clear();
+        const nowReleasing = new Set<string>();
+        const blockers = (agent: StreetAgent, landing: Landing) =>
+            [...this.positions].filter(([other, p]) => other !== agent && landingClearance(p, other, landing, agent) < 1).length;
+        for (const [id, { agent, landing, opposite }] of selected) {
+            if (!opposite) {
+                this.yieldRequests.set(agent, [landing]);
+                continue;
+            }
+            // Lock the direction while both approaches ask for the same pavement.
+            // Otherwise the two sets of actors can undo each other's sidesteps.
+            if (this.releaseDirection.has(opposite) && !this.releaseDirection.has(id)) continue;
+            const reverse = selected.get(opposite);
+            if (reverse && !this.releaseDirection.has(id)) {
+                const ours = blockers(agent, landing), theirs = blockers(reverse.agent, reverse.landing);
+                if (ours > theirs || (ours === theirs && id > opposite)) continue;
+            }
+            nowReleasing.add(id);
+            const across = this.paths.get(id)!;
+            const exit = this.outgoing.get(across.edge.to)?.[0];
+            if (exit?.edge.kind === 'sidewalk') {
+                for (const other of this.agents) {
+                    if (other !== agent && other.edgeId === exit.edge.id && other.distance <= 7)
+                        this.dischargingSidewalk.add(other);
+                }
+                this.yieldRequests.set(agent, [landing, { approach: exit.pose(1.15), curb: exit.pose(2.4), pavement: exit.pose(4) }]);
+            } else this.yieldRequests.set(agent, [landing]);
+        }
+        this.releaseDirection = nowReleasing;
     }
 
     /** ChatGPT-assisted: let the front actor reach a green curb when a taper pins the queue. */
@@ -617,6 +720,21 @@ export class SidewalkTraffic {
     private canEnter(agent: StreetAgent, edge: string, landing: Landing | undefined): boolean {
         if (!landing || !this.mayCross(edge)) return false;
         const reverse = this.reversedZebras.get(edge);
+        if (this.staggeredZebras.has(edge)) {
+            const end = this.paths.get(edge)!.edge.to;
+            const receivingId = this.outgoing.get(end)?.[0]?.edge.id;
+            // Apply backpressure only when pedestrians were already occupying
+            // the receiving sidewalk; an empty exit can take a wider platoon.
+            const backedUp = this.agents.filter(other => other.edgeId === receivingId &&
+                other.distance < 4 && !this.lowerExits.has(other)).length >= 2;
+            let reserved = 0;
+            for (const other of this.agents) {
+                if (other === agent) continue;
+                if (other.edgeId === edge || other.crossing?.id === edge || this.lowerExits.get(other)?.edge.from === end) {
+                    if (++reserved >= lowerPlatoonSize && backedUp) return false;
+                }
+            }
+        }
         for (const [other, position] of this.positions) {
             // A visitor may turn across the other lane after clearing the curb.
             // Do not start an opposing crossing until this visitor has cleared.
@@ -699,13 +817,18 @@ export class SidewalkTraffic {
         const here = this.positions.get(agent)!;
         // Ask pavement traffic to make room near a blocked route or far curb.
         // A request does not reserve the road or give permission to enter on red.
-        const yieldLandings = committed ? [] : [...this.yieldRequests]
+        const exitingLowerAvenue = this.lowerExits.has(agent);
+        const yieldLandings = committed || exitingLowerAvenue ? [] : [...this.yieldRequests]
             .filter(([visitor]) => visitor !== agent)
             .flatMap(([visitor, landings]) => landings.map(landing => ({ visitor, landing,
                 room: landingClearance(here, agent, landing, visitor) })))
             .filter(({ room }) => room < 1.24);
         // A red signal stays a wait on the pavement except for a clearance step.
-        if (!yieldLandings.length && waitingForClearance && limit - start < 0.014) {
+        const holdingBank = !committed && path.waitingBank && path.length - start < bankDepth &&
+            (!canEnterNext || yieldLandings.length > 0);
+        const bankTarget = Math.min(waitingOffset, holdingBank ? path.bounds(start, agent.radius)[1] : 0);
+        const towardBank = holdingBank && bankTarget - agent.offset > .018;
+        if (!yieldLandings.length && !towardBank && waitingForClearance && limit - start < 0.014) {
             agent.diagnosticMotion = 'waiting-at-crossing';
             agent.speed = agent.vx = agent.vz = 0;
             if (waitYaw !== undefined) agent.yaw = waitYaw;
@@ -746,13 +869,13 @@ export class SidewalkTraffic {
         const bodyOffset = agent.side < -.03 ? bandLeft : bandRight;
         const freeTarget = band ? clip(bodyOffset, left, right) :
             (path.edge.kind === 'crosswalk' || agent.crossing ? 0 :
-                naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1));
+                (holdingBank ? bankTarget : naturalOffset) * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1));
         const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
         for (const [other, position] of this.positions) {
             if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
                 Math.abs(position.x - here.x) < 4.5 && Math.abs(position.z - here.z) < 4.5) neighbors.push({ other, position });
         }
-        const landingStops = committed ? [] : [...this.reservedLandings]
+        const landingStops = committed || exitingLowerAvenue ? [] : [...this.reservedLandings]
             .map(([entrant, landing]) => ({ entrant, landing, before: landingClearance(here, agent, landing, entrant) }))
             .filter(({ before }) => before < 1.65);
         let distance = start;
@@ -772,6 +895,7 @@ export class SidewalkTraffic {
         if ((merging || yieldLandings.length || this.portalStops.has(agent.edgeId)) &&
             !committed && path.edge.kind === 'sidewalk' && start > 0.8)
             steps.push(-0.45 * delta);
+        const draining = this.dischargingSidewalk.has(agent);
         for (let i = 0; i < steps.length; i++) {
             const step = steps[i];
             if (i >= ordinarySteps && step > 0 && distance > start + 1e-6) continue;
@@ -790,12 +914,14 @@ export class SidewalkTraffic {
                 if (landingStops.some(({ entrant, landing, before }) =>
                     landingClearance(there, agent, landing, entrant) < Math.min(before, 1) - 1e-4)) continue;
                 const forwardSpeed = (s - start) / delta;
-                let score = forwardSpeed - Math.abs(lateral - freeTarget) * 0.21;
+                let score = forwardSpeed * (draining ? 1.8 : 1) - Math.abs(lateral - freeTarget) * 0.21;
                 for (const { visitor, landing, room } of yieldLandings) {
                     const after = landingClearance(there, agent, landing, visitor);
                     score += 3.25 * (Math.min(1.22, after) - room) / delta;
                 }
-                if (!yieldLandings.length && nearZebra && forwardSpeed < 0.25) score -= 1.2 * Math.abs(lateral - agent.offset) / delta;
+                if (towardBank)
+                    score += 3.2 * (Math.abs(agent.offset - bankTarget) - Math.abs(lateral - bankTarget)) / delta;
+                if (!towardBank && !yieldLandings.length && nearZebra && forwardSpeed < 0.25) score -= 1.2 * Math.abs(lateral - agent.offset) / delta;
                 for (const { other, position } of neighbors) {
                     const lateralGap = agent.radius + other.radius + 0.06;
                     const foreGap = agent.halfLength + other.halfLength + 0.12;
@@ -811,7 +937,7 @@ export class SidewalkTraffic {
                     const stepZ = (there.z - here.z) / delta;
                     // An admitted pedestrian keeps moving through the zebra. Still
                     // enforce body clearance; don't wait for speculative avoidance.
-                    if (committed) continue;
+                    if (committed || ((exitingLowerAvenue || draining) && s > start + 1e-6)) continue;
                     for (const horizon of (merging ? [0.35, 0.7] : [0.55, 1.2])) {
                         const separation = sep(there.x - position.x + (stepX - other.vx) * horizon,
                             there.z - position.z + (stepZ - other.vz) * horizon);
@@ -871,6 +997,7 @@ export class SidewalkTraffic {
             return;
         }
         this.streetAfterVisit.delete(agent);
+        if (this.staggeredZebras.has(path.edge.id)) this.lowerExits.set(agent, next);
         if (path.edge.kind === 'crosswalk') {
             const landing = this.zebraLandings.get(path.edge.id);
             if (landing) this.clearing.set(agent, { id: path.edge.id, landing });
