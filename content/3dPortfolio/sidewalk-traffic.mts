@@ -281,6 +281,7 @@ export class SidewalkTraffic {
     private readonly greenExitWait = new WeakMap<StreetAgent, { crossing: string; seconds: number }>();
     private readonly greenApproachWait = new WeakMap<StreetAgent, { crossing: string; seconds: number; tick: number }>();
     private approachTick = 0;
+    private readonly yieldingTaper = new Set<StreetAgent>();
     private readonly blockedVisitors = new WeakMap<StreetAgent, number>();
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
     private readonly reservedLandings = new Map<StreetAgent, Landing>();
@@ -650,8 +651,8 @@ export class SidewalkTraffic {
         this.prepareEastReceivingLane();
         this.prepareCrossingDischarge(step);
         const ordered = [...this.agents].sort((a, b) => {
-            const backA = this.yieldingEastQueue.has(a) || this.givingWayToExit.has(a);
-            const backB = this.yieldingEastQueue.has(b) || this.givingWayToExit.has(b);
+            const backA = this.yieldingEastQueue.has(a) || this.givingWayToExit.has(a) || this.yieldingTaper.has(a);
+            const backB = this.yieldingEastQueue.has(b) || this.givingWayToExit.has(b) || this.yieldingTaper.has(b);
             // The tail makes space first; otherwise every safe backstep could
             // be rejected by the stationary walker directly behind it.
             if (backA && backB) return a.distance - b.distance;
@@ -862,6 +863,7 @@ export class SidewalkTraffic {
     /** ChatGPT-assisted: let the front actor reach a green curb when a taper pins the queue. */
     private requestOpenCrossingApproaches(step: number): void {
         const tick = ++this.approachTick;
+        this.yieldingTaper.clear();
         const leaders = new Map<string, { agent: StreetAgent; path: Footpath; span: Crossing; remaining: number }>();
         for (const agent of this.agents) {
             const path = this.paths.get(agent.edgeId)!;
@@ -891,7 +893,24 @@ export class SidewalkTraffic {
             const previous = this.greenApproachWait.get(agent);
             const seconds = Math.min(0.55, (previous?.crossing === span.id && previous.tick === tick - 1 ? previous.seconds : 0) + step);
             this.greenApproachWait.set(agent, { crossing: span.id, seconds, tick });
-            if (seconds >= 0.45) this.yieldRequests.set(agent, [approach]);
+            if (seconds >= 0.45) {
+                this.yieldRequests.set(agent, [approach]);
+                // The verified W.0 taper can wedge two bodies side by side
+                // even with a clear far exit. Let the following part of this
+                // queue make a short backstep first; never reserve the street
+                // or alter either body clearance or authored pavement.
+                if (span.id === 'edge.y55.crosswalk.W.0' && this.canEnter(agent, span.id, span.landing)) {
+                    const neighbor = this.agents.find(other => other !== agent && other.edgeId === agent.edgeId &&
+                        !other.crossing && !this.clearing.has(other) && other.speed <= .19 &&
+                        other.distance <= agent.distance && agent.distance - other.distance < .35 &&
+                        Math.abs(other.offset - agent.offset) < other.radius + agent.radius + .16 &&
+                        Math.abs(other.offset - agent.offset) > .33);
+                    if (neighbor) for (const other of this.agents) {
+                        if (other !== agent && !other.crossing && !this.clearing.has(other) && other.edgeId === agent.edgeId &&
+                            other.distance <= neighbor.distance && other.distance > neighbor.distance - 4) this.yieldingTaper.add(other);
+                    }
+                }
+            }
         }
     }
 
@@ -1112,6 +1131,8 @@ export class SidewalkTraffic {
         if ((yieldingEastQueue || merging || yieldLandings.length || this.portalStops.has(agent.edgeId)) &&
             !committed && path.edge.kind === 'sidewalk' && start > 0.8)
             steps.push(-(yieldingEastQueue ? retreatSpeed : .45) * delta);
+        const yieldingTaper = this.yieldingTaper.has(agent) && !committed;
+        if (yieldingTaper) steps.push(-.40 * delta, -.20 * delta, -.07 * delta);
         if (yieldingEastQueue) steps.push(-.22 * delta, -.1 * delta);
         if (yieldingToCrossing) steps.push(-.05 * delta);
         const draining = this.dischargingSidewalk.has(agent) || this.exitFlow.has(agent);
@@ -1136,7 +1157,7 @@ export class SidewalkTraffic {
                 if (landingStops.some(({ entrant, landing, before }) =>
                     landingClearance(there, agent, landing, entrant) < Math.min(before, 1) - 1e-4)) continue;
                 const forwardSpeed = (s - start) / delta;
-                const paceWeight = yieldingEastQueue ? -4.5 : draining ? 1.8 : 1;
+                const paceWeight = yieldingTaper ? -5 : yieldingEastQueue ? -4.5 : draining ? 1.8 : 1;
                 const aim = yieldingToCrossing ? 0 : yieldingEastQueue ? agent.offset : freeTarget;
                 let score = forwardSpeed * paceWeight - Math.abs(lateral - aim) * (yieldingToCrossing ? 3.3 : .21);
                 for (const { visitor, landing, room } of yieldLandings) {
@@ -1164,7 +1185,7 @@ export class SidewalkTraffic {
                     // enforce body clearance; don't wait for speculative avoidance.
                     if (sidestepOnStripe && before < 1.5)
                         score += 1.55 * (Math.min(1.5, after) - before) / delta;
-                    if (committed || yieldingEastQueue ||
+                    if (committed || yieldingEastQueue || (yieldingTaper && s < start) ||
                         ((advancingIntoGreen || exitingLowerAvenue || draining) && s > start + 1e-6)) continue;
                     for (const horizon of (merging ? [0.35, 0.7] : [0.55, 1.2])) {
                         const separation = sep(there.x - position.x + (stepX - other.vx) * horizon,
