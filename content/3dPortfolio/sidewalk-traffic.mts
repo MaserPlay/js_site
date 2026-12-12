@@ -205,7 +205,8 @@ export class SidewalkTraffic {
     private readonly zebraLandings = new Map<string, Landing>();
     private readonly signaledCrossings: ReadonlySet<string>;
     private readonly reversedZebras = new Map<string, string>();
-    private readonly visitorPassage = new Map<StreetAgent, Landing[]>();
+    private readonly yieldRequests = new Map<StreetAgent, Landing[]>();
+    private readonly greenExitWait = new WeakMap<StreetAgent, { crossing: string; seconds: number }>();
     private readonly blockedVisitors = new WeakMap<StreetAgent, number>();
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
     private readonly reservedLandings = new Map<StreetAgent, Landing>();
@@ -448,7 +449,7 @@ export class SidewalkTraffic {
         const step = Math.min(delta, 0.12);
         this.positions.clear();
         this.reservedLandings.clear();
-        this.visitorPassage.clear();
+        this.yieldRequests.clear();
         for (const agent of this.agents) {
             this.positions.set(agent, this.pose(agent));
             this.updateLanding(agent);
@@ -463,8 +464,9 @@ export class SidewalkTraffic {
             if (!agent.crossing && (this.blockedVisitors.get(agent) ?? 0) > 0.5 && extra - s > .28 && (!stop || stop.at - s > .12)) {
                 requests.push({ approach: path.pose(s), curb: path.pose((s + extra) / 2), pavement: path.pose(extra) });
             }
-            if (requests.length) this.visitorPassage.set(agent, requests);
+            if (requests.length) this.yieldRequests.set(agent, requests);
         }
+        this.requestOpenCrossingExits(step);
         const ordered = [...this.agents].sort((a, b) =>
             Number(this.reservedLandings.has(b)) - Number(this.reservedLandings.has(a)) || b.distance - a.distance);
         for (const agent of ordered) {
@@ -475,6 +477,56 @@ export class SidewalkTraffic {
                 this.blockedVisitors.set(agent, agent.speed < .15 ? Math.min(2, (this.blockedVisitors.get(agent) ?? 0) + step) : 0);
         }
         this.updateOccupancy();
+    }
+
+    /** ChatGPT-assisted: opposing sidewalk queues can block both directions of one zebra. */
+    private requestOpenCrossingExits(step: number): void {
+        const delay = 0.30;
+        const selected = new Map<string, { agent: StreetAgent; landing: Landing; remaining: number }>();
+        for (const agent of this.agents) {
+            const path = this.paths.get(agent.edgeId)!;
+            if (agent.crossing || this.clearing.has(agent) || path.edge.kind !== 'sidewalk' || this.portalStops.has(agent.edgeId)) {
+                this.greenExitWait.delete(agent);
+                continue;
+            }
+            const marked = path.crossings.find(c => c.start >= agent.distance && c.start - agent.distance <= 1.1);
+            const next = this.outgoing.get(path.edge.to)?.[0];
+            const crossing = marked?.id ?? (next?.edge.kind === 'crosswalk' ? next.edge.id : undefined);
+            const remaining = (marked?.start ?? path.length) - agent.distance;
+            // The two directions here must mark the same physical zebra, not
+            // merely nearby or independent crossings with their own exits.
+            if (!crossing || !this.reversedZebras.has(crossing) ||
+                remaining > agent.halfLength + 0.21 || !this.mayCross(crossing)) {
+                this.greenExitWait.delete(agent);
+                continue;
+            }
+            const landing = marked?.landing ?? this.zebraLandings.get(crossing);
+            if (!landing) continue;
+            const previous = this.greenExitWait.get(agent);
+            const waited = previous?.crossing === crossing ? previous.seconds : 0;
+            // Keep a small margin until entry commits; do not flicker requests
+            // when a sidestep just reaches the minimum safe clearance.
+            const threshold = waited >= delay ? 1.1 : 1;
+            let blocked = false;
+            for (const [other, position] of this.positions) {
+                if (other !== agent && landingClearance(position, other, landing, agent) < threshold) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) {
+                this.greenExitWait.delete(agent);
+                continue;
+            }
+            const seconds = Math.min(delay + step, waited + step);
+            this.greenExitWait.set(agent, { crossing, seconds });
+            if (seconds >= delay && (selected.get(crossing)?.remaining ?? Infinity) > remaining) {
+                selected.set(crossing, { agent, landing, remaining });
+            }
+        }
+        // One lead request per direction. It changes sidewalk steering only;
+        // canEnter still requires a green signal and a genuinely clear landing.
+        for (const { agent, landing } of selected.values()) this.yieldRequests.set(agent, [landing]);
     }
 
     private activeLanding(agent: StreetAgent): Landing | undefined {
@@ -570,9 +622,9 @@ export class SidewalkTraffic {
             limit = Math.min(limit, Math.max(start, path.length - waitingGap));
         }
         const here = this.positions.get(agent)!;
-        // Ask pavement traffic to make room near a visitor's far curb. A request
-        // does not reserve the road or give permission to enter on red.
-        const yieldLandings = committed ? [] : [...this.visitorPassage]
+        // Ask pavement traffic to make room near a blocked route or far curb.
+        // A request does not reserve the road or give permission to enter on red.
+        const yieldLandings = committed ? [] : [...this.yieldRequests]
             .filter(([visitor]) => visitor !== agent)
             .flatMap(([visitor, landings]) => landings.map(landing => ({ visitor, landing,
                 room: landingClearance(here, agent, landing, visitor) })))
