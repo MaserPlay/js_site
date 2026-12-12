@@ -57,6 +57,7 @@ describe('Pedestrian walk cadence', () => {
             const crowd = new StreetCrowd({
                 update(delta) { z += agent.speed * delta; },
                 pose() { return { x: 0, y: 0, z, yaw: 0 }; },
+                renderPose() { return this.pose(); },
             }, []);
             const camera = new T.PerspectiveCamera(54, 1.3, .1, 80);
             camera.position.set(6, 4, -3);
