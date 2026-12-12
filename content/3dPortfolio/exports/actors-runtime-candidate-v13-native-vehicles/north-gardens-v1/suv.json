@@ -1,0 +1,33 @@
+{
+  "prototype": "vehicle.suv.classic-olive.v1",
+  "units": "metres",
+  "forward": "-Z",
+  "up": "+Y",
+  "sourceSHA": "aee35fa2603f2f8eeca3a18a84a56e9bceb55d21f56e9cc6f8f378828bdbb5fc",
+  "geometryReferenceSHA": "e48ae000304cc44d81a2900eb4b9695cd584863d8078670a39a9154dcfdac0f2",
+  "paint": "SUV_BodyPaint",
+  "factoryLinearRGBA": [
+    0.2199999988079071,
+    0.3100000023841858,
+    0.12999999523162842,
+    1
+  ],
+  "trim": "SUV_Trim",
+  "paintMesh": "SUV_Paint",
+  "socket": "SUV_Roof",
+  "translation": [
+    0,
+    1.75904,
+    0.29
+  ],
+  "chooseOneOrNone": [
+    "Roof_Bars",
+    "Roof_Basket"
+  ],
+  "triangles": {
+    "body": 3100,
+    "trim": 13472,
+    "bars": 72,
+    "basket": 324
+  }
+}

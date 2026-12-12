@@ -1,6 +1,7 @@
 // Render-only distance culling for the city, developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { isBoundedCityShadowCaster } from './city-shadows.mjs';
+import type { VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 function hasOpaqueFog(material: THREE.Material): boolean {
     return (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) &&
@@ -48,23 +49,27 @@ export class CityFogCulling {
     }
 
     /** Traffic simulation is independent: only the transforms sent to the renderer are filtered. */
-    writeVehicleInstances(mesh: THREE.InstancedMesh, poses: readonly THREE.Object3D[]): void {
+    writeVehicleInstances(mesh: THREE.InstancedMesh, poses: readonly THREE.Object3D[], style?: VehicleInstanceStyle): void {
         const cull = this.farSquared !== Infinity && canCull(mesh);
         if (cull && !mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const localBox = cull ? mesh.geometry.boundingBox : null;
         if (localBox) mesh.updateWorldMatrix(true, false);
         let count = 0;
         for (const pose of poses) {
+            if (style?.includes && !style.includes(pose)) continue;
             pose.updateMatrix();
             if (localBox && !localBox.isEmpty()) {
                 this.instanceWorld.multiplyMatrices(mesh.matrixWorld, pose.matrix);
                 this.instanceBounds.copy(localBox).applyMatrix4(this.instanceWorld);
                 if (this.outsideFog(this.instanceBounds)) continue;
             }
-            mesh.setMatrixAt(count++, pose.matrix);
+            mesh.setMatrixAt(count, pose.matrix);
+            if (style?.color) mesh.setColorAt(count, style.color(pose));
+            count++;
         }
         mesh.count = count;
         mesh.instanceMatrix.needsUpdate = true;
+        if (style?.color && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         // The poses and active count can change every frame; don't use stale frustum bounds.
         mesh.computeBoundingSphere();
     }

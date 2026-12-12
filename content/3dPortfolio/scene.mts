@@ -15,6 +15,7 @@ import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
+import { astraSUVId, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 let SContext : SceneContext
 
@@ -57,7 +58,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
-        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels } =
+        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance } =
         await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported });
 
     SContext = {
@@ -81,6 +82,23 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         network: new RoadNetwork(roadNetwork),
         projectBuildings: projectModels.map(({ data, model }) => new ProjectBuilding(data, model.scene, () => rContext)),
         projectsManager: new ProjectsManager(buildPlacements, () => SContext)
+    }
+    const vehicleInstanceStyles = new Map<THREE.InstancedMesh, VehicleInstanceStyle>();
+    // Split only the Astra SUV; all parts share the poses owned by the existing actor pool.
+    const originalSUV = vehicleAppearance?.length ? findVehicaleInstanceByName(SContext, astraSUVId) : undefined;
+    if (originalSUV && vehicleAppearance) {
+        const [original, poses] = originalSUV;
+        SContext.vehiclesModelsPoses.delete(original);
+        original.dispose();
+        for (const [i, { mesh, style }] of vehicleAppearance.entries()) {
+            const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, MAX_INSTANCED_MESH);
+            batch.name = i === 0 ? original.name : original.name + '.appearance.' + i;
+            // Simulation keeps its original full-body bounds, not the painted subset or optional rack.
+            if (i === 0) batch.geometry.boundingBox = original.geometry.boundingBox!.clone();
+            batch.count = 0;
+            SContext.vehiclesModelsPoses.set(batch, poses);
+            if (style) vehicleInstanceStyles.set(batch, style);
+        }
     }
     const vehiclesGroup = new THREE.Group()
     vehiclesGroup.name = "vehiclesGroup"
@@ -114,7 +132,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     viewer.addEventListener("beforeRender", () => {
         const fog = rContext.scene.fog;
         fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
-        for (const [mesh, poses] of SContext.vehiclesModelsPoses) fogCulling.writeVehicleInstances(mesh, poses);
+        for (const [mesh, poses] of SContext.vehiclesModelsPoses) {
+            fogCulling.writeVehicleInstances(mesh, poses, vehicleInstanceStyles.get(mesh));
+        }
     });
     rContext.controls.object.position.set(0, 22, 12);
     rContext.controls.target.set(0, 2, -20);

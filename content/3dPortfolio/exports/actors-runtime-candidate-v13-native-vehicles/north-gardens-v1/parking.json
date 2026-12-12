@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "units": "m",
+  "up": "+Y",
+  "space": "v13-world",
+  "simulationEnabled": false,
+  "markers": [
+    {
+      "id": "parking.north.E1",
+      "role": "bay",
+      "position": [
+        14.09,
+        0.014,
+        -90.1
+      ],
+      "forward": [
+        1.0,
+        0,
+        -0.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.E2",
+      "role": "bay",
+      "position": [
+        14.09,
+        0.014,
+        -93.39999999999999
+      ],
+      "forward": [
+        1.0,
+        0,
+        -0.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.E3",
+      "role": "bay",
+      "position": [
+        14.09,
+        0.014,
+        -96.69999999999999
+      ],
+      "forward": [
+        1.0,
+        0,
+        -0.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.E4",
+      "role": "bay",
+      "position": [
+        14.09,
+        0.014,
+        -100.0
+      ],
+      "forward": [
+        1.0,
+        0,
+        -0.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.E5",
+      "role": "bay",
+      "position": [
+        14.09,
+        0.014,
+        -103.3
+      ],
+      "forward": [
+        1.0,
+        0,
+        -0.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.W1",
+      "role": "bay",
+      "position": [
+        -5.55,
+        0.014,
+        -92.09
+      ],
+      "forward": [
+        -0.0,
+        0,
+        1.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.W2",
+      "role": "bay",
+      "position": [
+        -5.55,
+        0.014,
+        -99.99000000000001
+      ],
+      "forward": [
+        -0.0,
+        0,
+        1.0
+      ],
+      "width": 3.17,
+      "length": 6.75
+    },
+    {
+      "id": "parking.north.entry",
+      "role": "entry",
+      "position": [
+        1.67,
+        0.016,
+        -85
+      ],
+      "forward": [
+        -0.0,
+        0,
+        -1.0
+      ],
+      "edgeId": "edge.avenue.vehicle.north.4"
+    },
+    {
+      "id": "parking.north.exit",
+      "role": "exit",
+      "position": [
+        -1.67,
+        0.016,
+        -85
+      ],
+      "forward": [
+        -0.0,
+        0,
+        1.0
+      ],
+      "edgeId": "edge.avenue.vehicle.south.0"
+    }
+  ]
+}

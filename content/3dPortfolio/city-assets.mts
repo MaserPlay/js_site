@@ -4,6 +4,7 @@ import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } 
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import { applyCityRiverWater } from './city-river-water.mjs';
 import type { Object3D } from 'three';
+import { prepareAstraSUV } from './vehicle-appearance.mjs';
 
 // Optional Meshopt transfer for this exact export; the original is still the fallback.
 // Developed with ChatGPT assistance.
@@ -36,22 +37,38 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const paving = network.then(data => usesOriginalPavingExport(data) && typeof document !== 'undefined'
         ? loadPaving(base) : undefined);
 
+    // Optional Astra layers for the audited v13 world. A missing layer must not block startup.
+    const astraPack = network.then(data =>
+        data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data));
+    const optionalAstra = <T,>(label: string, load: () => Promise<T>) => astraPack.then(enabled => enabled
+        ? load().catch(error => { console.warn(label + ' could not load:', error); return undefined; })
+        : undefined);
+    const gardens = optionalAstra('North gardens', () => loadModel(path('north-gardens-v1/north-gardens.glb')));
+    const suvAppearance = optionalAstra('Astra SUV', async () => {
+        const [suv, roof] = await Promise.all([
+            loadModel(path('north-gardens-v1/suv.glb')),
+            loadModel(path('north-gardens-v1/roof-accessories.glb')),
+        ]);
+        return prepareAstraSUV(suv.scene, roof.scene);
+    });
+
     // Only the catalog is needed to start fetching the project buildings.
     const projects = catalog.then(({ models }) => Promise.all(models
         .filter(data => data.technical_name)
         .map(async data => ({ data, model: await loadModel(path(data.url)) }))));
 
     const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, maps] = await Promise.all([
+        cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance] = await Promise.all([
         readJson<VehicleCatalog>(path('vehicle-catalog.json')),
         network,
         readJson<SimulationZonesData>(path('simulation-zones.json')),
         catalog,
         readJson<BuildingPlacementsData>(path('building-placements.json')),
-        city, vehicles, projects, paving,
+        city, vehicles, projects, paving, gardens, suvAppearance,
     ]);
 
     if (cityModel.scene) {
+        if (gardenModel?.scene) cityModel.scene.add(gardenModel.scene);
         applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256, maps);
         registerActorMotionPack(cityModel.scene, base, roadNetwork);
         applyCityRiverWater(cityModel.scene);
@@ -61,5 +78,5 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         if (model.scene) applyCityPavingPalette(model.scene, undefined, maps, placements.get(data.id));
     }
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels };
+        cityModel, vehicleModels, projectModels, vehicleAppearance };
 }
