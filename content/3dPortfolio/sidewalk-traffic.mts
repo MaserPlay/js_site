@@ -448,7 +448,7 @@ export class SidewalkTraffic {
         for (const span of path.crossings) {
             if (distance > span.start - 1 && distance < span.end + 1) distance = span.start - 1.4;
         }
-        distance = Math.min(path.length - 0.6, Math.max(0, distance));
+        distance = clip(distance, 0, Math.max(0, path.length - 0.6));
         if (this.agents.some(agent => agent.edgeId === edgeId && Math.abs(agent.distance - distance) < 1.25)) return;
         const side = variation * 2 - 1;
         const [left, right] = path.bounds(distance, radius);

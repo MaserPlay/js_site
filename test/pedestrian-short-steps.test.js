@@ -55,4 +55,20 @@ describe('Short steps at a pedestrian signal', () => {
             assert(!traffic.occupiedCrosswalks.size);
         }
     });
+
+    it('never spawns before the start of a shorter-than-footstep landing', () => {
+        const traffic = new SidewalkTraffic({
+            edges: [{ id:'tiny', from:'a', to:'b', points:[[0,0,0],[0,0,.4]],
+                kind:'sidewalk', mode:'pedestrian', widthMetres:1.6 }],
+            controls: [], signalGroups: [],
+        }, () => true);
+        const walker = traffic.spawn('tiny', .7, 'walk', .5);
+        assert(walker);
+        assert.equal(walker.distance, 0);
+        const inside = traffic.pose(walker);
+        for (let frame=0; frame<10; frame++) traffic.update(.01);
+        assert(walker.distance >= 0);
+        assert(traffic.pose(walker).z >= inside.z);
+    });
+
 });
