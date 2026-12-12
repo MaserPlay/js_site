@@ -1,6 +1,7 @@
 // Night lighting developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { installCityFog } from './city-fog.mjs';
+import { CityShadowMap } from './city-shadows.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 
 type Fixture = {
@@ -64,6 +65,7 @@ function streetFixtures(city: THREE.Object3D): Fixture[] {
 
 export class NightLighting {
     readonly usesHorizontalFog: boolean;
+    private readonly shadows: CityShadowMap;
     private readonly streetLights: THREE.SpotLight[] = [];
     private readonly roomLights: THREE.PointLight[] = [];
     private readonly streetFixtures: Fixture[];
@@ -81,8 +83,8 @@ export class NightLighting {
         ambient.name = 'Night ambient';
         const moon = new THREE.DirectionalLight(0xa6c0ff, 0.36);
         moon.name = 'Moon fill';
-        moon.position.set(-18, 30, -12);
         scene.add(ambient, moon);
+        this.shadows = new CityShadowMap(scene, moon);
 
         this.streetFixtures = streetFixtures(city);
         this.rooms = buildings.flatMap(building => {
@@ -118,6 +120,7 @@ export class NightLighting {
     }
 
     update(focus: THREE.Vector3, inOverview: boolean): void {
+        this.shadows.update(focus);
         if (this.lastFocus.distanceToSquared(focus) > 4) {
             this.lastFocus.copy(focus);
             const distanceXZ = (p: THREE.Vector3) => (p.x - focus.x) ** 2 + (p.z - focus.z) ** 2;
@@ -132,7 +135,7 @@ export class NightLighting {
             }
         }
 
-        // Without shadows an interior light can shine through walls. Only light the room being viewed.
+        // Only light the room being viewed; the point lights do not cast shadows.
         let room: Room | undefined;
         if (!inOverview) {
             let nearest = 20 ** 2;

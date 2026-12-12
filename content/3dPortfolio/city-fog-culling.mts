@@ -1,5 +1,6 @@
 // Render-only distance culling for the city, developed with ChatGPT assistance.
 import * as THREE from 'three';
+import { isBoundedCityShadowCaster } from './city-shadows.mjs';
 
 function hasOpaqueFog(material: THREE.Material): boolean {
     return (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) &&
@@ -9,7 +10,9 @@ function hasOpaqueFog(material: THREE.Material): boolean {
 
 function canCull(mesh: THREE.Mesh): boolean {
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    return !mesh.castShadow && mesh.frustumCulled && materials.length > 0 && materials.every(hasOpaqueFog);
+    // The city's near-focus shadow map fits well inside the visible fog distance.
+    return (!mesh.castShadow || isBoundedCityShadowCaster(mesh)) &&
+        mesh.frustumCulled && materials.length > 0 && materials.every(hasOpaqueFog);
 }
 
 export class CityFogCulling {

@@ -1,5 +1,6 @@
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
+import { markCityShadowMeshes } from './city-shadows.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -155,7 +156,10 @@ export class StreetCrowd {
     private addScooters(city: THREE.Object3D): void {
         const base = this.actorPack;
         if (!base) {
-            scooterPrototypes(city).forEach((visual, index) => this.addRider(index)?.root.add(visual));
+            scooterPrototypes(city).forEach((visual, index) => {
+                markCityShadowMeshes(visual);
+                this.addRider(index)?.root.add(visual);
+            });
             return;
         }
         const models = ([6, 7] as const).map((id, index) => ({ id, index, rider: this.addRider(index) }));
@@ -167,13 +171,17 @@ export class StreetCrowd {
                 if (!rider) return;
                 try {
                     const model = await loader.loadAsync(base + '/scooter-' + id + '.glb');
-                    rider.root.add(preparedScooterPrototype(model.scene, id));
+                    const visual = preparedScooterPrototype(model.scene, id);
+                    markCityShadowMeshes(visual);
+                    rider.root.add(visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
                     legacy ??= scooterPrototypes(city);
                     const fallback = legacy[index];
-                    if (fallback) rider.root.add(fallback);
-                    else {
+                    if (fallback) {
+                        markCityShadowMeshes(fallback);
+                        rider.root.add(fallback);
+                    } else {
                         this.traffic.remove(rider.agent);
                         this.group.remove(rider.root);
                         this.riders.splice(this.riders.indexOf(rider), 1);
@@ -315,6 +323,7 @@ export class StreetCrowd {
         root.name = "Pedestrian";
         const basis = new THREE.Group();
         basis.rotation.y = rigHeadingCorrection(source.userData.web_forward_axis ?? model.forwardAxis);
+        markCityShadowMeshes(rig);
         basis.add(rig);
         root.add(basis);
         const mixer = new THREE.AnimationMixer(rig);
