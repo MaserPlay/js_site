@@ -472,10 +472,19 @@ export class SidewalkTraffic {
         let best = -Infinity;
         // Try diagonal, passing and waiting moves over the paved surface; score
         // clearance in world XZ, including actors on a nearby or opposing route.
-        const steps = [advance - start, (advance - start) * 0.65, (advance - start) * 0.3, 0];
+        const stride = advance - start;
+        const steps = [stride, stride * 0.65, stride * 0.3];
+        const ordinarySteps = steps.length;
+        // At a narrowing curb, the shortest ordinary stride can still require
+        // more sideways travel than this actor can make. Try smaller forward
+        // steps on the approach rather than parking in the other side's exit.
+        if (nearZebra && stride > 0) steps.push(stride * 0.17, stride * 0.085);
+        steps.push(0);
         // At a merge the losing walker can yield one small step, never reverse through a crossing.
         if (merging && !agent.crossing && path.edge.kind === 'sidewalk' && start > 0.8) steps.push(-0.45 * delta);
-        for (const step of steps) {
+        for (let i = 0; i < steps.length; i++) {
+            const step = steps[i];
+            if (i >= ordinarySteps && step > 0 && distance > start + 1e-6) continue;
             const s = limit - start - step < 0.014 && step === steps[0] ? limit : start + step;
             const [lo, hi] = path.bounds(s, agent.radius);
             const minOffset = Math.max(lo, agent.offset - lateralSpeed * delta);

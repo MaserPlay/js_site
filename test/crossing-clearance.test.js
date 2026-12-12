@@ -73,6 +73,45 @@ describe('Crossing exit clearance', () => {
     });
 
 
+    it('drains both queues when scooters must slow down at a narrowing paired curb', () => {
+        const data = JSON.parse(require('node:fs').readFileSync(
+            'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
+        const zebraIds = ['edge.avenue.pedestrian.inner.bottom', 'edge.avenue.pedestrian.outer.bottom'];
+        const approachIds = ['edge.avenue.pedestrian.inner.west', 'edge.avenue.pedestrian.outer.east'];
+        let green = false;
+        const traffic = new SidewalkTraffic(data, id => green && zebraIds.includes(id),
+            x => Math.abs(x) >= 4.4 && Math.abs(x) <= 7 ? 0.172 : undefined);
+        const cohorts = approachIds.map((id, side) => {
+            const { points } = data.edges.find(e => e.id === id);
+            const length = points.slice(1).reduce((sum, b, i) =>
+                sum + Math.hypot(...b.map((v, j) => v - points[i][j])), 0);
+            return Array.from({ length: side ? 3 : 5 }, (_, i) => {
+                const agent = traffic.spawn(id, 1 - (2.35 + i * 1.63) / length, i === 1 ? 'scooter' : 'walk',
+                    (0.331 + i * 0.618 + side * 0.31) % 1);
+                assert(agent);
+                return agent;
+            });
+        });
+        const delta = 1 / 30;
+        const crossed = cohorts.map(() => new Set());
+        const stalled = new Map();
+        for (let frame = 0; frame < 32 / delta; frame++) {
+            green = frame >= 10 / delta && frame < 18 / delta;
+            traffic.update(delta);
+            cohorts.forEach((cohort, i) => cohort.forEach(a => {
+                if (a.crossing || a.edgeId === zebraIds[i]) {
+                    if (!crossed[i].has(a)) assert(green, 'nobody new enters on red');
+                    crossed[i].add(a);
+                }
+                const framesStopped = a.edgeId === zebraIds[i] && a.speed < 0.05 ? (stalled.get(a) ?? 0) + 1 : 0;
+                stalled.set(a, framesStopped);
+                assert(framesStopped < 0.5 / delta, 'once in the road, do not stall');
+            }));
+        }
+        assert.deepEqual(crossed.map(group => group.size), [5, 3]);
+        assert.equal(traffic.occupiedCrosswalks.size, 0);
+    });
+
     it('lets two opposite scooter lanes at the real Y55 zebra start on the same green', () => {
         const network = JSON.parse(require('node:fs').readFileSync(
             'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
