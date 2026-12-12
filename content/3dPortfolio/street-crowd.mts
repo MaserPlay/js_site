@@ -14,6 +14,8 @@ import { cityDestinations } from './pedestrian-destinations.mjs';
 import { footAnchorBudget, PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
 import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalTrip } from './pedestrian-corridors.mjs';
+import { readPortalVisits } from './pedestrian-visit-trips.mjs';
+import type { PortalVisit } from './pedestrian-visit-trips.mjs';
 import type { PrepareRenderAssets } from './render-asset-preparation.mjs';
 
 type Model = {
@@ -114,6 +116,7 @@ export class StreetCrowd {
     private readonly animationBounds = new THREE.Sphere(new THREE.Vector3(), 1.65);
     private readonly destinations: string[] = [];
     private portalTrips: PortalTrip[] = [];
+    private portalVisits: PortalVisit[] = [];
     private initialPopulationReady = false;
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
@@ -188,8 +191,12 @@ export class StreetCrowd {
         }) : baseline();
         const corridor = this.exportIdentity.exportId && this.exportIdentity.citySha256
             ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
-        const [prototypes, corridorAsset] = await Promise.all([motion, corridor]);
+        const visits = this.exportIdentity.exportId && this.exportIdentity.citySha256
+            ? fetchJson<unknown>(baseUrl + '/pedestrian-visit-trips.json').catch(() => undefined) : undefined;
+        const [prototypes, corridorAsset, visitAsset] = await Promise.all([motion, corridor, visits]);
         this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
+        this.portalVisits = readPortalVisits(visitAsset, this.exportIdentity).filter(({ edge, crossings, haltAt }) =>
+            this.traffic.addPortalTrip(edge, crossings, haltAt));
         // Loading is already asynchronous; warm the GPU before adding the first visible rigs.
         // Normal rendering remains the fallback if pre-warming is not supported.
         await this.prepareAssets?.(prototypes.map(({ source }) => source)).catch(error => {
@@ -243,9 +250,14 @@ export class StreetCrowd {
         }
         // Keep the main city populated; narrow audited corridor centerlines allow one actor each.
         const tripLimit = count > 1 ? Math.ceil(count / 12) : 0;
+        // The checked branches include single-file doors. Admit just one visitor
+        // across this shared network; the three independent through corridors remain separate.
+        const visiting = 'blender-visit';
+        const allowVisitor = count >= 3 && this.portalVisits.length > 0;
         if (this.views.length > count) {
-            const through = this.views.flatMap((view, index) => view.tripCorridor ? [index] : []);
-            for (const index of through.slice(tripLimit).reverse()) this.removeView(index);
+            const through = this.views.flatMap((view, index) => view.tripCorridor && view.tripCorridor !== visiting ? [index] : []);
+            const visitors = allowVisitor ? [] : this.views.flatMap((view, index) => view.tripCorridor === visiting ? [index] : []);
+            for (const index of [...through.slice(tripLimit), ...visitors].sort((a, b) => b - a)) this.removeView(index);
             while (this.views.length > count) this.removeView(this.views.length - 1);
         }
         if (this.views.length === count) return;
@@ -262,9 +274,13 @@ export class StreetCrowd {
             const variation = (0.19 + index * 0.61803398875) % 1;
             const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
             const initial = !this.initialPopulationReady;
-            const trip = occupied.size < tripLimit ? ((initial
+            const visitor = allowVisitor && !occupied.has(visiting) ? ((initial
+                ? randomPortalTrip(this.portalVisits.filter(route => route.initialFraction !== undefined), occupied)
+                : undefined) ?? randomPortalTrip(this.portalVisits, occupied)) : undefined;
+            const throughCount = occupied.size - Number(occupied.has(visiting));
+            const trip = visitor ?? (throughCount < tripLimit ? ((initial
                 ? randomPortalTrip(this.portalTrips.filter(route => route.initialFraction !== undefined), occupied)
-                : undefined) ?? randomPortalTrip(this.portalTrips, occupied)) : undefined;
+                : undefined) ?? randomPortalTrip(this.portalTrips, occupied)) : undefined);
             const traveller = trip ? this.traffic.spawn(trip.edge.id, initial ? trip.initialFraction ?? 0 : 0, "walk", variation) : undefined;
             const agent = traveller ?? (destination ? this.traffic.spawn(destination, 0.4, "walk", variation) : undefined)
                 ?? this.traffic.spawn(path.id, origin, "walk", variation);
