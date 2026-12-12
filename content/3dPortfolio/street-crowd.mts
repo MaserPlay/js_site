@@ -282,10 +282,9 @@ export class StreetCrowd {
     private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
         const pose = this.traffic.pose(agent);
         root.position.set(pose.x, pose.y, pose.z);
+        // Finish the same smooth turn toward the zebra even after the feet stop.
         const angle = pose.yaw - root.rotation.y;
-        if (agent.speed > 0) {
-            root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-Math.min(delta, 0.12) * 9));
-        }
+        root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-Math.min(delta, 0.12) * 9));
         root.visible = fogFar === undefined || Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) <= fogFar + 2;
     }
 }

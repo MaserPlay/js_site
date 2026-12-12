@@ -20,6 +20,59 @@ const tick = (traffic, seconds) => {
 
 describe('Crossing exit clearance', () => {
 
+    it('holds the heading of the crowd at the crossing and still lets it move on green', async function () {
+        this.timeout(8000);
+        const root = '../node_modules/.city-tests/content/3dPortfolio/';
+        const { RoadNetwork } = await import(root + 'road_network.mjs');
+        const { JunctionController } = await import(root + 'road_controllers.mjs');
+        const { cityDestinations } = await import(root + 'pedestrian-destinations.mjs');
+        const data = JSON.parse(require('node:fs').readFileSync(
+            'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));
+        const network = new RoadNetwork({ ...data, signalHeads: data.signalHeads.map(head => ({ ...head, lenses: [] })) });
+        const signals = data.junctions.filter(j => j.id.startsWith('junction.avenue.')).map(j =>
+            new JunctionController(j, network, new Map()));
+        const allow = id => signals.some(signal => signal.canPedestrianEnter(id));
+        const traffic = new SidewalkTraffic(data, allow, () => 0.172);
+        const sidewalks = data.edges.filter(e => e.mode === 'pedestrian' && e.kind === 'sidewalk');
+        for (const [i, fraction, variation] of [[0, 0.74, 0.71], [2, 0.10, 0.33]]) {
+            assert(traffic.spawn(sidewalks[i].id, fraction, 'scooter', variation));
+        }
+        cityDestinations.forEach(destination => traffic.addDestination(destination));
+        const fractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07, 0.53, 0.84, 0.26, 0.12, 0.68, 0.39, 0.97, 0.48];
+        for (let i = 0; i < sidewalks.length * fractions.length && traffic.agents.length < 38; i++) {
+            traffic.spawn(sidewalks[i % sidewalks.length].id, fractions[Math.floor(i / sidewalks.length)],
+                'walk', (0.19 + i * 0.61803398875) % 1);
+        }
+        assert.equal(traffic.agents.length, 38);
+        const starts = new Map(sidewalks.map(edge => [edge.id,
+            data.controls.filter(c => c.edgeId === edge.id).map(c => c.distanceAlongMetres)]));
+        const states = new Map(traffic.agents.map(agent => [agent, {
+            edge: agent.edgeId, offset: agent.offset, distance: agent.distance, direction: 0, lastCross: null
+        }]));
+        let reversals = 0, entered = 0;
+        const delta = 1 / 30;
+        for (let frame = 0; frame < 52 / delta; frame++) {
+            signals.forEach(signal => signal.update(delta));
+            traffic.update(delta);
+            for (const a of traffic.agents) {
+                const state = states.get(a), crossed = a.crossing?.id ?? null;
+                if (crossed && state.lastCross !== crossed) entered++;
+                const controlAhead = starts.get(a.edgeId)?.some(d => d - a.distance >= 0 && d - a.distance < 3.25);
+                if (!crossed && a.edgeId === state.edge && controlAhead &&
+                    Math.abs(a.distance - state.distance) / delta < 0.15 && Math.abs(a.offset - state.offset) / delta > 0.26) {
+                    const sign = Math.sign(a.offset - state.offset);
+                    if (state.direction && state.direction !== sign) reversals++;
+                    state.direction = sign;
+                    assert(Math.abs(Math.sin(a.yaw)) < 0.2, 'a sideways adjustment must not turn the body to face another walker');
+                }
+                Object.assign(state, { edge: a.edgeId, offset: a.offset, distance: a.distance, lastCross: crossed });
+            }
+        }
+        assert(reversals <= 12, 'too many repeated sideways shifts: ' + reversals);
+        assert(entered >= 25, 'holding position must not freeze the queue through green');
+    });
+
+
     it('lets two opposite scooter lanes at the real Y55 zebra start on the same green', () => {
         const network = JSON.parse(require('node:fs').readFileSync(
             'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json', 'utf8'));

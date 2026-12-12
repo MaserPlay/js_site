@@ -397,8 +397,8 @@ export class SidewalkTraffic {
         let waitingForClearance = false;
         let stopLine: number | undefined;
         let waitYaw: number | undefined;
+        const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
         if (!committed) {
-            const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
             if (upcoming && start + agent.pace * delta >= upcoming.start - waitingGap) {
                 if (this.canEnter(agent, upcoming.id, upcoming.landing)) entering = upcoming;
                 else {
@@ -428,6 +428,10 @@ export class SidewalkTraffic {
             return;
         }
 
+        // A queued actor can still make a deliberate sidestep, but small avoidance
+        // score changes should not make it step back and forth (ChatGPT-assisted).
+        const nearZebra = !committed && ((upcoming?.start ?? Infinity) - start < 3.3 ||
+            (nextCrossing !== undefined && path.length - start < 3.3));
         const onCrossing = path.edge.kind === 'crosswalk' || (!!agent.crossing &&
             start >= agent.crossing.start && start < agent.crossing.end);
         const merging = path.edge.kind === 'crosswalk' || !!agent.crossing ||
@@ -450,7 +454,10 @@ export class SidewalkTraffic {
         const lateralSpeed = agent.kind === 'walk' ? 0.78 : 0.6;
         const drift = Math.sin(start * 0.19 + agent.side * 8) * 0.12;
         const preferred = clip(0.5 + agent.side * 0.34 + drift, 0.12, 0.88);
-        const naturalOffset = left + (right - left) * preferred;
+        // Steer toward the narrowing before reaching it, rather than getting pinned
+        // against its edge and missing an otherwise clear green phase.
+        const [aimLeft, aimRight] = nearZebra ? path.bounds(Math.min(path.length, advance + 0.8), agent.radius) : [left, right];
+        const naturalOffset = aimLeft + (aimRight - aimLeft) * preferred;
         const freeTarget = path.edge.kind === 'crosswalk' || agent.crossing ? 0 : naturalOffset * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1);
         const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
         for (const [other, position] of this.positions) {
@@ -483,7 +490,9 @@ export class SidewalkTraffic {
                 const there = path.pose(s, lateral);
                 if (landingStops.some(({ entrant, landing, before }) =>
                     landingClearance(there, agent, landing, entrant) < Math.min(before, 1) - 1e-4)) continue;
-                let score = (s - start) / delta - Math.abs(lateral - freeTarget) * 0.21;
+                const forwardSpeed = (s - start) / delta;
+                let score = forwardSpeed - Math.abs(lateral - freeTarget) * 0.21;
+                if (nearZebra && forwardSpeed < 0.25) score -= 1.2 * Math.abs(lateral - agent.offset) / delta;
                 for (const { other, position } of neighbors) {
                     const lateralGap = agent.radius + other.radius + 0.06;
                     const foreGap = agent.halfLength + other.halfLength + 0.12;
@@ -524,6 +533,8 @@ export class SidewalkTraffic {
         agent.speed = Math.hypot(agent.vx, agent.vz);
         if (onCrossing) {
             if (distance > start) agent.yaw = arrived.yaw;
+        } else if (nearZebra && distance - start < 0.26 * delta) {
+            agent.yaw = waitYaw ?? travelYaw;
         } else if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
