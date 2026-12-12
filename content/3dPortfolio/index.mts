@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CityCameraController } from './camera.mjs';
 import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
+import { prepareCityPrograms } from './city-shader-startup.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -128,6 +129,13 @@ export class Viewer extends EventTarget {
             const area = await panArea;
             if (area !== undefined && !cameraController.setPanArea(area)) {
                 console.warn("Invalid camera area; using the default bounds.");
+            }
+
+            // Give the actual WebGL passes a chance to compile without blocking the first complete frame.
+            if (renderer.extensions.has('KHR_parallel_shader_compile') && new URLSearchParams(location.search).get('startup-shaders') !== '0') {
+                cameraController.update(0);
+                await prepareCityPrograms(renderer, scene, camera).catch(error =>
+                    console.warn("Could not preflight the city shaders; drawing normally:", error));
             }
 
             const timer = new THREE.Timer();

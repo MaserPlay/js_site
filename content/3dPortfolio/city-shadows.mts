@@ -1,6 +1,13 @@
 // Bounded night shadows developed with ChatGPT assistance.
 import * as THREE from 'three';
 
+type ShadowRenderer = Pick<THREE.WebGLRenderer, 'shadowMap'>;
+const firstDrawPreparation = new WeakMap<THREE.Scene, (renderer: ShadowRenderer) => void>();
+
+export function prepareCityShadows(scene: THREE.Scene, renderer: ShadowRenderer): void {
+    firstDrawPreparation.get(scene)?.(renderer);
+}
+
 const radius = 38;
 const updateInterval = 1000 / 30;
 const moonOffset = new THREE.Vector3(-45, 75, -30);
@@ -56,12 +63,16 @@ export class CityShadowMap {
         // Prepare the final scene graph after landscape batching, just before its first draw.
         const previous = scene.onBeforeRender;
         let prepared = false;
-        scene.onBeforeRender = function (...args) {
-            previous.apply(this, args);
+        const prepare = (renderer: ShadowRenderer) => {
             if (prepared) return;
             prepared = true;
-            markCityShadowMeshes(this);
-            args[0].shadowMap.enabled = true;
+            markCityShadowMeshes(scene);
+            renderer.shadowMap.enabled = true;
+        };
+        firstDrawPreparation.set(scene, prepare);
+        scene.onBeforeRender = function (...args) {
+            previous.apply(this, args);
+            prepare(args[0]);
         };
     }
 
