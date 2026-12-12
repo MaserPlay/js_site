@@ -4,6 +4,8 @@ import { fetchJson, getRandom, randomMix } from './utils.mjs';
 import * as THREE from 'three';
 import { JunctionController, type RoadController, type RoadFeature } from './road_controllers.mjs';
 import { findVehicaleInstanceByName } from './scene.mjs';
+import { NorthParking, chooseNorthBays, makeParkingRoute, parkingRouteFits, readNorthParking, type ParkingCar } from './north-parking.mjs';
+import { usesOriginalPavingExport } from './city-paving.mjs';
 
 
 export class RoadSimulationManager {
@@ -18,6 +20,7 @@ export class RoadSimulationManager {
     private readonly controllersByEdge = new Map<string, RoadController[]>();
     private readonly pendingSpawns: string[] = [];
     private spawnRetryElapsed = 0;
+    private northParking?: NorthParking;
 
     public constructor(
         data: SimulationZonesData,
@@ -78,6 +81,49 @@ export class RoadSimulationManager {
 
             if (!this.addVehicle(vehicle)) this.pendingSpawns.push(vehicle.name);
         }
+        // The v13 north court has verified asphalt and parking markers; no paths are guessed for other exports.
+        if (count > 0 && network.data.exportId === 'actors-runtime-candidate-v13-native-vehicles' &&
+            usesOriginalPavingExport(network.data)) {
+            void fetchJson<unknown>(setup.initialCityPackUrl + '/north-gardens-v1/parking.json')
+                .then(data => this.seedNorthParking(data, Math.min(2, Math.ceil(count / 2))))
+                .catch(error => console.warn('North parking unavailable:', error));
+        }
+    }
+
+    private seedNorthParking(data: unknown, limit: number): void {
+        const network = this.SContext().network;
+        const layout = readNorthParking(data, network);
+        if (!layout || this.northParking) return;
+        const cars: ParkingCar[] = [];
+        for (const bay of randomMix([...chooseNorthBays(layout)]).slice(0, limit)) {
+            const route = makeParkingRoute(bay, layout.exit);
+            const models = this.vehicleSetupDatas().filter(model => {
+                const instance = findVehicaleInstanceByName(this.SContext(), model.id)?.[0];
+                const bounds = instance?.geometry.boundingBox;
+                return !!bounds && parkingRouteFits(route, bounds);
+            });
+            if (!models.length) continue;
+            const model = getRandom(models);
+            const [instance, transforms] = findVehicaleInstanceByName(this.SContext(), model.id)!;
+            const pose = new THREE.Object3D();
+            const label = 'north-parking.' + bay.id;
+            transforms.push(pose);
+            cars.push({ pose, route, release: () => {
+                const vehicle = this.createVehicle({
+                    modelName: model.id, transform: pose, startingEdge: layout.exit.id,
+                    localBounds: instance.geometry.boundingBox!.clone(),
+                }, model);
+                vehicle.name = label;
+                return this.addVehicle(vehicle, true);
+            } });
+        }
+        const turnLength = network.getEdgeLength(layout.entry.id);
+        this.northParking = new NorthParking(layout, cars, () =>
+            !network.getVehiclesByEdgeId(layout.turn.id).length &&
+            network.getVehiclesByEdgeId(layout.entry.id).every(v =>
+                v.distanceAlongEdgeMetres + v.frontOverhangMetres < turnLength - 0.7) &&
+            network.getVehiclesByEdgeId(layout.exit.id).every(v =>
+                v.distanceAlongEdgeMetres - v.rearOverhangMetres > 4));
     }
 
     addController(controller: RoadController): void {
@@ -107,7 +153,14 @@ export class RoadSimulationManager {
 
     getRoadFeatures(vehicle: VehicleActor, maxStepMetres: number): RoadFeature[] {
         const controllers = this.controllersByEdge.get(vehicle.edgeId);
-        return controllers?.flatMap(controller => controller.getFeatures(vehicle, maxStepMetres)) ?? [];
+        const features = controllers?.flatMap(controller => controller.getFeatures(vehicle, maxStepMetres)) ?? [];
+        const parking = this.northParking;
+        if (parking?.reserved && parking.layout.entry.id === vehicle.edgeId) {
+            const length = this.SContext().network.getEdgeLength(vehicle.edgeId);
+            features.push({ kind: 'speed', maxSpeedMps: 0,
+                startMetres: Math.max(0, length - vehicle.frontOverhangMetres - 0.7) });
+        }
+        return features;
     }
 
     update(delta: DeltaTime) {
@@ -130,6 +183,7 @@ export class RoadSimulationManager {
             }
         }
 
+        this.northParking?.update(delta);
         this.retrySpawn(delta);
     }
 
@@ -173,7 +227,7 @@ export class RoadSimulationManager {
         return new VehicleActor(spawnData, setupData, this.SContext().network, this)
     }
 
-    addVehicle(actor: VehicleActor): boolean {
+    addVehicle(actor: VehicleActor, alreadyRendered = false): boolean {
         const { actors, network } = this.SContext();
         const spawnBox = actor.getUpdateboudingBox().clone().expandByScalar(0.5);
 
@@ -188,7 +242,7 @@ export class RoadSimulationManager {
         network.spawnVehicleActor(actor.edgeId, actor);
         this.appendToLaneQueue(actor, tail);
         actors.push(actor);
-        transforms.push(actor.spawnData.transform)
+        if (!alreadyRendered) transforms.push(actor.spawnData.transform)
         this.onVehicleAdded(actor);
         return true;
     }
