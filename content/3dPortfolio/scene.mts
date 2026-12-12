@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VehicleSetupData } from "./vehicle.mjs";
-import { loadCityAssets } from './city-assets.mjs';
+import { loadCityAssets, usesAstraStage1 } from './city-assets.mjs';
 import { updateCityRiverWater } from './city-river-water.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
@@ -68,7 +68,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
         cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
         await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
-            astraStage1: typeof location !== 'undefined' && new URLSearchParams(location.search).get('astra-stage1') === '1' });
+            astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search) });
 
     SContext = {
         vehiclesModelsPoses: new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>

@@ -13,6 +13,14 @@ describe('Astra stage 1 paired crossing package', () => {
         ({ JunctionController } = await import(area + 'road_controllers.mjs'));
     });
 
+    it('selects the approved city on the ordinary URL and keeps an explicit legacy fallback', async () => {
+        const { usesAstraStage1 } = await import(area + 'city-assets.mjs');
+        assert.equal(usesAstraStage1(''), true);
+        assert.equal(usesAstraStage1('?debug=1'), true);
+        assert.equal(usesAstraStage1('?astra-stage1=1'), true);
+        assert.equal(usesAstraStage1('?debug=1&astra-stage1=0'), false);
+    });
+
     it('validates all eight directions and rejects misplaced routes or the wrong city', () => {
         const roads = parse('road-network');
         const sidecar = parse('priority-approaches');

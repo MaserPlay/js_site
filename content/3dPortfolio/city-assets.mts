@@ -27,6 +27,11 @@ async function matchesAuditedFogLayout(layout: [unknown, unknown, unknown]): Pro
     return hash === 'd8f8817b30bf4ca7559a526163aa4156c43aa166ebd96ba4f63d6c6b354cff66' && installCityFog();
 }
 
+// The ordinary city URL uses the approved stage; retain a deliberate rollback switch.
+export function usesAstraStage1(search: string): boolean {
+    return new URLSearchParams(search).get('astra-stage1') !== '0';
+}
+
 export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
