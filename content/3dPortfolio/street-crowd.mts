@@ -132,6 +132,7 @@ export class StreetCrowd {
     private portalVisits: PortalVisit[] = [];
     private itineraries: PedestrianItinerary[] = [];
     private initialPopulationReady = false;
+    private stageEastward?: -1 | 1;
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
         private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>,
@@ -321,7 +322,21 @@ export class StreetCrowd {
             const variation = (0.19 + index * 0.61803398875) % 1;
             const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
             const initial = !this.initialPopulationReady;
-            const circuit = initial && count >= 12 ? this.stage1?.circuits[index] : undefined;
+            // One walker per surveyed side. Start them in opposite directions,
+            // even at the default six-person density, without taking visiting slots.
+            let circuit: readonly string[] | undefined;
+            if (initial && index < 2 && count >= 6 && this.stage1) {
+                const roll = Math.random();
+                const eastward = this.stageEastward ??= roll < .5 ? 1 : -1;
+                const side = index === 0 ? 'E' : 'W';
+                const direction = index === 0 ? eastward : -eastward;
+                // Cover both new junctions even when we pick shorter courtyard walks.
+                const zebra = index === 0 ? 'edge.y0.crosswalk.E.' : 'edge.y85back.crosswalk.W.';
+                const candidates = this.stage1.walks.filter(route =>
+                    route.side === side && route.direction === direction && route.path.some(id => id.startsWith(zebra)));
+                const pick = index === 0 ? (2 * roll) % 1 : roll;
+                circuit = candidates[Math.floor(pick * candidates.length)]?.path;
+            }
             const starter = circuit ? this.traffic.spawn(circuit[0], .3, 'walk', variation) : undefined;
             if (starter && circuit) {
                 if (this.traffic.setDirectedRoute(starter, circuit, true)) {

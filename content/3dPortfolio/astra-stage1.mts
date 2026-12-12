@@ -1,8 +1,10 @@
-// Audited, optional Astra stage1 navigation (ChatGPT-assisted).
+// Audited Astra stage1 navigation (ChatGPT-assisted).
+import { buildAstraWalks, type AstraWalk } from './astra-stage-routes.mjs';
 export type AstraStage1 = {
     readonly crossingIds: ReadonlySet<string>;
     readonly byJunction: ReadonlyMap<string, readonly string[]>;
     readonly circuits: readonly (readonly string[])[];
+    readonly walks: readonly AstraWalk[];
 };
 
 export function readAstraStage1(network: RoadNetworkData, sidecar: unknown): AstraStage1 | undefined {
@@ -70,5 +72,7 @@ export function readAstraStage1(network: RoadNetworkData, sidecar: unknown): Ast
         }
         circuits.push(circuit);
     }
-    return { crossingIds, byJunction, circuits };
+    const walks = buildAstraWalks(network, crossingIds);
+    if (!walks.length) return;
+    return { crossingIds, byJunction, circuits, walks };
 }
