@@ -80,6 +80,16 @@ export type StreetDestination = {
     /** A narrow ramp can have a lower path directly beside or beneath it. */
     followCenterline?: boolean;
 };
+// Face along the route, not every correction of the personal-space solver.
+// Heading is visual; changing it must not alter positions or reservations.
+// Developed with ChatGPT assistance.
+export function pedestrianTravelHeading(previous: number, along: number, vx: number, vz: number, forward: number): number {
+    if (forward <= .26) return Math.hypot(vx, vz) > .12 ? along : previous;
+    const relative = Math.atan2(vx, vz) - along;
+    const turn = Math.atan2(Math.sin(relative), Math.cos(relative));
+    return along + clip(turn, -.34, .34) * clip((forward - .26) / .42, 0, 1);
+}
+
 export type StreetPose = { x: number; y: number; z: number; yaw: number };
 
 class Footpath {
@@ -1217,6 +1227,8 @@ export class SidewalkTraffic {
             if (distance > start) agent.yaw = arrived.yaw;
         } else if (facingZebra && distance - start < 0.26 * delta) {
             agent.yaw = waitYaw ?? (upcoming ? path.pose(upcoming.start).yaw : nextCrossing ? next!.pose(0).yaw : travelYaw);
+        } else if (agent.kind === 'walk') {
+            agent.yaw = pedestrianTravelHeading(agent.yaw, arrived.yaw, agent.vx, agent.vz, (distance - start) / delta);
         } else if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
