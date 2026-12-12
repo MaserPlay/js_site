@@ -24,6 +24,7 @@ const SEGMENT_END_TOLERANCE_METRES = 1e-8;
 export class VehicleActor extends Actor<VehicleSpawnData> {
     private readonly upAxis = new THREE.Vector3(0, 1, 0);
     private readonly targetRotation = new THREE.Quaternion();
+    private readonly pathBasis = new THREE.Matrix4();
 
     private readonly edgeStartPos = new THREE.Vector3()
     private readonly edgeEndPos = new THREE.Vector3()
@@ -65,7 +66,7 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
 
         this.moveByPath()
         
-        this.rotateByPath(1)
+        this.rotateByPath()
     }
     get edgeId(): Readonly<string> {
         return this.edge.id
@@ -169,17 +170,18 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
 
         this.position.lerpVectors(this.edgeStartPos, this.edgeEndPos, fraction);
     }
-    private rotateByPath(delta: DeltaTime) {
-        const dx = this.edgeEndPos.x - this.edgeStartPos.x; 
-        const dz = this.edgeEndPos.z - this.edgeStartPos.z;
+    // Match the lane's 3-D tangent, including elevation. Vehicle models face local -Z,
+    // the same forward axis used by Matrix4.lookAt. Developed with ChatGPT assistance.
+    private rotateByPath(delta?: DeltaTime): void {
+        if (this.edgeEndPos.x === this.edgeStartPos.x && this.edgeEndPos.z === this.edgeStartPos.z) return;
 
-        if (dx !== 0 || dz !== 0) {
-            const angle = Math.atan2(-dx, -dz);
+        this.pathBasis.lookAt(this.edgeStartPos, this.edgeEndPos, this.upAxis);
+        this.targetRotation.setFromRotationMatrix(this.pathBasis);
 
-            this.targetRotation.setFromAxisAngle(this.upAxis, angle);
-
+        if (delta === undefined) {
+            this.quaternion.copy(this.targetRotation);
+        } else {
             const smoothing = 1 - Math.exp(-this.setupData.rotatingSpeed * delta);
-
             this.quaternion.slerp(this.targetRotation, smoothing);
         }
     }
