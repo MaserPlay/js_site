@@ -130,6 +130,8 @@ describe('Blender pedestrian visits', function () {
             const first = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:itinerary:building-loop:'));
             assert.equal(first.length, 1);
             assert.equal(first[0].agent.distance, 0, 'first visitor actually emerges from a nearby surveyed interior');
+            assert.equal(first[0].agent.edgeId, 'trip:itinerary:building-loop:target.01.goal:target.02.goal:target.01.goal',
+                'use the short AppAi–Arcade Games outing before sending someone across the busiest zebra');
             crowd.setPopulation(0);
             for (let i = 0; i < 5; i++) crowd.setPopulation(6);
             const next = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:itinerary:'));

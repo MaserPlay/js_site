@@ -16,7 +16,7 @@ import { footAnchorBudget, PlantedStop, plantedBlendSeconds } from './planted-st
 import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalTrip } from './pedestrian-corridors.mjs';
 import { readPortalVisits } from './pedestrian-visit-trips.mjs';
-import { choosePedestrianItinerary, readPedestrianItineraries } from './pedestrian-itineraries.mjs';
+import { choosePedestrianItinerary, chooseStartupItinerary, readPedestrianItineraries } from './pedestrian-itineraries.mjs';
 import type { PedestrianItinerary } from './pedestrian-itineraries.mjs';
 import type { PortalVisit } from './pedestrian-visit-trips.mjs';
 import type { PrepareRenderAssets } from './render-asset-preparation.mjs';
@@ -291,8 +291,7 @@ export class StreetCrowd {
             const visitor = allowVisitor && !occupied.has(visiting) ? ((initial
                 // Start one local outing through a nearby audited doorway. Far portals
                 // really are outside the city and need minutes to reach downtown.
-                ? choosePedestrianItinerary(this.itineraries.filter(route => route.kind === 'building-loop' &&
-                    /^target\.0[123]\.goal$/.test(route.edge.from)))
+                ? chooseStartupItinerary(this.itineraries)
                     ?? randomPortalTrip(this.portalVisits.filter(route => route.initialFraction !== undefined), occupied)
                 : choosePedestrianItinerary(this.itineraries)) ?? randomPortalTrip(this.portalVisits, occupied)) : undefined;
             const throughCount = occupied.size - Number(occupied.has(visiting));

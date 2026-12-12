@@ -148,6 +148,20 @@ export function readPedestrianItineraries(value: unknown, expected: Identity): P
     return [...unique.values()];
 }
 
+// Prefer a short first outing that visibly leaves a surveyed central door, without
+// immediately feeding the busiest zebra. Keep longer and through trips in the later mix.
+export function chooseStartupItinerary(routes: readonly PedestrianItinerary[]): PedestrianItinerary | undefined {
+    let best: PedestrianItinerary | undefined;
+    let shortest = Infinity;
+    for (const route of routes) {
+        if (route.kind !== 'building-loop' || route.crossings.length || !/^target\.0[123]\.goal$/.test(route.edge.from)) continue;
+        let length = 0;
+        for (let i = 1; i < route.edge.points.length; i++) length += distance(route.edge.points[i - 1], route.edge.points[i]);
+        if (length < shortest) { shortest = length; best = route; }
+    }
+    return best;
+}
+
 const weights: readonly [ItineraryKind, number][] = [
     ['building-loop', 4], ['through-two', 2], ['building-to-edge', 2], ['edge-to-building', 2],
 ];
