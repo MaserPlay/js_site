@@ -254,8 +254,17 @@ describe('Pedestrian signals and vehicle conflicts', () => {
         assert.deepEqual(controller.getFeatures(vehicle, 1), []); // reserves the crossing for this vehicle
         controller.setSignalOverride(new Map([['people', green]]));
         assert.equal(controller.canPedestrianEnter('cross'), false);
+        const rearClearsMovement = network.getEdgeLength('vehicleApproach') +
+            network.getEdgeLength('vehicleMovement') + vehicle.rearOverhangMetres;
+        vehicle.totalDistanceMetres = rearClearsMovement - 0.02;
+        assert.equal(controller.canPedestrianEnter('cross'), false, 'the rear is still on the crossing');
+        vehicle.totalDistanceMetres = rearClearsMovement + 0.06;
+        assert.equal(controller.canPedestrianEnter('cross'), false, 'the rear still lacks pedestrian clearance');
+        vehicle.totalDistanceMetres = rearClearsMovement + 0.17;
+        controller.update(0);
+        assert.equal(controller.canPedestrianEnter('cross'), true, 'a cleared vehicle must not consume the whole green');
         controller.releaseVehicle(vehicle);
-        assert.equal(controller.canPedestrianEnter('cross'), true);
+        vehicle.totalDistanceMetres = 9;
 
         const activeCrossings = new Set(['cross']);
         controller.setOccupiedCrosswalks(activeCrossings);

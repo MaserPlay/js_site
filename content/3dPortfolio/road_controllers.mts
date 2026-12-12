@@ -37,6 +37,8 @@ const DEFAULT_SIGNAL_TIMINGS = {
 };
 
 const ROAD_STOP_GAP_METRES = 0.2;
+// Keep actual rear clearance for pedestrians, not all of the car-following buffer (ChatGPT-assisted).
+const PEDESTRIAN_REAR_CLEARANCE_METRES = 0.1;
 
 /** One physical head in the GLB. Its lamps have independently editable materials. */
 class TrafficSignal {
@@ -197,7 +199,7 @@ export class JunctionController implements RoadController {
         const edge = this.network.getEdge(edgeId);
         if (!group || !edge) return false;
         const state = this.getSignalState(group);
-        return state.allowEntry && state.lamps.green === "on" && !this.hasReservedVehicle(edge);
+        return state.allowEntry && state.lamps.green === "on" && !this.hasReservedVehicle(edge, PEDESTRIAN_REAR_CLEARANCE_METRES);
     }
 
     setSignalOverride(states?: ReadonlyMap<string, SignalGroupState>): void {
@@ -278,8 +280,10 @@ export class JunctionController implements RoadController {
         return this.hasReservedVehicle(movement);
     }
 
-    private hasReservedVehicle(movement: RoadEdge): boolean {
-        for (const { movement: occupied } of this.reservations.values()) {
+    private hasReservedVehicle(movement: RoadEdge, rearClearanceMetres = ROAD_STOP_GAP_METRES): boolean {
+        for (const [vehicle, { movement: occupied, releaseAtMetres }] of this.reservations) {
+            const guardedUntil = releaseAtMetres - (ROAD_STOP_GAP_METRES - rearClearanceMetres);
+            if (vehicle.totalDistanceMetres >= guardedUntil) continue;
             if (occupied.id === movement.id || occupied.to === movement.to ||
                 this.conflicts.get(movement.id)?.has(occupied.id)) return true;
         }
