@@ -292,6 +292,7 @@ export class SidewalkTraffic {
     private readonly greenApproachWait = new WeakMap<StreetAgent, { crossing: string; seconds: number; tick: number }>();
     private approachTick = 0;
     private readonly yieldingTaper = new Set<StreetAgent>();
+    private readonly visualYaws = new WeakMap<StreetAgent, number>();
     private readonly blockedVisitors = new WeakMap<StreetAgent, number>();
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
     private readonly reservedLandings = new Map<StreetAgent, Landing>();
@@ -577,6 +578,11 @@ export class SidewalkTraffic {
     }
     pose(agent: StreetAgent): StreetPose {
         return { ...this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset), yaw: agent.yaw };
+    }
+
+    renderPose(agent: StreetAgent): StreetPose {
+        const pose = this.pose(agent);
+        return { ...pose, yaw: this.visualYaws.get(agent) ?? pose.yaw };
     }
 
     setDirectedRoute(agent: StreetAgent, ids: readonly string[], repeat = false): boolean {
@@ -1062,7 +1068,10 @@ export class SidewalkTraffic {
         if (!yieldLandings.length && !towardBank && (settledAtRed || waitingForClearance && limit - start < .014)) {
             agent.diagnosticMotion = 'waiting-at-crossing';
             agent.speed = agent.vx = agent.vz = 0;
-            if (waitYaw !== undefined) agent.yaw = waitYaw;
+            if (waitYaw !== undefined) {
+                agent.yaw = waitYaw;
+                this.visualYaws.set(agent, waitYaw);
+            }
             return;
         }
 
@@ -1223,15 +1232,18 @@ export class SidewalkTraffic {
             : agent.speed >= 0.12 ? 'sidestep' : 'no-progress';
         const facingZebra = !committed && Math.min((upcoming?.start ?? Infinity) - start,
             nextCrossing ? path.length - start : Infinity) < 5.8;
+        const displayedYaw = this.visualYaws.get(agent) ?? agent.yaw;
         if (onCrossing) {
             if (distance > start) agent.yaw = arrived.yaw;
         } else if (facingZebra && distance - start < 0.26 * delta) {
             agent.yaw = waitYaw ?? (upcoming ? path.pose(upcoming.start).yaw : nextCrossing ? next!.pose(0).yaw : travelYaw);
-        } else if (agent.kind === 'walk') {
-            agent.yaw = pedestrianTravelHeading(agent.yaw, arrived.yaw, agent.vx, agent.vz, (distance - start) / delta);
         } else if (agent.speed > 0.12 && (distance > start + 0.003 || (!merging && path.edge.kind === 'sidewalk'))) {
             agent.yaw = Math.atan2(agent.vx, agent.vz);
         }
+        // Landing safety still uses the simulated footprint angle. Only the rig is smoothed.
+        const forward = (distance - start) / delta;
+        this.visualYaws.set(agent, agent.kind === 'walk' && !onCrossing && !(facingZebra && forward < .26)
+            ? pedestrianTravelHeading(displayedYaw, arrived.yaw, agent.vx, agent.vz, forward) : agent.yaw);
         agent.distance = distance;
 
         if (visit && distance >= visit.at && Math.abs(agent.offset) < 0.18 && !agent.crossing) {

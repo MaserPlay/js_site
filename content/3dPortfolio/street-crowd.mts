@@ -482,7 +482,7 @@ export class StreetCrowd {
     }
 
     private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
-        const pose = this.traffic.pose(agent);
+        const pose = this.traffic.renderPose(agent);
         root.position.set(pose.x, pose.y, pose.z);
         // Finish the same smooth turn toward the zebra even after the feet stop.
         const angle = pose.yaw - root.rotation.y;
