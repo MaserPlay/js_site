@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CityCameraController } from './camera.mjs';
 import { fetchJson } from './utils.mjs';
+import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -41,6 +42,7 @@ export interface Viewer {
 export class Viewer extends EventTarget {
     private context!: RenderContext;
     private renders: Renderer[] = []
+    private prepareRenderAssets?: PrepareRenderAssets;
     private mouseInteractibles: MouseInteractible[] = []
 
     private readonly raycaster = new THREE.Raycaster();
@@ -72,6 +74,7 @@ export class Viewer extends EventTarget {
             const context = this.context!
 
             this.addRenderer(renderer);
+            this.prepareRenderAssets = createRenderAssetPreparation(renderer, camera, scene);
             window.addEventListener('resize', async () => {
                 this.dispatchEvent(new ViewerEvent("resize"))
 
@@ -147,6 +150,9 @@ export class Viewer extends EventTarget {
                 this.renders.forEach(r => r.render(scene, camera));
             });
         })().catch(NOTIFICATIONS.error);
+    }
+    prepareModels(roots: readonly THREE.Object3D[]): Promise<void> {
+        return this.prepareRenderAssets?.(roots) ?? Promise.resolve();
     }
     addRenderer(renderer: Renderer) {
         renderer.setSize(window.innerWidth, window.innerHeight);

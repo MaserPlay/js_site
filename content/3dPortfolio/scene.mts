@@ -131,7 +131,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     });
 
     // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
-    const crowd = StreetCrowd.create(SContext.network.data, gltf.scene, edgeId => SContext.roadManager.canPedestrianEnter(edgeId));
+    const crowd = StreetCrowd.create(SContext.network.data, gltf.scene,
+        edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots));
     rContext.scene.add(crowd.group);
     SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks);
     let peopleLoadStarted = false;

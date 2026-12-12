@@ -14,6 +14,7 @@ import { cityDestinations } from './pedestrian-destinations.mjs';
 import { footAnchorBudget, PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
 import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalTrip } from './pedestrian-corridors.mjs';
+import type { PrepareRenderAssets } from './render-asset-preparation.mjs';
 
 type Model = {
     id: string;
@@ -117,14 +118,15 @@ export class StreetCrowd {
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
         private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>,
-        private readonly actorPack?: string) {
+        private readonly actorPack?: string, private readonly prepareAssets?: PrepareRenderAssets) {
         this.group.name = "Pedestrians";
     }
 
-    static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
+    static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
+        prepareAssets?: PrepareRenderAssets): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)),
-            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city));
+            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets);
         for (const visit of cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
@@ -188,6 +190,11 @@ export class StreetCrowd {
             ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
         const [prototypes, corridorAsset] = await Promise.all([motion, corridor]);
         this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
+        // Loading is already asynchronous; warm the GPU before adding the first visible rigs.
+        // Normal rendering remains the fallback if pre-warming is not supported.
+        await this.prepareAssets?.(prototypes.map(({ source }) => source)).catch(error => {
+            console.warn("Pedestrian graphics preparation could not complete:", error);
+        });
         this.prototypes.push(...prototypes);
     }
 
