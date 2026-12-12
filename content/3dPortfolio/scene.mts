@@ -59,7 +59,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
-        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance } =
+        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay } =
         await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported });
 
     SContext = {
@@ -117,6 +117,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     })
 
     rContext.scene.add(gltf.scene);
+    // Separate Astra artwork: no layout, path, collision or additional lamp discovery.
+    if (arrivalOverlay) rContext.scene.add(arrivalOverlay);
 
     SContext.projectsManager.setup()
     SContext.roadManager.setup(setup, gltf.scene)
@@ -130,6 +132,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const fogCulling = new CityFogCulling();
     fogCulling.trackStatic(gltf.scene);
     fogCulling.trackStatic(projectsGroup);
+    if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
     viewer.addEventListener("beforeRender", () => {
         const fog = rContext.scene.fog;
         fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);

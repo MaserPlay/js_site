@@ -44,6 +44,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         ? load().catch(error => { console.warn(label + ' could not load:', error); return undefined; })
         : undefined);
     const gardens = optionalAstra('North gardens', () => loadModel(path('north-gardens-v1/north-gardens.glb')));
+    const arrival = optionalAstra('Arrival landscaping', () => loadModel(path('arrival-v1/arrival.glb')));
     const suvAppearance = optionalAstra('Astra SUV', async () => {
         const [suv, roof] = await Promise.all([
             loadModel(path('north-gardens-v1/suv.glb')),
@@ -58,13 +59,13 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         .map(async data => ({ data, model: await loadModel(path(data.url)) }))));
 
     const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance] = await Promise.all([
+        cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance, arrivalModel] = await Promise.all([
         readJson<VehicleCatalog>(path('vehicle-catalog.json')),
         network,
         readJson<SimulationZonesData>(path('simulation-zones.json')),
         catalog,
         readJson<BuildingPlacementsData>(path('building-placements.json')),
-        city, vehicles, projects, paving, gardens, suvAppearance,
+        city, vehicles, projects, paving, gardens, suvAppearance, arrival,
     ]);
 
     if (cityModel.scene) {
@@ -78,5 +79,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         if (model.scene) applyCityPavingPalette(model.scene, undefined, maps, placements.get(data.id));
     }
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, vehicleAppearance };
+        cityModel, vehicleModels, projectModels, vehicleAppearance,
+        // Keep the render-only layer out of the city tree used for routing and collision.
+        arrivalOverlay: gardenModel?.scene ? arrivalModel?.scene : undefined };
 }
