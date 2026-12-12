@@ -920,10 +920,13 @@ export class SidewalkTraffic {
         let stopLine: number | undefined;
         let waitYaw: number | undefined;
         const upcoming = path.crossings.find(span => span.start >= start - 1e-6);
+        const brakingDistance = 0.9;
+        let closedSignal = false;
         if (!committed) {
             if (upcoming && start + agent.pace * delta >= upcoming.start - waitingGap) {
                 if (this.canEnter(agent, upcoming.id, upcoming.landing)) entering = upcoming;
                 else {
+                    closedSignal = !this.mayCross(upcoming.id);
                     waitingForClearance = true;
                     stopLine = upcoming.start;
                     waitYaw = path.pose(upcoming.start).yaw;
@@ -943,6 +946,7 @@ export class SidewalkTraffic {
             waitingForClearance ||= start >= path.length - waitingGap - 0.014;
             if (stopLine === undefined || path.length < stopLine) {
                 stopLine = path.length;
+                closedSignal = !this.mayCross(nextCrossing);
                 waitYaw = next!.pose(0).yaw;
             }
             limit = Math.min(limit, Math.max(start, path.length - waitingGap));
@@ -963,7 +967,10 @@ export class SidewalkTraffic {
             (!canEnterNext || yieldLandings.length > 0);
         const bankTarget = Math.min(waitingOffset, holdingBank ? path.bounds(start, agent.radius)[1] : 0);
         const towardBank = holdingBank && bankTarget - agent.offset > .018;
-        if (!yieldLandings.length && !towardBank && waitingForClearance && limit - start < 0.014) {
+        // Ignore small changes to a settled queue target, never small per-tick travel.
+        const settledAtRed = !committed && closedSignal && agent.kind === 'walk' && agent.speed < .065 &&
+            agent.diagnosticMotion === 'waiting-at-crossing' && limit - start <= .09;
+        if (!yieldLandings.length && !towardBank && (settledAtRed || waitingForClearance && limit - start < .014)) {
             agent.diagnosticMotion = 'waiting-at-crossing';
             agent.speed = agent.vx = agent.vz = 0;
             if (waitYaw !== undefined) agent.yaw = waitYaw;
@@ -990,7 +997,13 @@ export class SidewalkTraffic {
                 }
             }
         }
-        const approach = committed ? agent.pace : Math.min(agent.pace, Math.max(0, (limit - start) * 5));
+        // Ease the last few steps before a closed curb by distance, not rendered frames.
+        const remaining = Math.max(0, limit - start);
+        const braking = !committed && closedSignal && agent.kind === 'walk' && remaining < brakingDistance &&
+            ![...this.positions].some(([other, p]) => other !== agent && Math.abs(p.y - here.y) < .55 &&
+                Math.hypot(p.x - here.x, p.z - here.z) < 2.4);
+        const approach = committed ? agent.pace : Math.min(agent.pace,
+            braking ? Math.min(remaining * 5, Math.sqrt(2 * 1.15 * remaining)) : remaining * 5);
         const advance = Math.min(limit, start + approach * delta);
         const [left, right] = path.bounds(advance, agent.radius);
         const travelYaw = path.pose(start).yaw;
@@ -1046,6 +1059,7 @@ export class SidewalkTraffic {
             const step = steps[i];
             if (i >= ordinarySteps && step > 0 && distance > start + 1e-6) continue;
             const s = limit - start - step < 0.014 && step === steps[0] ? limit : start + step;
+            if (s < 0 || s > path.length || (s < start && committed)) continue;
             const [lo, hi] = path.bounds(s, agent.radius);
             const minOffset = Math.max(lo, agent.offset - lateralSpeed * delta);
             const maxOffset = Math.min(hi, agent.offset + lateralSpeed * delta);
