@@ -58,6 +58,30 @@ describe('Astra stage 1 paired crossing package', () => {
         assert(Math.abs(corridor.pavement.z - 12.5) < 1e-8);
     });
 
+    it('does not pre-sample lateral pavement for an audited centerline-only route', async () => {
+        const { SidewalkTraffic } = await import(area + 'sidewalk-traffic.mjs');
+        const edge = (id, from, to, p, q) =>
+            ({ id, from, to, points:[p,q], kind:'sidewalk', widthMetres:.9, mode:'pedestrian' });
+        const roads = { edges:[
+            edge('edge.walk.s1.test-a','a','b',[0,0,0],[0,0,25]),
+            edge('edge.walk.s1.test-b','b','c',[0,0,25],[0,0,48]),
+        ], controls:[], signalGroups:[] };
+        let samples = 0;
+        const surface = () => { samples++; return 0; };
+        const legacy = new SidewalkTraffic(roads, () => true, surface);
+        assert(legacy && samples > 100, 'ordinary sidewalk width is still measured');
+        samples = 0;
+        const stage = new SidewalkTraffic(roads, () => true, surface, new Set(['marked']));
+        assert.equal(samples,0,'no lateral width scan for explicit walking routes');
+        const walker = stage.spawn(roads.edges[0].id,.3,'walk',.7);
+        assert(walker);
+        assert(stage.setDirectedRoute(walker,roads.edges.map(row=>row.id)));
+        for(let i=0;i<60;i++) stage.update(1/30);
+        assert(stage.pose(walker).z > 7.5);
+        assert.equal(stage.pose(walker).x,0);
+        assert.equal(samples,0);
+    });
+
     it('lets a turning car clear before the next walker and protects an occupied zebra', () => {
         const roads = parse('road-network');
         const network = new RoadNetwork({ ...roads, signalHeads: roads.signalHeads.map(h => ({ ...h, lenses: [] })) });

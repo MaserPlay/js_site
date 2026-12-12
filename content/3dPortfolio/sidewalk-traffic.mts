@@ -292,7 +292,10 @@ export class SidewalkTraffic {
         this.signaledCrossings = new Set(network.signalGroups.flatMap(group => group.controlledEdgeIds));
         for (const edge of network.edges) {
             if (edge.mode !== 'pedestrian' || edge.points.length < 2) continue;
-            const path = new Footpath(edge, this.surface);
+            // These audited stage paths are driven with an explicit, centerline-only route.
+            // Sampling empty lateral lanes on them would do startup work no actor can use.
+            const explicitCenterline = this.priorityCrossings.size > 0 && edge.id.startsWith('edge.walk.s1.');
+            const path = new Footpath(edge, explicitCenterline ? undefined : this.surface);
             if (!(path.length > 0)) continue;
             this.paths.set(edge.id, path);
             const exits = this.outgoing.get(edge.from) ?? [];
