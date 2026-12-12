@@ -4,6 +4,25 @@ import * as THREE from 'three';
 export const plantedBlendSeconds = 0.32;
 const maxVisualOffset = 0.36;
 
+type AnchorBody = { root: THREE.Group; bodyRadius: number };
+
+// Foot anchoring moves the rendered rig, not its traffic position. Give each
+// nearby body half the free gap so two independently planted feet cannot pull
+// their owners into each other (ChatGPT-assisted).
+export function footAnchorBudget(actor: AnchorBody, ...groups: ReadonlyArray<readonly AnchorBody[]>): number {
+    let budget = maxVisualOffset;
+    const p = actor.root.position;
+    for (const group of groups) for (const other of group) {
+        if (other.root === actor.root) continue;
+        const q = other.root.position;
+        if (Math.abs(p.y - q.y) > 0.55 || Math.abs(p.x - q.x) > 1.6 || Math.abs(p.z - q.z) > 1.6) continue;
+        const freeGap = Math.hypot(p.x - q.x, p.z - q.z) - actor.bodyRadius - other.bodyRadius - 0.02;
+        budget = Math.min(budget, Math.max(0, freeGap * 0.5));
+        if (budget === 0) return 0;
+    }
+    return budget;
+}
+
 // Lift the swinging leg without stretching the bones or rolling the ankle.
 // Use the current knee plane so a straight fade does not flip the knee.
 class ClosingStep {
@@ -112,7 +131,7 @@ export class PlantedStop {
         this.swing?.restore();
     }
 
-    update(delta: number, walking: boolean): void {
+    update(delta: number, walking: boolean, anchorBudget = maxVisualOffset): void {
         if (walking) {
             this.foot = undefined;
             this.swing = undefined;
@@ -125,10 +144,11 @@ export class PlantedStop {
             this.root.worldToLocal(this.other.copy(this.anchor));
             const offset = this.basis.position;
             offset.set(offset.x + this.other.x - this.sample.x, 0, offset.z + this.other.z - this.sample.z);
-            offset.clampLength(0, maxVisualOffset);
+            offset.clampLength(0, Math.min(maxVisualOffset, anchorBudget));
             this.elapsed += delta;
             const phase = Math.min(1, this.elapsed / plantedBlendSeconds);
             this.swing?.lift(0.085 * Math.sin(Math.PI * phase) ** 2);
         }
+        this.basis.position.clampLength(0, Math.min(maxVisualOffset, anchorBudget));
     }
 }

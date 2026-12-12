@@ -38,6 +38,32 @@ describe('Planted pedestrian stop', () => {
         assert.deepEqual(root.position.toArray(), [6, 0.8, -49]);
     });
 
+    it('keeps two visual torso offsets from closing a gap protected by street traffic', async () => {
+        const { footAnchorBudget, PlantedStop } = await import('../node_modules/.city-tests/content/3dPortfolio/planted-stop.mjs');
+        const { Group, Bone, Vector3 } = await import('three');
+        const person = (x, drift) => {
+            const root = new Group(), basis = new Group(), left = new Bone(), right = new Bone();
+            root.position.x = x;
+            right.position.y = 0.2;
+            root.add(basis);
+            basis.add(left, right);
+            const stop = new PlantedStop(root, basis, left, right);
+            stop.begin();
+            left.position.x = drift;
+            return { root, basis, stop, bodyRadius: 0.34 };
+        };
+        const a = person(0, -0.24), b = person(0.74, 0.24);
+        const world = actor => actor.basis.getWorldPosition(new Vector3());
+        for (const actor of [a, b]) actor.stop.update(1 / 30, false);
+        assert(world(a).distanceTo(world(b)) < 0.3, 'the original anchor pulls both actors together');
+        for (const actor of [a, b]) actor.stop.update(1 / 30, false, footAnchorBudget(actor, [a, b]));
+        assert(world(a).distanceTo(world(b)) >= 0.7 - 1e-9);
+        assert.equal(a.root.position.x, 0);
+        assert.equal(b.root.position.x, 0.74);
+        b.root.position.y = 1.5;
+        assert.equal(footAnchorBudget(a, [a, b]), 0.36, 'another level must not release the planted foot');
+    });
+
     it('lifts the free foot without changing bone lengths or leaving an altered base pose', async () => {
         const { PlantedStop, plantedBlendSeconds } = await import('../node_modules/.city-tests/content/3dPortfolio/planted-stop.mjs');
         const { Group, Bone, Vector3, Quaternion } = await import('three');

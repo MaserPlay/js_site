@@ -10,7 +10,7 @@ import { scooterPrototypes } from './scooter-models.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
 import { normalizePedestrianCount } from './debug-controls.mjs';
 import { cityDestinations } from './pedestrian-destinations.mjs';
-import { PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
+import { footAnchorBudget, PlantedStop, plantedBlendSeconds } from './planted-stop.mjs';
 import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalTrip } from './pedestrian-corridors.mjs';
 
@@ -20,12 +20,14 @@ type Model = {
     nodeId: string;
     meshNodeId: string;
     forwardAxis: Possible2DAxisSide;
+    footprint?: { halfWidthMetres?: number };
     animations: { walk: string; idle: string; walkSource?: string; idleSource?: string; plantedIdle?: boolean; walkCycleSpeedMps?: number };
 };
 
 type ActorView = {
     agent: StreetAgent;
     root: THREE.Group;
+    bodyRadius: number;
     mixer: THREE.AnimationMixer;
     walk: THREE.AnimationAction;
     idle: THREE.AnimationAction;
@@ -99,7 +101,7 @@ export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): numbe
 export class StreetCrowd {
     readonly group = new THREE.Group();
     private readonly views: ActorView[] = [];
-    private readonly riders: { agent: StreetAgent; root: THREE.Group }[] = [];
+    private readonly riders: { agent: StreetAgent; root: THREE.Group; bodyRadius: number }[] = [];
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
     private readonly viewVolume = new THREE.Frustum();
@@ -128,7 +130,7 @@ export class StreetCrowd {
             root.position.set(pose.x, pose.y, pose.z);
             root.rotation.y = pose.yaw;
             crowd.group.add(root);
-            crowd.riders.push({ agent, root });
+            crowd.riders.push({ agent, root, bodyRadius: agent.halfLength });
         });
         return crowd;
     }
@@ -247,7 +249,10 @@ export class StreetCrowd {
         const left = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.L'));
         const right = plantOnStop && rig.getObjectByName(THREE.PropertyBinding.sanitizeNodeName('foot.R'));
         const plantedStop = left && right ? new PlantedStop(root, basis, left, right) : undefined;
-        this.views.push({ agent, root, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop, tripCorridor });
+        const modelWidth = model.footprint?.halfWidthMetres;
+        const bodyRadius = typeof modelWidth === 'number' && Number.isFinite(modelWidth) &&
+            modelWidth > 0 ? Math.max(modelWidth, agent.radius) : agent.radius;
+        this.views.push({ agent, root, bodyRadius, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop, tripCorridor });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
@@ -255,10 +260,10 @@ export class StreetCrowd {
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);
         for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
+        for (const view of this.views) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         const animationDelta = Math.min(delta, 0.12);
         for (const view of this.views) {
             const walking = view.gait.update(view.agent.speed, animationDelta);
-            this.positionActor(view.agent, view.root, delta, camera, fogFar);
             if (!view.root.visible) continue;
             this.animationBounds.center.copy(view.root.position);
             this.animationBounds.center.y += 0.85;
@@ -275,7 +280,7 @@ export class StreetCrowd {
             if (action === view.walk) view.walk.setEffectiveTimeScale(view.plantedStop && view.agent.speed < 0.02
                 ? 0 : pedestrianWalkRate(view.agent.speed, view.walkCycleSpeedMps));
             view.mixer.update(animationDelta);
-            view.plantedStop?.update(animationDelta, walking);
+            view.plantedStop?.update(animationDelta, walking, footAnchorBudget(view, this.views, this.riders));
         }
     }
 
