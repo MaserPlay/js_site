@@ -1,7 +1,8 @@
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { markCityShadowMeshes } from './city-shadows.mjs';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createSharedActorLoader } from './shared-actor-images.mjs';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clonePedestrianRig } from './pedestrian-rig.mjs';
 import { createActorLoadQueue } from './actor-load-queue.mjs';
@@ -120,6 +121,7 @@ export class StreetCrowd {
     private readonly riders: RiderView[] = [];
     private scheduleScooterModels?: () => Promise<void>;
     private readonly parseActor = createActorLoadQueue();
+    private readonly actorLoader = createSharedActorLoader();
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
     private readonly viewVolume = new THREE.Frustum();
@@ -174,6 +176,15 @@ export class StreetCrowd {
         return this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)));
     }
 
+    private async preferCompact<T>(base: string, load: (pack: string) => Promise<T>): Promise<T> {
+        try {
+            return await load(base + '-compact');
+        } catch (error) {
+            console.warn("The compact actor pack could not load; using the original Blender assets:", error);
+            return load(base);
+        }
+    }
+
     private addScooters(city: THREE.Object3D): void {
         const base = this.actorPack;
         if (!base) {
@@ -186,12 +197,12 @@ export class StreetCrowd {
         const models = ([6, 7] as const).map((id, index) => ({ id, index, rider: this.addRider(index) }));
         // These are an optional visual sidecar, not a dependency of the first city frame.
         this.scheduleScooterModels = async () => {
-            const loader = new GLTFLoader();
             let legacy: THREE.Group[] | undefined;
             await Promise.all(models.map(async ({ id, index, rider }) => {
                 if (!rider) return;
                 try {
-                    const model = await this.loadActorVisual(loader, base + '/scooter-' + id + '.glb');
+                    const model = await this.preferCompact(base, pack =>
+                        this.loadActorVisual(this.actorLoader, pack + '/scooter-' + id + '.glb'));
                     const visual = preparedScooterPrototype(model.scene, id);
                     markCityShadowMeshes(visual);
                     await this.prepareAssets?.([visual]).catch(error => {
@@ -217,7 +228,8 @@ export class StreetCrowd {
 
     async loadPedestrians(baseUrl: string): Promise<void> {
         const baseline = () => this.loadPrototypes(baseUrl, false);
-        const motion = this.actorPack ? this.loadPrototypes(this.actorPack, true).catch(error => {
+        const motion = this.actorPack ? this.preferCompact(this.actorPack, pack =>
+            this.loadPrototypes(pack, true)).catch(error => {
             console.warn("The Blender walking pack could not load; using v13 walkers:", error);
             return baseline();
         }) : baseline();
@@ -242,7 +254,7 @@ export class StreetCrowd {
     private async loadPrototypes(baseUrl: string, requireOverrides: boolean): Promise<Prototype[]> {
         const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
         if (requireOverrides && catalog.models.length !== 4) throw new Error("Incomplete Blender pedestrian catalog");
-        const loader = new GLTFLoader();
+        const loader = this.actorLoader;
         const prototypes: Prototype[] = [];
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, this.loadActorVisual(loader, baseUrl + "/" + url)]));
