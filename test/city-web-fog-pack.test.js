@@ -24,7 +24,9 @@ function readGLB(name) {
     const resolveAccessor = i => {
         const { bufferView, ...rest } = doc.accessors[i];
         assert.equal(rest.sparse, undefined);
-        return { ...rest, data: signature(bufferView) };
+        // GLB JSON serialization canonicalizes -0 bounds to 0; actual vertex bytes are still compared by digest.
+        return { ...rest, min: rest.min?.map(n => n === 0 ? 0 : n),
+            max: rest.max?.map(n => n === 0 ? 0 : n), data: signature(bufferView) };
     };
     const attrs = as => Object.fromEntries(Object.entries(as).map(([k,i]) => [k, resolveAccessor(i)]));
     return { doc, bytes, signature, resolvePrimitive: p => {
@@ -35,10 +37,10 @@ function readGLB(name) {
 
 describe('Audited web-only fog pack', function () {
     this.timeout(15000);
-    it('drops only distant foliage and preserves every retained geometry and texture byte', async function () {
-        const leanPath = base + 'city.fog.meshopt.glb';
+    for (const prefix of ['', 'astra-stage1/']) it(prefix + ' drops only distant foliage and preserves every retained geometry and texture byte', async function () {
+        const leanPath = base + prefix + 'city.fog.meshopt.glb';
         if (!fs.existsSync(leanPath) || fs.statSync(leanPath).size < 1000) this.skip();
-        const full = readGLB('city.meshopt.glb'), lean = readGLB('city.fog.meshopt.glb');
+        const full = readGLB(prefix + 'city.meshopt.glb'), lean = readGLB(prefix + 'city.fog.meshopt.glb');
         assert.ok(lean.bytes.length <= full.bytes.length * 0.80, 'at least 20 percent smaller');
         assert.deepEqual(lean.doc.nodes, full.doc.nodes);
         assert.deepEqual(lean.doc.materials, full.doc.materials);
@@ -87,7 +89,7 @@ describe('Audited web-only fog pack', function () {
         }
     });
 
-    it('tries lean only for its certified camera, and keeps both full fallbacks', async () => {
+    for (const astraStage1 of [false,true]) it((astraStage1 ? 'Astra' : 'Base') + ' tries lean only for its certified camera, and keeps both full fallbacks', async () => {
         const {loadCityAssets} = await import('../node_modules/.city-tests/content/3dPortfolio/city-assets.mjs');
         const cases = [
             { expected: ['city.fog.meshopt.glb'] },
@@ -105,18 +107,21 @@ describe('Audited web-only fog pack', function () {
                 const calls = [];
                 const readJson = async url => {
                     const name = url.split('/').at(-1);
-                    const data = json(name);
+                    const data = json((url.includes('/astra-stage1/') ? 'astra-stage1/' : '') + name);
                     if (name === 'camera-area.json' && scenario.camera !== undefined) return scenario.camera;
                     if (name === 'building-placements.json' && scenario.shiftBuilding) data.buildings[0].position[2] += 200;
                     return data;
                 };
                 const load = async url => {
                     const file = url.split('/').at(-1);
-                    if (file.startsWith('city.')) calls.push(file);
+                    if (file.startsWith('city.')) {
+                        calls.push(file);
+                        assert.equal(url.includes('/astra-stage1/'), astraStage1);
+                    }
                     if (scenario.reject?.includes(file)) throw new Error('unavailable');
                     return {file};
                 };
-                const {cityModel} = await loadCityAssets('pack',load,{meshopt: scenario.meshopt ?? true, allowFogPack:true, readJson});
+                const {cityModel} = await loadCityAssets('pack',load,{meshopt: scenario.meshopt ?? true, allowFogPack:true, readJson, astraStage1});
                 assert.deepEqual(calls, scenario.expected);
                 assert.equal(cityModel.file, scenario.expected.at(-1));
             }

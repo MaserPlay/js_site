@@ -38,7 +38,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
         allowFogPack = typeof document !== 'undefined', astraStage1 = false }: CityAssetLoadOptions = {},
 ) {
-    const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb',
+    const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'arrival-v1/arrival.glb','priority-approaches.json']);
     const path = (file: string) => `${base}/${astraStage1 && staged.has(file) ? 'astra-stage1/' : ''}${file}`;
     const network = readJson<RoadNetworkData>(path('road-network.json'));
@@ -57,7 +57,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const original = () => loadModel(path('city.glb'));
     const city = meshopt ? network.then(async data => {
         if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
-            if (!astraStage1 && await fogLayout) {
+            if (await fogLayout) {
                 try {
                     return await loadModel(path('city.fog.meshopt.glb'));
                 } catch (error) {

@@ -93,7 +93,7 @@ describe('City river wave geometry', () => {
             fs.closeSync(fd);
         }
     });
-    for (const file of ['city.glb', 'city.meshopt.glb', 'astra-stage1/city.glb']) {
+    for (const file of ['city.glb', 'city.meshopt.glb', 'astra-stage1/city.glb', 'astra-stage1/city.fog.meshopt.glb']) {
         it('bobs and sails both hulls inside their open-water reaches in ' + file, async function () {
             this.timeout(15000);
             const root = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/';

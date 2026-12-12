@@ -5,7 +5,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const expected = '8bbb298befa0acc7f8c020102883a0aac2a4b4858f3a704cb39698d0f3cb00d8';
+const certifiedInputs = new Set([
+    '8bbb298befa0acc7f8c020102883a0aac2a4b4858f3a704cb39698d0f3cb00d8', // v13
+    'd8b30b289166ef4334dfe8e38b3ce80ae215206c009038bf2758774eac054980', // Astra stage 1
+]);
 const streetNames = new Set(['v12 • green cycle loop • static model', 'v12 • tree boulevard • static model']);
 const hardFogLimit = 189; // 50 m orbit + 138 m full fog + 1 m buffer, from the pan-target rectangle.
 const foliage = /\/\s*road_(?:trunk|leaf_[0-9]+|grass_blade|grass_dry|weed_leaf|seed_head)$/;
@@ -14,7 +17,7 @@ function align4(n) { return Math.ceil(n / 4) * 4; }
 
 export function buildFogCity(source) {
     const digest = createHash('sha256').update(source).digest('hex');
-    if (digest !== expected) throw new Error('This trim is certified only for the exact v13 Meshopt input.');
+    if (!certifiedInputs.has(digest)) throw new Error('This trim requires a certified exact Meshopt input.');
     const jsonLength = source.readUInt32LE(12);
     const binStart = 28 + jsonLength;
     if (source.readUInt32LE(0) !== 0x46546c67 || source.readUInt32LE(4) !== 2 ||
