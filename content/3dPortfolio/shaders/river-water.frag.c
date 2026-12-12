@@ -11,21 +11,29 @@
 
 void main() {
     vec2 p = vec2(vRiverWorld.x, vRiverWorld.z);
-    float softWave = sin(p.x * 0.71 + p.y * 2.17 - riverTime * 0.79);
-    float smallWave = sin(p.x * 1.51 - p.y * 4.09 + riverTime * 1.31 + softWave * 0.43);
-    float farFade = float(1) - smoothstep(27.5, 85.5, length(vRiverEye));
-    float surfaceWave = (softWave * 0.13 + smallWave * 0.07) * farFade;
-    float grazing = float(1) - abs(normalize(vRiverEye).y);
-    vec3 water = mix(vec3(0.016, 0.030, 0.027), vec3(0.038, 0.067, 0.057),
-                     0.35 + grazing * 0.27 + surfaceWave);
 
-    // Break the soft light streaks both along and across the water.
+    // Two crossing directions make broad, broken waves visible from the overview.
+    float crossA = sin(p.x * 0.20 + p.y * 0.39 - riverTime * 0.63);
+    float crossB = sin(p.x * 0.53 - p.y * 0.17 + crossA * 0.52 + riverTime * 0.39);
+    float broadRipple = crossA * crossB;
+    float shoulder = sin(p.x * 0.29 + p.y * 0.68 + crossB * 0.73 - riverTime * 0.81);
+
+    // Fade only the small ripples at a distance. City fog handles the broad waves.
+    float nearFade = float(1) - smoothstep(24.5, 70.5, length(vRiverEye));
+    float fineA = sin(p.x * 0.92 + p.y * 2.43 + crossA * 0.63 - riverTime * 0.91);
+    float fineB = sin(p.x * 1.37 - p.y * 2.81 + crossB * 0.61 + riverTime * 0.83);
+    float fineRipple = fineA * fineB;
+    float grazing = float(1) - abs(normalize(vRiverEye).y);
+    float tone = clamp(0.40 + broadRipple * 0.32 + shoulder * 0.11
+                        + grazing * 0.14 + fineRipple * 0.095 * nearFade, float(0), float(1));
+    vec3 water = mix(vec3(0.021, 0.025, 0.033), vec3(0.041, 0.052, 0.066), tone);
+
+    // Mute and break the warm highlights into patches rather than bright stripes.
     float across = abs(p.x - riverAcrossX.x) / riverAcrossX.y;
     float bankLight = smoothstep(0.04, 0.96, across);
-    float lanterns = 0.55 + 0.28 * sin(p.y * 0.22 + p.x * 0.08)
-                          + 0.17 * sin(p.y * 0.39 - p.x * 0.13);
-    float crest = softWave * 0.61 + smallWave * 0.39;
-    float gleam = smoothstep(0.54, 0.98, crest) * farFade;
-    water = water + vec3(0.135, 0.090, 0.043) * gleam * bankLight * lanterns;
+    float warmPatch = smoothstep(0.19, 0.89, broadRipple);
+    float flecks = smoothstep(0.17, 0.96, fineRipple);
+    float gleam = bankLight * warmPatch * (0.105 + 0.145 * flecks * nearFade);
+    water = water + vec3(0.105, 0.075, 0.045) * gleam;
     riverColor = vec4(water, float(1));
 }
