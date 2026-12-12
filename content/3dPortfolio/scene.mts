@@ -15,6 +15,7 @@ import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
+import { cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
 import { astraSUVId, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
@@ -147,7 +148,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
 
     rContext.controls.maxPolarAngle = THREE.MathUtils.degToRad(90);
 
-    rContext.controls.maxDistance = 50 // max view distance
+    rContext.controls.maxDistance = cityOverviewOrbitLimit
     rContext.controls.enablePan = true;
     rContext.controls.screenSpacePanning = false
 

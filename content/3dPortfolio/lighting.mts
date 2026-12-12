@@ -1,6 +1,6 @@
 // Night lighting developed with ChatGPT assistance.
 import * as THREE from 'three';
-import { installCityFog } from './city-fog.mjs';
+import { cityFullFogDistance, installCityFog } from './city-fog.mjs';
 import { CityShadowMap } from './city-shadows.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 
@@ -77,7 +77,7 @@ export class NightLighting {
         scene.background = night;
         this.usesHorizontalFog = installCityFog();
         if (!this.usesHorizontalFog) console.warn("Using stock fog: Three.js fog chunks have changed.");
-        scene.fog = new THREE.Fog(night, 84, 138);
+        scene.fog = new THREE.Fog(night, 84, cityFullFogDistance);
 
         const ambient = new THREE.HemisphereLight(0xb4cdfd, 0x746e9b, 0.55);
         ambient.name = 'Night ambient';

@@ -1,6 +1,10 @@
 // Horizontal fog shader developed with ChatGPT assistance.
 import { ShaderChunk } from 'three';
 
+// The lean v13 web pack is certified against these shared camera/fog limits.
+export const cityOverviewOrbitLimit = 50;
+export const cityFullFogDistance = 138;
+
 let installed = false;
 
 /** Use a circle on the ground, independent of the height and heading of the camera. */

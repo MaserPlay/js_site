@@ -3,6 +3,7 @@ import { fetchJson } from './utils.mjs';
 import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } from './city-paving.mjs';
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import { applyCityRiverWater } from './city-river-water.mjs';
+import { cityFullFogDistance, cityOverviewOrbitLimit, installCityFog } from './city-fog.mjs';
 import type { Object3D } from 'three';
 import { prepareAstraSUV } from './vehicle-appearance.mjs';
 
@@ -12,18 +13,42 @@ type CityAssetLoadOptions = {
     readJson?: typeof fetchJson;
     loadPaving?: typeof loadCityPavingMaps;
     meshopt?: boolean;
+    allowFogPack?: boolean;
 };
+
+// The cropped GLB is an optional web asset, not a replacement for the authored map.
+async function matchesAuditedFogLayout(layout: [unknown, unknown, unknown]): Promise<boolean> {
+    if (cityOverviewOrbitLimit !== 50 || cityFullFogDistance !== 138 || !globalThis.crypto?.subtle) return false;
+    const data = new TextEncoder().encode(JSON.stringify(layout));
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    return hash === 'd8f8817b30bf4ca7559a526163aa4156c43aa166ebd96ba4f63d6c6b354cff66' && installCityFog();
+}
 
 export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
-    { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false }: CityAssetLoadOptions = {},
+    { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
+        allowFogPack = typeof document !== 'undefined' }: CityAssetLoadOptions = {},
 ) {
     const path = (file: string) => `${base}/${file}`;
     const network = readJson<RoadNetworkData>(path('road-network.json'));
+    const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
+    const placementData = readJson<BuildingPlacementsData>(path('building-placements.json'));
+    const fogLayout = meshopt && allowFogPack
+        ? Promise.all([readJson<unknown>(path('camera-area.json')), placementData, catalog])
+            .then(matchesAuditedFogLayout).catch(() => false)
+        : false;
     const original = () => loadModel(path('city.glb'));
     const city = meshopt ? network.then(async data => {
         if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
+            if (await fogLayout) {
+                try {
+                    return await loadModel(path('city.fog.meshopt.glb'));
+                } catch (error) {
+                    console.warn("The lean fog city could not load; using the full packed GLB:", error);
+                }
+            }
             try {
                 return await loadModel(path('city.meshopt.glb'));
             } catch (error) {
@@ -33,7 +58,6 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         return original();
     }) : original();
     const vehicles = loadModel(path('vehicles.glb'));
-    const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
     const paving = network.then(data => usesOriginalPavingExport(data) && typeof document !== 'undefined'
         ? loadPaving(base) : undefined);
 
@@ -64,7 +88,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         network,
         readJson<SimulationZonesData>(path('simulation-zones.json')),
         catalog,
-        readJson<BuildingPlacementsData>(path('building-placements.json')),
+        placementData,
         city, vehicles, projects, paving, gardens, suvAppearance, arrival,
     ]);
 
