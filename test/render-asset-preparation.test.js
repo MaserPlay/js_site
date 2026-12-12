@@ -21,7 +21,7 @@ describe('Crowd render preparation', () => {
             initTexture(texture) {log.push(texture);},
         }, camera, scene, async () => {log.push('frame');});
         await prep([amara, daniel, amara]);
-        assert.deepEqual(log, ['frame', amara, daniel, 'frame', a, 'frame', b]);
+        assert.deepEqual(log, ['frame', amara, 'frame', daniel, 'frame', a, 'frame', b]);
         assert.equal(amara.parent, original);
         assert.equal(daniel.parent, original);
         assert.equal(scene.children.length, 0);

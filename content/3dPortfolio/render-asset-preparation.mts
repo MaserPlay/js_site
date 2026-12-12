@@ -29,11 +29,15 @@ export function createRenderAssetPreparation(renderer: Preparer, camera: Camera,
             if (!uniqueRoots.length) return;
             const textures = modelTextures(uniqueRoots);
 
-            await yieldFrame();
-            // Compile for the live scene's lights and fog, without attaching any of the prototypes.
-            // Observe rejection immediately while the texture uploads run.
-            const compiled = Promise.all(uniqueRoots.map(root => renderer.compileAsync(root, camera, scene)));
-            void compiled.catch(() => {});
+            // Starting a WebGL compile is synchronous even when completion is async.
+            // Compile one actor appearance per frame against live scene lights/fog.
+            const compiling: Promise<Object3D>[] = [];
+            for (const root of uniqueRoots) {
+                await yieldFrame();
+                const request = renderer.compileAsync(root, camera, scene);
+                void request.catch(() => {});
+                compiling.push(request);
+            }
 
             for (const texture of textures) {
                 if (uploaded.has(texture)) continue;
@@ -41,7 +45,7 @@ export function createRenderAssetPreparation(renderer: Preparer, camera: Camera,
                 renderer.initTexture(texture);
                 uploaded.add(texture);
             }
-            await compiled;
+            await Promise.all(compiling);
         };
         const result = queue.then(prepare);
         queue = result.catch(() => {});

@@ -28,17 +28,24 @@ describe('Per-model pedestrian clips', () => {
         const baseUrl = 'http://pedestrian-test.invalid';
         const originalFetch = globalThis.fetch;
         const originalLoad = GLTFLoader.prototype.loadAsync;
+        const originalParse = GLTFLoader.prototype.parseAsync;
         const loads = [];
         try {
             globalThis.fetch = async url => {
-                assert.equal(url, baseUrl + '/pedestrian-catalog.json');
-                return Response.json({ models });
+                if (url === baseUrl + '/pedestrian-catalog.json') return Response.json({ models });
+                assert.equal(url, baseUrl + '/pedestrians.glb');
+                loads.push('pedestrians.glb');
+                return new Response(new Uint8Array([0x67, 0x6c, 0x54, 0x46]));
+            };
+            GLTFLoader.prototype.parseAsync = async (data, path) => {
+                assert.equal(path, baseUrl + '/');
+                assert.deepEqual([...new Uint8Array(data)], [0x67, 0x6c, 0x54, 0x46]);
+                return { scene: source, animations: [walk, idle] };
             };
             GLTFLoader.prototype.loadAsync = async url => {
                 assert(url.startsWith(baseUrl + '/'));
                 const file = url.slice(baseUrl.length + 1);
                 loads.push(file);
-                if (file === 'pedestrians.glb') return { scene: source, animations: [walk, idle] };
                 if (file === 'new-walk.glb') return { animations: [alternate] };
                 if (file === 'different-rig.glb') return { animations: [make('Walk', 1, 'absentBone')] };
                 assert.fail(file);
@@ -51,6 +58,7 @@ describe('Per-model pedestrian clips', () => {
         } finally {
             globalThis.fetch = originalFetch;
             GLTFLoader.prototype.loadAsync = originalLoad;
+            GLTFLoader.prototype.parseAsync = originalParse;
         }
     });
 });

@@ -36,11 +36,18 @@ describe('Blender character motion sidecar', () => {
         try {
             globalThis.self = globalThis;
             globalThis.createImageBitmap = async () => ({ width:1, height:1, close() {} });
-            globalThis.fetch = async url => {
+            globalThis.fetch = async request => {
+                const url = typeof request === 'string' ? request : request.url;
+                if (url.startsWith('blob:')) return originals.fetch(request);
                 readUrls.push(url);
-                if (url === base + '/pedestrian-corridors.json') return Response.json({});
-                assert.equal(url, base + '/' + folder + '/pedestrian-catalog.json');
-                return Response.json(catalog);
+                if (url === base + '/pedestrian-corridors.json' || url === base + '/pedestrian-visit-trips.json') return Response.json({});
+                if (url === base + '/' + folder + '/pedestrian-catalog.json') return Response.json(catalog);
+                const filename = url.slice((base + '/' + folder + '/').length);
+                assert(['pedestrians.glb', 'scooter-6.glb', 'scooter-7.glb'].includes(filename), url);
+                assert(!loads.has(filename), 'shared models load only once: ' + filename);
+                const response = new Response(asset(filename));
+                loads.set(filename, response);
+                return response;
             };
             GLTFLoader.prototype.loadAsync = function (url) {
                 assert(url.startsWith(base + '/' + folder + '/'), url);
@@ -56,10 +63,10 @@ describe('Blender character motion sidecar', () => {
             camera.lookAt(0, 0, 9);
             camera.updateMatrixWorld(true);
             assert.equal(loads.size, 0, 'scooters are not a prerequisite of city construction');
+            const ridersReady = traffic.scheduleScooterModels();
+            traffic.scheduleScooterModels = undefined;
             traffic.update(1 / 60, camera);
-            await traffic.loadPedestrians(base);
-            await Promise.all([...loads.values()]);
-            await new Promise(resolve => setImmediate(resolve));
+            await Promise.all([traffic.loadPedestrians(base), ridersReady]);
             assert.deepEqual([...loads.keys()].sort(), [...files].sort());
             assert(readUrls.includes(base + '/pedestrian-corridors.json'), 'routing remains in the original pack');
             assert.deepEqual(traffic.prototypes.map(p => p.model.id), catalog.models.map(m => m.id));
@@ -67,6 +74,11 @@ describe('Blender character motion sidecar', () => {
             assert.deepEqual(traffic.prototypes.map(p => p.model.animations.walkCycleSpeedMps), [1.1, 1.3, 1.3, 1.3]);
             for (const p of traffic.prototypes) {
                 const rig = p.source;
+                const appearanceIds = [];
+                rig.traverse(object => {
+                    if (object.userData.web_variant_id) appearanceIds.push(object.userData.web_variant_id);
+                });
+                assert.deepEqual(appearanceIds, [p.model.meshNodeId], 'hidden appearances are not cloned');
                 const foot = rig.getObjectByName('footL');
                 assert(foot?.isBone);
                 const mixer = new T.AnimationMixer(rig);

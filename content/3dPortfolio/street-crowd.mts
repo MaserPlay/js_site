@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { markCityShadowMeshes } from './city-shadows.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { clonePedestrianRig } from './pedestrian-rig.mjs';
+import { createActorLoadQueue } from './actor-load-queue.mjs';
 import type { AstraStage1 } from './astra-stage1.mjs';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
@@ -118,6 +119,7 @@ export class StreetCrowd {
     private readonly views: ActorView[] = [];
     private readonly riders: RiderView[] = [];
     private scheduleScooterModels?: () => Promise<void>;
+    private readonly parseActor = createActorLoadQueue();
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
     private readonly viewVolume = new THREE.Frustum();
@@ -164,6 +166,14 @@ export class StreetCrowd {
         return view;
     }
 
+    private async loadActorVisual(loader: GLTFLoader, url: string): Promise<GLTF> {
+        // Keep transfers parallel; only expensive parse/binding work takes turns.
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Cannot load actor: ' + response.status + ' ' + url);
+        const bytes = await response.arrayBuffer();
+        return this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)));
+    }
+
     private addScooters(city: THREE.Object3D): void {
         const base = this.actorPack;
         if (!base) {
@@ -181,9 +191,12 @@ export class StreetCrowd {
             await Promise.all(models.map(async ({ id, index, rider }) => {
                 if (!rider) return;
                 try {
-                    const model = await loader.loadAsync(base + '/scooter-' + id + '.glb');
+                    const model = await this.loadActorVisual(loader, base + '/scooter-' + id + '.glb');
                     const visual = preparedScooterPrototype(model.scene, id);
                     markCityShadowMeshes(visual);
+                    await this.prepareAssets?.([visual]).catch(error => {
+                        console.warn("Scooter graphics preparation could not complete:", error);
+                    });
                     rider.root.add(visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
@@ -232,7 +245,7 @@ export class StreetCrowd {
         const loader = new GLTFLoader();
         const prototypes: Prototype[] = [];
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
-            .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
+            .map(url => [url, this.loadActorVisual(loader, baseUrl + "/" + url)]));
         // An optional animation may be shared by multiple appearances of the same rig.
         const sources = new Set(catalog.models.flatMap(({ animations }) =>
             [animations.walkSource, animations.idleSource].filter((url): url is string => Boolean(url))));
@@ -253,7 +266,8 @@ export class StreetCrowd {
                 const alternateIdle = await override(idleSource, idleName, source);
                 const idle = alternateIdle ?? THREE.AnimationClip.findByName(gltf.animations, idleName);
                 if (walk && idle && (!requireOverrides || (alternateWalk && alternateIdle))) {
-                    prototypes.push({ model, source, walk, idle, plantOnStop: plantedIdle === true && Boolean(alternateIdle) });
+                    prototypes.push({ model, source: clonePedestrianRig(source, model.meshNodeId),
+                        walk, idle, plantOnStop: plantedIdle === true && Boolean(alternateIdle) });
                     continue;
                 }
             }
@@ -332,19 +346,18 @@ export class StreetCrowd {
         this.group.remove(view.root);
         view.mixer.stopAllAction();
         view.mixer.uncacheRoot(view.mixer.getRoot());
+        const disposed = new Set<THREE.Skeleton>();
         view.root.traverse(object => {
-            if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
+            if (object instanceof THREE.SkinnedMesh && !disposed.has(object.skeleton)) {
+                object.skeleton.dispose();
+                disposed.add(object.skeleton);
+            }
         });
     }
 
     private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip, plantOnStop }: Prototype,
         variation: number, tripCorridor?: string): void {
-        const rig = clone(source);
-        rig.traverse(object => {
-            if (typeof object.userData.web_variant_id === "string") {
-                object.visible = object.userData.web_variant_id === model.meshNodeId;
-            }
-        });
+        const rig = clonePedestrianRig(source);
         const root = new THREE.Group();
         root.name = "Pedestrian";
         const basis = new THREE.Group();
