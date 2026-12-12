@@ -6,7 +6,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
-import { scooterPrototypes } from './scooter-models.mjs';
+import { preparedScooterPrototype, scooterPrototypes } from './scooter-models.mjs';
+import { actorMotionPackBase } from './actor-motion-pack.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
 import { normalizePedestrianCount } from './debug-controls.mjs';
 import { cityDestinations } from './pedestrian-destinations.mjs';
@@ -37,6 +38,8 @@ type ActorView = {
     plantedStop?: PlantedStop;
     tripCorridor?: string;
 };
+
+type RiderView = { agent: StreetAgent; root: THREE.Group; bodyRadius: number };
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
 
@@ -101,7 +104,8 @@ export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): numbe
 export class StreetCrowd {
     readonly group = new THREE.Group();
     private readonly views: ActorView[] = [];
-    private readonly riders: { agent: StreetAgent; root: THREE.Group; bodyRadius: number }[] = [];
+    private readonly riders: RiderView[] = [];
+    private scheduleScooterModels?: () => Promise<void>;
     private readonly prototypes: Prototype[] = [];
     private spawnCursor = 0;
     private readonly viewVolume = new THREE.Frustum();
@@ -111,38 +115,87 @@ export class StreetCrowd {
     private portalTrips: PortalTrip[] = [];
     private initialPopulationReady = false;
 
-    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[], private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>) {
+    private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
+        private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>,
+        private readonly actorPack?: string) {
         this.group.name = "Pedestrians";
     }
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean): StreetCrowd {
         const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
-        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)), footpaths, { exportId: network.exportId, citySha256: network.citySha256 });
+        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)),
+            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city));
         for (const visit of cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
-        const models = scooterPrototypes(city);
-        if (footpaths.length) models.forEach((root, index) => {
-            const edge = footpaths[(index * 2) % footpaths.length];
-            const agent = crowd.traffic.spawn(edge.id, index ? 0.1 : 0.74, "scooter", index ? 0.33 : 0.71);
-            if (!agent) return;
-            const pose = crowd.traffic.pose(agent);
-            root.position.set(pose.x, pose.y, pose.z);
-            root.rotation.y = pose.yaw;
-            crowd.group.add(root);
-            crowd.riders.push({ agent, root, bodyRadius: agent.halfLength });
-        });
+        if (footpaths.length) crowd.addScooters(city);
         return crowd;
     }
 
+    private addRider(index: number): RiderView | undefined {
+        const edge = this.footpaths[(index * 2) % this.footpaths.length];
+        const agent = this.traffic.spawn(edge.id, index ? 0.1 : 0.74, "scooter", index ? 0.33 : 0.71);
+        if (!agent) return;
+        const root = new THREE.Group();
+        const pose = this.traffic.pose(agent);
+        root.name = 'Scooter rider';
+        root.position.set(pose.x, pose.y, pose.z);
+        root.rotation.y = pose.yaw;
+        this.group.add(root);
+        const view = { agent, root, bodyRadius: agent.halfLength };
+        this.riders.push(view);
+        return view;
+    }
+
+    private addScooters(city: THREE.Object3D): void {
+        const base = this.actorPack;
+        if (!base) {
+            scooterPrototypes(city).forEach((visual, index) => this.addRider(index)?.root.add(visual));
+            return;
+        }
+        const models = ([6, 7] as const).map((id, index) => ({ id, index, rider: this.addRider(index) }));
+        // These are an optional visual sidecar, not a dependency of the first city frame.
+        this.scheduleScooterModels = async () => {
+            const loader = new GLTFLoader();
+            let legacy: THREE.Group[] | undefined;
+            await Promise.all(models.map(async ({ id, index, rider }) => {
+                if (!rider) return;
+                try {
+                    const model = await loader.loadAsync(base + '/scooter-' + id + '.glb');
+                    rider.root.add(preparedScooterPrototype(model.scene, id));
+                } catch (error) {
+                    console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
+                    legacy ??= scooterPrototypes(city);
+                    const fallback = legacy[index];
+                    if (fallback) rider.root.add(fallback);
+                    else {
+                        this.traffic.remove(rider.agent);
+                        this.group.remove(rider.root);
+                        this.riders.splice(this.riders.indexOf(rider), 1);
+                    }
+                }
+            }));
+        };
+    }
+
     async loadPedestrians(baseUrl: string): Promise<void> {
-        const [catalog, corridorAsset] = await Promise.all([
-            fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json"),
-            this.exportIdentity.exportId && this.exportIdentity.citySha256 ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json")
-                .catch(() => undefined) : undefined,
-        ]);
+        const baseline = () => this.loadPrototypes(baseUrl, false);
+        const motion = this.actorPack ? this.loadPrototypes(this.actorPack, true).catch(error => {
+            console.warn("The Blender walking pack could not load; using v13 walkers:", error);
+            return baseline();
+        }) : baseline();
+        const corridor = this.exportIdentity.exportId && this.exportIdentity.citySha256
+            ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
+        const [prototypes, corridorAsset] = await Promise.all([motion, corridor]);
         this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
+        this.prototypes.push(...prototypes);
+    }
+
+    private async loadPrototypes(baseUrl: string, requireOverrides: boolean): Promise<Prototype[]> {
+        const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
+        if (requireOverrides && catalog.models.length !== 4) throw new Error("Incomplete Blender pedestrian catalog");
         const loader = new GLTFLoader();
+        const prototypes: Prototype[] = [];
         const files = new Map([...new Set(catalog.models.map(model => model.url))]
             .map(url => [url, loader.loadAsync(baseUrl + "/" + url)]));
         // An optional animation may be shared by multiple appearances of the same rig.
@@ -160,16 +213,19 @@ export class StreetCrowd {
             const source = tagged(gltf.scene, model.nodeId);
             if (source && tagged(source, model.meshNodeId)) {
                 const { walk: walkName, idle: idleName, walkSource, idleSource, plantedIdle } = model.animations;
-                const walk = await override(walkSource, walkName, source) ?? THREE.AnimationClip.findByName(gltf.animations, walkName);
+                const alternateWalk = await override(walkSource, walkName, source);
+                const walk = alternateWalk ?? THREE.AnimationClip.findByName(gltf.animations, walkName);
                 const alternateIdle = await override(idleSource, idleName, source);
                 const idle = alternateIdle ?? THREE.AnimationClip.findByName(gltf.animations, idleName);
-                if (walk && idle) {
-                    this.prototypes.push({ model, source, walk, idle, plantOnStop: plantedIdle === true && Boolean(alternateIdle) });
+                if (walk && idle && (!requireOverrides || (alternateWalk && alternateIdle))) {
+                    prototypes.push({ model, source, walk, idle, plantOnStop: plantedIdle === true && Boolean(alternateIdle) });
                     continue;
                 }
             }
+            if (requireOverrides) throw new Error('Incompatible candidate pedestrian: ' + model.id);
             console.warn("Pedestrian rig or animation unavailable:", model.id);
         }
+        return prototypes;
     }
 
     /** Change population without restarting the crossing controllers or reloading models. */
@@ -256,6 +312,10 @@ export class StreetCrowd {
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
+        if (this.scheduleScooterModels) {
+            void Promise.resolve().then(this.scheduleScooterModels);
+            this.scheduleScooterModels = undefined;
+        }
         this.traffic.update(delta);
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);

@@ -3,6 +3,17 @@ import * as THREE from 'three';
 import { repairAuthoredScooter } from './scooter-fit.mjs';
 import { applyScooterRiderPose } from './scooter-rider-pose.mjs';
 
+// The current Blender export already includes the rider pose and wheel geometry.
+export function preparedScooterPrototype(scene: THREE.Object3D, id: 6 | 7): THREE.Object3D {
+    const root = scene.children.find(node => node.userData.web_id === 'scooter.' + id);
+    if (!root || root.userData.web_forward_axis !== '+Z' ||
+        !['Vehicle', 'Person'].every(name => root.children.some(child =>
+            child.name === name && child.getObjectsByProperty('isMesh', true).length > 0))) {
+        throw new Error('Incomplete Blender scooter ' + id);
+    }
+    return root;
+}
+
 type Parts = Partial<Record<'helmet' | 'person' | 'vehicle', THREE.Object3D>>;
 
 export function scooterPrototypes(city: THREE.Object3D): THREE.Group[] {

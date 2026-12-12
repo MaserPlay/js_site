@@ -1,6 +1,7 @@
 // Concurrent city asset loading developed with ChatGPT assistance.
 import { fetchJson } from './utils.mjs';
 import { applyCityPavingPalette } from './city-paving.mjs';
+import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import type { Object3D } from 'three';
 
 export async function loadCityAssets<Model extends { scene: Object3D }>(
@@ -33,7 +34,10 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         city, vehicles, projects,
     ]);
 
-    if (cityModel.scene) applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256);
+    if (cityModel.scene) {
+        applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256);
+        registerActorMotionPack(cityModel.scene, base, roadNetwork);
+    }
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
         cityModel, vehicleModels, projectModels };
 }
