@@ -16,6 +16,9 @@ export class RoadSimulationManager {
     private readonly simulationBox: THREE.Box2
 
     private readonly checkPoint = new THREE.Vector2()
+    private readonly recycleFrustum = new THREE.Frustum();
+    private readonly recycleProjection = new THREE.Matrix4();
+    private readonly recycleBounds = new THREE.Box3();
     private readonly controllers: RoadController[] = [];
     private readonly controllersByEdge = new Map<string, RoadController[]>();
     private readonly pendingSpawns: string[] = [];
@@ -183,7 +186,7 @@ export class RoadSimulationManager {
 
                 if (!this.simulationBox.containsPoint(this.checkPoint)) {
                     actor.outsideTimer -= delta
-                    if (actor.outsideTimer <= 0) {
+                    if (actor.outsideTimer <= 0 && this.canRecycleVehicle(actor)) {
                         this.removeVehicle(actor);
                     }
                 } else {
@@ -194,6 +197,33 @@ export class RoadSimulationManager {
 
         this.northParking?.update(delta);
         this.retrySpawn(delta);
+    }
+
+    // Recycling at a simulation boundary must not make a visible car pop out (ChatGPT-assisted).
+    canRecycleVehicle(vehicle: VehicleActor): boolean {
+        const camera = this.rContext.camera;
+        if (!camera?.isCamera) return true;
+        camera.updateWorldMatrix(true, false);
+        this.recycleFrustum.setFromProjectionMatrix(
+            this.recycleProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+            camera.coordinateSystem, camera.reversedDepth,
+        );
+        const { min, max } = this.recycleBounds.copy(vehicle.getUpdateboudingBox()).expandByScalar(1);
+        if (!this.recycleFrustum.intersectsBox(this.recycleBounds)) return true;
+
+        // Both normal depth fog and the city's horizontal fog must fully cover the box.
+        // This leaves a safe spawn path even while looking toward a distant portal.
+        const fog = this.rContext.scene?.fog;
+        if (!(fog instanceof THREE.Fog)) return false;
+        const eye = camera.matrixWorld.elements;
+        const dx = Math.max(min.x - eye[12], 0, eye[12] - max.x);
+        const dz = Math.max(min.z - eye[14], 0, eye[14] - max.z);
+        const view = camera.matrixWorldInverse.elements;
+        const nearestDepth = -(
+            Math.max(view[2] * min.x, view[2] * max.x) +
+            Math.max(view[6] * min.y, view[6] * max.y) +
+            Math.max(view[10] * min.z, view[10] * max.z) + view[14]);
+        return dx * dx + dz * dz > fog.far * fog.far && nearestDepth > fog.far;
     }
 
     onVehicleAdded(_vehicle: VehicleActor) {
@@ -226,6 +256,8 @@ export class RoadSimulationManager {
         const vehicle = this.createVehicle(spawnData, model);
         vehicle.name = this.pendingSpawns[0];
 
+        // The edge origin can still be in the camera view even though its portal is outside the zone.
+        if (!this.canRecycleVehicle(vehicle)) return;
         if (this.addVehicle(vehicle)) this.pendingSpawns.shift();
     }
 

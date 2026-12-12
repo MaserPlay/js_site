@@ -32,6 +32,7 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
     private edge: RoadEdge
     private nextEdge?: RoadEdge
     private currentPoint = 0
+    private waitingAtRouteEnd = false;
     private _travelledPath = 0
     private segmentStartMetres = 0;
     private _totalDistanceMetres = 0;
@@ -100,6 +101,10 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
 
     update(delta: DeltaTime): void {
         if (delta <= 0) return;
+        if (this.waitingAtRouteEnd) {
+            if (this.manager.canRecycleVehicle?.(this) !== false) this.manager.removeVehicle(this);
+            return;
+        }
 
         const cruiseSpeed = Number.isFinite(this.cruiseSpeed)
             ? Math.max(0, this.cruiseSpeed)
@@ -215,7 +220,11 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
         const nextEdge = this.nextEdge;
 
         if (!nextEdge) {
-            this.manager.removeVehicle(this);
+            // Arrive continuously at the mapped road end; never vanish in the camera view.
+            this.position.copy(this.edgeEndPos);
+            this.speed = 0;
+            this.waitingAtRouteEnd = true;
+            if (this.manager.canRecycleVehicle?.(this) !== false) this.manager.removeVehicle(this);
             return false;
         }
 
