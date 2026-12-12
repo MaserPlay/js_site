@@ -104,7 +104,7 @@ describe('Blender pedestrian visits', function () {
         assert(!traffic.occupiedCrosswalks.has(span.id));
     });
 
-    it('loads visits with the crowd and starts replacements at a portal, not inside buildings', async () => {
+    it('loads visits with the crowd and starts visitors only at audited ends', async () => {
         const { StreetCrowd } = await import(area + 'street-crowd.mjs');
         const T = await import('three');
         const crowd = StreetCrowd.create(roads, new T.Group(), () => false);
@@ -127,12 +127,12 @@ describe('Blender pedestrian visits', function () {
                 idle: new T.AnimationClip('Idle', 1, []),
             });
             for (let i = 0; i < 5; i++) crowd.setPopulation(6);
-            const first = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:visit:'));
+            const first = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:itinerary:building-loop:'));
             assert.equal(first.length, 1);
-            assert(first[0].agent.distance > 0, 'only the first population is previewed near the project');
+            assert.equal(first[0].agent.distance, 0, 'first visitor actually emerges from a nearby surveyed interior');
             crowd.setPopulation(0);
             for (let i = 0; i < 5; i++) crowd.setPopulation(6);
-            const next = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:visit:'));
+            const next = crowd.views.filter(view => view.agent.edgeId.startsWith('trip:itinerary:'));
             assert.equal(next.length, 1);
             assert.equal(next[0].agent.distance, 0);
             assert.equal(crowd.views.length, 6);

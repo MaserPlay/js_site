@@ -16,6 +16,8 @@ import { footAnchorBudget, PlantedStop, plantedBlendSeconds } from './planted-st
 import { readPortalTrips, randomPortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalTrip } from './pedestrian-corridors.mjs';
 import { readPortalVisits } from './pedestrian-visit-trips.mjs';
+import { choosePedestrianItinerary, readPedestrianItineraries } from './pedestrian-itineraries.mjs';
+import type { PedestrianItinerary } from './pedestrian-itineraries.mjs';
 import type { PortalVisit } from './pedestrian-visit-trips.mjs';
 import type { PrepareRenderAssets } from './render-asset-preparation.mjs';
 
@@ -118,6 +120,7 @@ export class StreetCrowd {
     private readonly destinations: string[] = [];
     private portalTrips: PortalTrip[] = [];
     private portalVisits: PortalVisit[] = [];
+    private itineraries: PedestrianItinerary[] = [];
     private initialPopulationReady = false;
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
@@ -205,6 +208,8 @@ export class StreetCrowd {
         this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
         this.portalVisits = readPortalVisits(visitAsset, this.exportIdentity).filter(({ edge, crossings, haltAt }) =>
             this.traffic.addPortalTrip(edge, crossings, haltAt));
+        this.itineraries = readPedestrianItineraries(visitAsset, this.exportIdentity).filter(({ edge, crossings, pauses }) =>
+            this.traffic.addPortalTrip(edge, crossings, pauses));
         // Loading is already asynchronous; warm the GPU before adding the first visible rigs.
         // Normal rendering remains the fallback if pre-warming is not supported.
         await this.prepareAssets?.(prototypes.map(({ source }) => source)).catch(error => {
@@ -283,8 +288,12 @@ export class StreetCrowd {
             const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
             const initial = !this.initialPopulationReady;
             const visitor = allowVisitor && !occupied.has(visiting) ? ((initial
-                ? randomPortalTrip(this.portalVisits.filter(route => route.initialFraction !== undefined), occupied)
-                : undefined) ?? randomPortalTrip(this.portalVisits, occupied)) : undefined;
+                // Start one local outing through a nearby audited doorway. Far portals
+                // really are outside the city and need minutes to reach downtown.
+                ? choosePedestrianItinerary(this.itineraries.filter(route => route.kind === 'building-loop' &&
+                    /^target\.0[123]\.goal$/.test(route.edge.from)))
+                    ?? randomPortalTrip(this.portalVisits.filter(route => route.initialFraction !== undefined), occupied)
+                : choosePedestrianItinerary(this.itineraries)) ?? randomPortalTrip(this.portalVisits, occupied)) : undefined;
             const throughCount = occupied.size - Number(occupied.has(visiting));
             const trip = visitor ?? (throughCount < tripLimit ? ((initial
                 ? randomPortalTrip(this.portalTrips.filter(route => route.initialFraction !== undefined), occupied)

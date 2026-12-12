@@ -9,6 +9,7 @@ const clip = (value: number, min: number, max: number) => Math.min(max, Math.max
 type Landing = { approach: StreetPose; curb: StreetPose; pavement: StreetPose };
 export type PortalCrossing = { id: string; start: number; end: number };
 type Crossing = PortalCrossing & { landing: Landing };
+export type PortalPause = { readonly at: number; readonly seconds: number };
 type PortalStop = { at: number; remaining: number };
 const landingDepth = 1.15;
 
@@ -192,8 +193,8 @@ export class SidewalkTraffic {
     private readonly paths = new Map<string, Footpath>();
     private readonly outgoing = new Map<string, Footpath[]>();
     private readonly portalTrips = new Set<string>();
-    private readonly portalStops = new Map<string, number>();
-    private readonly stops = new WeakMap<StreetAgent, PortalStop>();
+    private readonly portalStops = new Map<string, readonly PortalPause[]>();
+    private readonly stops = new WeakMap<StreetAgent, PortalStop[]>();
     private readonly visits = new Map<string, Visit[]>();
     private readonly destinations = new Map<string, Visit>();
     private readonly activeVisits = new Map<StreetAgent, Visit>();
@@ -340,8 +341,8 @@ export class SidewalkTraffic {
         })) return;
         this.agents.push(agent);
         if (destination) this.activeVisits.set(agent, destination);
-        const haltAt = this.portalStops.get(edgeId);
-        if (haltAt !== undefined && distance < haltAt) this.stops.set(agent, { at: haltAt, remaining: 1.2 });
+        const pauses = this.portalStops.get(edgeId)?.filter(({ at }) => at > distance);
+        if (pauses?.length) this.stops.set(agent, pauses.map(({ at, seconds }) => ({ at, remaining: seconds })));
         return agent;
     }
 
@@ -358,7 +359,8 @@ export class SidewalkTraffic {
 
     // Register a terminal trip in the same actor/avoidance simulation without giving the
     // local circuit new arbitrary exits or adding a second copy of any zebra (ChatGPT-assisted).
-    addPortalTrip(edge: RoadEdge, crossings: readonly PortalCrossing[] = [], haltAt?: number): boolean {
+    addPortalTrip(edge: RoadEdge, crossings: readonly PortalCrossing[] = [],
+        haltAt?: number | readonly PortalPause[]): boolean {
         if (edge.mode !== 'pedestrian' || edge.kind !== 'sidewalk' || edge.widthMetres !== 0 ||
             edge.points.length < 2 || this.paths.has(edge.id) || this.outgoing.has(edge.to)) return false;
         const authored = new Footpath(edge);
@@ -411,10 +413,17 @@ export class SidewalkTraffic {
             lastEnd = span.end;
         }
         if (haltAt !== undefined) {
-            const stop = positionAt(haltAt);
-            if (!Number.isFinite(stop) || stop <= 0 || stop >= path.length || path.crossings.some(({start,end}) =>
-                stop >= start - landingDepth && stop <= end + landingDepth)) return false;
-            this.portalStops.set(edge.id, stop);
+            const pauses = typeof haltAt === 'number' ? [{ at: haltAt, seconds: 1.2 }] : haltAt;
+            const stops: PortalPause[] = [];
+            if (!pauses.length) return false;
+            for (const { at, seconds } of pauses) {
+                const stop = positionAt(at);
+                if (!Number.isFinite(stop) || !Number.isFinite(seconds) || seconds <= 0 ||
+                    stop <= (stops.at(-1)?.at ?? 0) || stop >= path.length || path.crossings.some(({start,end}) =>
+                        stop >= start - landingDepth && stop <= end + landingDepth)) return false;
+                stops.push({ at: stop, seconds });
+            }
+            this.portalStops.set(edge.id, stops);
         }
         this.paths.set(edge.id, path);
         this.portalTrips.add(edge.id);
@@ -443,7 +452,7 @@ export class SidewalkTraffic {
             const s = agent.distance;
             const crossing = agent.crossing ?? path.crossings.find(span => span.start >= s && span.start - s < 1.8);
             const requests = crossing ? [crossing.landing] : [];
-            const stop = this.stops.get(agent);
+            const stop = this.stops.get(agent)?.[0];
             let extra = Math.min(s + 1.5, path.length);
             if (crossing) extra = Math.min(extra, crossing.start - 0.36);
             if (!agent.crossing && (this.blockedVisitors.get(agent) ?? 0) > 0.5 && extra - s > .28 && (!stop || stop.at - s > .12)) {
@@ -508,11 +517,15 @@ export class SidewalkTraffic {
                 (v.at - start > 0.2 || Math.abs(agent.offset) < 0.18) &&
                 ![...this.activeVisits.values()].includes(v))
             : undefined;
-        const stop = this.stops.get(agent);
+        const stop = this.stops.get(agent)?.[0];
         if (stop && start >= stop.at) {
             stop.remaining -= delta;
             agent.speed = agent.vx = agent.vz = 0;
-            if (stop.remaining <= 0) this.stops.delete(agent);
+            if (stop.remaining <= 0) {
+                const stops = this.stops.get(agent)!;
+                stops.shift();
+                if (!stops.length) this.stops.delete(agent);
+            }
             return;
         }
         let limit = visit?.at ?? stop?.at ?? path.length;

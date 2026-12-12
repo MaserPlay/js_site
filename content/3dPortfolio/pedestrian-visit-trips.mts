@@ -2,15 +2,15 @@
 import type { PortalTrip } from './pedestrian-corridors.mjs';
 import type { PortalCrossing } from './sidewalk-traffic.mjs';
 
-type Segment = { points: PossibleVector3[]; crossing?: string };
-type CandidateVisit = { entrance: string; exit: string; target: string; inbound: number[]; onward: number[] };
+export type Segment = { points: PossibleVector3[]; crossing?: string };
+export type CandidateVisit = { entrance: string; exit: string; target: string; inbound: number[]; onward: number[] };
 export type PortalVisit = PortalTrip & {
     readonly target: string;
     readonly haltAt: number;
     readonly crossings: PortalCrossing[];
 };
 
-type Identity = Pick<RoadNetworkData, 'exportId' | 'citySha256'>;
+export type Identity = Pick<RoadNetworkData, 'exportId' | 'citySha256'>;
 
 function nonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
@@ -74,28 +74,34 @@ function readVisit(visit: unknown, segments: readonly Segment[]): PortalVisit | 
     };
 }
 
-export function readPortalVisits(value: unknown, expected: Identity): PortalVisit[] {
-    if (!value || typeof value !== 'object') return [];
+export function readVisitPack(value: unknown, expected: Identity):
+    { segments: Segment[]; visits: CandidateVisit[]; trips: PortalVisit[] } | undefined {
+    if (!value || typeof value !== 'object') return;
     const pack = value as { schemaVersion?: unknown; exportId?: unknown; citySha256?: unknown;
         segments?: unknown[]; visits?: unknown[] };
     if (!expected.exportId || !expected.citySha256 || pack.schemaVersion !== 1 ||
         pack.exportId !== expected.exportId || pack.citySha256 !== expected.citySha256 ||
-        !Array.isArray(pack.segments) || !Array.isArray(pack.visits)) return [];
+        !Array.isArray(pack.segments) || !Array.isArray(pack.visits)) return;
     const segments: Segment[] = [];
     for (const segment of pack.segments) {
-        if (!segment || typeof segment !== 'object') return [];
+        if (!segment || typeof segment !== 'object') return;
         const { points, crossing } = segment as Partial<Segment>;
         if (!Array.isArray(points) || points.length < 2 || !points.every(isPoint) ||
-            (crossing !== undefined && !nonEmptyString(crossing))) return [];
+            (crossing !== undefined && !nonEmptyString(crossing))) return;
         segments.push({ points, crossing });
     }
     const trips: PortalVisit[] = [];
     const ids = new Set<string>();
     for (const record of pack.visits) {
         const trip = readVisit(record, segments);
-        if (!trip || ids.has(trip.edge.id)) return [];
+        if (!trip || ids.has(trip.edge.id)) return;
         ids.add(trip.edge.id);
         trips.push(trip);
     }
-    return trips;
+    // readVisit checked every field and all segment references before casting.
+    return { segments, visits: pack.visits as CandidateVisit[], trips };
+}
+
+export function readPortalVisits(value: unknown, expected: Identity): PortalVisit[] {
+    return readVisitPack(value, expected)?.trips ?? [];
 }
