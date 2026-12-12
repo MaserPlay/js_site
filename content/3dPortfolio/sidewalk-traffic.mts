@@ -187,6 +187,7 @@ export interface StreetAgent {
     vx: number;
     vz: number;
     crossing: Crossing | undefined;
+    diagnosticMotion?: 'pause-at-destination' | 'waiting-at-crossing' | 'advance' | 'sidestep' | 'no-progress' | 'next-segment-occupied';
 }
 
 export class SidewalkTraffic {
@@ -520,6 +521,7 @@ export class SidewalkTraffic {
         const stop = this.stops.get(agent)?.[0];
         if (stop && start >= stop.at) {
             stop.remaining -= delta;
+            agent.diagnosticMotion = 'pause-at-destination';
             agent.speed = agent.vx = agent.vz = 0;
             if (stop.remaining <= 0) {
                 const stops = this.stops.get(agent)!;
@@ -569,6 +571,7 @@ export class SidewalkTraffic {
             .filter(({ room }) => room < 1.24);
         // A red signal stays a wait on the pavement except for a clearance step.
         if (!yieldLandings.length && waitingForClearance && limit - start < 0.014) {
+            agent.diagnosticMotion = 'waiting-at-crossing';
             agent.speed = agent.vx = agent.vz = 0;
             if (waitYaw !== undefined) agent.yaw = waitYaw;
             return;
@@ -691,6 +694,8 @@ export class SidewalkTraffic {
         agent.vx = (arrived.x - here.x) / delta;
         agent.vz = (arrived.z - here.z) / delta;
         agent.speed = Math.hypot(agent.vx, agent.vz);
+        agent.diagnosticMotion = distance > start + 0.12 * delta ? 'advance'
+            : agent.speed >= 0.12 ? 'sidestep' : 'no-progress';
         if (onCrossing) {
             if (distance > start) agent.yaw = arrived.yaw;
         } else if (nearZebra && distance - start < 0.26 * delta) {
@@ -721,7 +726,10 @@ export class SidewalkTraffic {
         if (!next || !canEnterNext) return;
         const blocked = this.agents.some(other => other !== agent && other.edgeId === next.edge.id &&
             other.distance < agent.halfLength + other.halfLength + 0.18);
-        if (blocked) return;
+        if (blocked) {
+            agent.diagnosticMotion = 'next-segment-occupied';
+            return;
+        }
         this.streetAfterVisit.delete(agent);
         if (path.edge.kind === 'crosswalk') {
             const landing = this.zebraLandings.get(path.edge.id);

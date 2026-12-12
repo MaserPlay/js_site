@@ -35,6 +35,7 @@ type ActorView = {
     agent: StreetAgent;
     root: THREE.Group;
     bodyRadius: number;
+    diagnosticModelId: string;
     mixer: THREE.AnimationMixer;
     walk: THREE.AnimationAction;
     idle: THREE.AnimationAction;
@@ -349,7 +350,25 @@ export class StreetCrowd {
         const modelWidth = model.footprint?.halfWidthMetres;
         const bodyRadius = typeof modelWidth === 'number' && Number.isFinite(modelWidth) &&
             modelWidth > 0 ? Math.max(modelWidth, agent.radius) : agent.radius;
-        this.views.push({ agent, root, bodyRadius, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop, tripCorridor });
+        this.views.push({ agent, root, bodyRadius, diagnosticModelId: model.id, mixer, walk, idle, active: idle, gait: new PedestrianGait(), walkCycleSpeedMps: model.animations.walkCycleSpeedMps, plantedStop, tripCorridor });
+    }
+
+    // Export only explicit numeric and state fields, never serialize a live Three.js graph.
+    captureDiagnosticWalkers() {
+        const n = (value: number) => Math.round(value * 1000) / 1000;
+        return ([...this.views, ...this.riders] as (ActorView | RiderView)[]).map(view => {
+            const { agent, root } = view;
+            const pose = this.traffic.pose(agent);
+            return {
+                id: root.id, kind: agent.kind, edgeId: agent.edgeId, crossingId: agent.crossing?.id ?? null,
+                distance: n(agent.distance), offset: n(agent.offset), speedMps: n(agent.speed),
+                velocityXZ: [n(agent.vx), n(agent.vz)], radius: n(agent.radius), halfLength: n(agent.halfLength),
+                position: [n(pose.x), n(pose.y), n(pose.z)], yaw: n(pose.yaw), drawnYaw: n(root.rotation.y),
+                visible: root.visible, motion: agent.diagnosticMotion ?? 'not-updated',
+                modelId: 'diagnosticModelId' in view ? view.diagnosticModelId : null,
+                clip: 'active' in view ? view.active.getClip().name : null,
+            };
+        });
     }
 
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {

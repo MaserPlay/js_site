@@ -15,6 +15,7 @@ import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
+import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
 import { astraSUVId, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 let SContext : SceneContext
@@ -156,6 +157,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots));
     rContext.scene.add(crowd.group);
     SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks);
+    attachSceneDiagnostics(viewer, { render: rContext, setup, network: SContext.network.data, crowd,
+        roadActors: SContext.actors, instancePoses: SContext.vehiclesModelsPoses,
+        signal: id => SContext.roadManager.readPedestrianDiagnostic(id) });
     let peopleLoadStarted = false;
     viewer.addEventListener("loop", ({ delta }) => {
         const count = setup.pedestrianCountGetter();

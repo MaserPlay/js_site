@@ -202,6 +202,12 @@ export class JunctionController implements RoadController {
         return state.allowEntry && state.lamps.green === "on" && !this.hasReservedVehicle(edge, PEDESTRIAN_REAR_CLEARANCE_METRES);
     }
 
+    readPedestrianDiagnostic(edgeId: string) {
+        const groupId = this.pedestrianGroups.get(edgeId);
+        if (!groupId) return;
+        return { groupId, lamp: this.getSignalState(groupId).lamps.green, entryAllowed: this.canPedestrianEnter(edgeId) };
+    }
+
     setSignalOverride(states?: ReadonlyMap<string, SignalGroupState>): void {
         this.override = states;
         this.update(0);

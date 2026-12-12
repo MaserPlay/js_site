@@ -141,6 +141,15 @@ export class RoadSimulationManager {
         return this.controllers.some(controller => controller instanceof JunctionController && controller.canPedestrianEnter(edgeId));
     }
 
+    readPedestrianDiagnostic(edgeId: string) {
+        for (const controller of this.controllers) {
+            if (!(controller instanceof JunctionController)) continue;
+            const state = controller.readPedestrianDiagnostic(edgeId);
+            if (state) return state;
+        }
+        return undefined;
+    }
+
     setOccupiedCrosswalks(crossings: ReadonlySet<string>): void {
         for (const controller of this.controllers) {
             if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings);
