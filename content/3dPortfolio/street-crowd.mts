@@ -51,6 +51,9 @@ type RiderView = { agent: StreetAgent; root: THREE.Group; bodyRadius: number };
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
 
 const gaitBlendSeconds = 0.19;
+const gaitStartSpeedMps = 0.05;
+const gaitStopSpeedMps = 0.02;
+const defaultWalkCycleSpeedMps = 1.3;
 
 const spawnFractions = [0.19, 0.77, 0.33, 0.92, 0.44, 0.60, 0.07, 0.53, 0.84, 0.26, 0.12, 0.68, 0.39, 0.97, 0.48];
 
@@ -87,7 +90,7 @@ export class PedestrianGait {
 
     update(speed: number, delta: number): boolean {
         if (!(delta > 0) || !Number.isFinite(delta)) return this.walking;
-        const moving = speed >= (this.walking ? 0.1 : 0.2);
+        const moving = speed >= (this.walking ? gaitStopSpeedMps : gaitStartSpeedMps);
         if (moving === this.walking) this.pendingTime = 0;
         else {
             this.pendingTime += delta;
@@ -102,10 +105,11 @@ export class PedestrianGait {
 
 // Match the playback rate to the authored flat-foot travel (ChatGPT-assisted).
 export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): number {
-    if (cycleSpeedMps && Number.isFinite(cycleSpeedMps) && cycleSpeedMps > 0) {
-        return Math.max(0, Math.min(1.7, speed / cycleSpeedMps));
-    }
-    return Math.max(0.25, Math.min(1.7, speed / 1.3));
+    if (!Number.isFinite(speed) || speed <= 0) return 0;
+    const nominal = typeof cycleSpeedMps === 'number' && Number.isFinite(cycleSpeedMps) && cycleSpeedMps > 0
+        ? cycleSpeedMps : defaultWalkCycleSpeedMps;
+    const rate = speed / nominal;
+    return Number.isFinite(rate) ? rate : 0;
 }
 
 export class StreetCrowd {
@@ -337,6 +341,7 @@ export class StreetCrowd {
         root.add(basis);
         const mixer = new THREE.AnimationMixer(rig);
         const walk = mixer.clipAction(walkClip);
+        walk.time = walkClip.duration * variation;
         const idle = mixer.clipAction(idleClip).play();
         idle.time = idleClip.duration * variation;
         const pose = this.traffic.pose(agent);
@@ -390,14 +395,17 @@ export class StreetCrowd {
             const action = walking ? view.walk : view.idle;
             view.plantedStop?.beforeAnimation();
             if (action !== view.active) {
+                const walkPhase = view.walk.time;
                 action.reset().play();
-                if (action === view.walk) action.time = action.getClip().duration * (view.agent.side + 1) / 2;
-                if (action === view.idle && view.agent.speed < 0.02) view.plantedStop?.begin();
+                // Resume the same step after a brief wait instead of jumping to an unrelated phase.
+                if (action === view.walk) action.time = walkPhase;
+                if (action === view.idle && view.agent.speed < gaitStopSpeedMps) view.plantedStop?.begin();
                 view.active.crossFadeTo(action, gaitBlendSeconds, false);
                 view.active = action;
             }
-            if (action === view.walk) view.walk.setEffectiveTimeScale(view.plantedStop && view.agent.speed < 0.02
-                ? 0 : pedestrianWalkRate(view.agent.speed, view.walkCycleSpeedMps));
+            // The outgoing action can still affect the feet during its fade. Its
+            // clock must also stop advancing when simulated horizontal travel ends.
+            view.walk.setEffectiveTimeScale(pedestrianWalkRate(view.agent.speed, view.walkCycleSpeedMps));
             view.mixer.update(animationDelta);
             view.plantedStop?.update(animationDelta, walking, footAnchorBudget(view, this.views, this.riders));
         }
