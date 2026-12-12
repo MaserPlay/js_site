@@ -1,5 +1,6 @@
 // Use triangle interpolation on the moving water mesh, developed with ChatGPT assistance.
 import * as THREE from 'three';
+import { riverBoatNavigationZ } from './river-boat-route.mjs';
 import { riverBankAttribute } from './river-wave-geometry.mjs';
 
 const tile = 5;
@@ -23,7 +24,7 @@ export function riverBoatSurface(surfaces: THREE.Mesh[], lift: Lift) {
         for (let i = 0; i < indices.count; i += 3) {
             const a = vertices[indices.getX(i)], b = vertices[indices.getX(i + 1)], c = vertices[indices.getX(i + 2)];
             const xs = [a.point.x, b.point.x, c.point.x], zs = [a.point.z, b.point.z, c.point.z];
-            if (Math.max(...zs) < -163 || Math.min(...zs) > -5) continue;
+            if (Math.max(...zs) < riverBoatNavigationZ[0] || Math.min(...zs) > riverBoatNavigationZ[1]) continue;
             const determinant = (b.point.x - a.point.x) * (c.point.z - a.point.z) -
                 (c.point.x - a.point.x) * (b.point.z - a.point.z);
             if (Math.abs(determinant) < 1e-9) continue;

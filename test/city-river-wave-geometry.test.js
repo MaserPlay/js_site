@@ -125,6 +125,31 @@ describe('City river wave geometry', () => {
             assert.ok(banks);
             const stillBank = banks.position.clone();
             const authored = boats.map(boat => boat.position.clone());
+            const bridgeMeshes = [];
+            city.children.filter(o => /^Bridge[_ ]v/.test(o.name)).forEach(o => o.traverse(node => {
+                if (node.isMesh) {
+                    const source = Array.isArray(node.material) ? node.material : [node.material];
+                    for (const material of source) material.side = T.DoubleSide;
+                    bridgeMeshes.push(node);
+                }
+            }));
+            assert.ok(bridgeMeshes.length >= 4);
+            const airDraft = boats.map(boat => {
+                boat.updateWorldMatrix(true, true);
+                const localInverse = boat.matrixWorld.clone().invert();
+                const v = new T.Vector3();
+                let y = -Infinity;
+                boat.traverse(mesh => {
+                    if (!mesh.isMesh) return;
+                    const attr = mesh.geometry.getAttribute('position');
+                    const toBoat = localInverse.clone().multiply(mesh.matrixWorld);
+                    for (let i = 0; i < attr.count; i++) {
+                        v.fromBufferAttribute(attr, i).applyMatrix4(toBoat);
+                        y = Math.max(y, v.y + Math.sin(0.105) * (Math.abs(v.x) + Math.abs(v.z)) + maxRiverLift);
+                    }
+                });
+                return y;
+            });
             const spans = boats.map(() => ({ min: Infinity, max: -Infinity, tilt: 0, onset: 0 }));
             applyCityRiverWater(city);
             let water;
@@ -190,6 +215,11 @@ describe('City river wave geometry', () => {
             const footprint = new T.Box3(), expected = new T.Vector3(), forward = new T.Vector3();
             const actual = new T.Vector3(), hullAxis = new T.Vector3();
             const at = new T.Vector3(0,22,12), sampleBounds = [];
+            const cross = [0, -55].map(z => ({ z, minClearance: Infinity, sides: new Set() }));
+            const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0,1,0), 0, 12);
+            let northYachtHull = -Infinity, southLaunchHull = Infinity;
+            const length = reaches.map(r => r.period);
+            assert.ok(length[0] > 95 && length[1] > 115);
             for (let t = 0; t <= Math.max(...reaches.map(r => r.period)); t += 0.25) {
                 updateCityRiverWater(city, camera, 2, t);
                 boats.forEach((boat, i) => {
@@ -200,19 +230,36 @@ describe('City river wave geometry', () => {
                     assert.ok(hullAxis.distanceTo(forward) < 1e-5);
                     footprint.setFromObject(boat);
                     if (authored[i].z < -55) {
-                        // The whole taller yacht stays beyond Y55's arch/abutment envelope.
-                        assert.ok(footprint.max.z < -64);
-                        assert.ok(footprint.min.x > -86.1 && footprint.max.x < -62.9);
+                        northYachtHull = Math.max(northYachtHull, footprint.max.z);
+                        assert.ok(footprint.max.z < -90 && airDraft[i] > 5.8);
                     } else {
-                        // The full launch remains clear of both neighboring spans.
-                        assert.ok(footprint.min.z > -46 && footprint.max.z < -9);
-                        assert.ok(footprint.min.x > -83 && footprint.max.x < -58);
+                        southLaunchHull = Math.min(southLaunchHull, footprint.min.z);
+                        assert.ok(airDraft[i] < 2.77);
+                        for (const span of cross) {
+                            if (Math.abs(expected.z - span.z) > 7) continue;
+                            if (Math.abs(expected.z - span.z) < 1) span.sides.add(Math.sign(forward.z));
+                            // Sample the whole width/length as the hull passes all deck trusses.
+                            for (const x of [footprint.min.x, expected.x, footprint.max.x])
+                                for (const z of [footprint.min.z, expected.z, footprint.max.z]) {
+                                    ray.ray.origin.set(x, 0.02, z);
+                                    const hit = ray.intersectObjects(bridgeMeshes, false)[0];
+                                    if (hit) span.minClearance = Math.min(span.minClearance, hit.point.y - airDraft[i]);
+                                }
+                        }
                     }
                     const previous = sampleBounds[i];
                     if (previous) assert.ok(actual.distanceTo(previous) < 0.66);
                     sampleBounds[i] = actual.clone();
                 });
             }
+            assert.ok(southLaunchHull - northYachtHull > 6);
+            for (const span of cross) {
+                assert.ok(span.sides.has(-1) && span.sides.has(1), 'bridge ' + span.z);
+                assert.ok(Number.isFinite(span.minClearance) && span.minClearance > 0.44);
+            }
+            console.log('bridge aperture check: ' + JSON.stringify({
+                airDraft, clearance: cross.map(s => [s.z, s.minClearance]), southLaunchHull, northYachtHull, periods: length,
+            }));
             camera.position.copy(at);
             updateCityRiverWater(city, camera, 7, 7);
             for (const [index, boat] of boats.entries()) {
