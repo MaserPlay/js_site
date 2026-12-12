@@ -32,6 +32,32 @@ describe('Astra stage 1 paired crossing package', () => {
         assert.equal(readStage(roads, sidecar), undefined);
     });
 
+    it('protects the chosen exit beyond a short apron instead of the first exported branch', async () => {
+        const { SidewalkTraffic } = await import(area + 'sidewalk-traffic.mjs');
+        const edge = (id, from, to, p, q, kind = 'sidewalk') =>
+            ({ id, from, to, points: [p,q], kind, widthMetres: 1.6, mode: 'pedestrian' });
+        const roads = { edges: [
+            edge('zebra','a','b',[0,0,10],[4,0,10],'crosswalk'),
+            edge('wrong','b','wrong-end',[4,0,10],[8,0,10]),
+            edge('apron','b','c',[4,0,10],[4,0,10.45]),
+            edge('chosen','c','exit',[4,0,10.45],[4,0,15]),
+        ], controls: [], signalGroups: [] };
+        const traffic = new SidewalkTraffic(roads, () => true, undefined, new Set(['zebra']));
+        const walker = { kind:'walk', edgeId:'zebra', distance:2.55, offset:0,
+            radius:.29, halfLength:.3, pace:1.3, side:.1, yaw:Math.PI/2, vx:0, vz:0, speed:0 };
+        traffic.agents.push(walker);
+        assert.equal(traffic.outgoing.get('b')[0].edge.id, 'wrong');
+        assert(traffic.setDirectedRoute(walker,['zebra','apron','chosen']));
+        traffic.positions.set(walker,traffic.pose(walker));
+        traffic.prepareCrossingDischarge(1/30);
+        const corridor = traffic.protectedCrossingLanes.find(row => row.entrant === walker)?.sections?.[1];
+        assert(corridor);
+        assert(Math.abs(corridor.curb.x - 4) < 1e-8);
+        assert(Math.abs(corridor.curb.z - 11.15) < 1e-8);
+        assert(Math.abs(corridor.pavement.x - 4) < 1e-8);
+        assert(Math.abs(corridor.pavement.z - 12.5) < 1e-8);
+    });
+
     it('lets a turning car clear before the next walker and protects an occupied zebra', () => {
         const roads = parse('road-network');
         const network = new RoadNetwork({ ...roads, signalHeads: roads.signalHeads.map(h => ({ ...h, lenses: [] })) });

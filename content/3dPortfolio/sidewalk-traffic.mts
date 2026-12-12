@@ -591,20 +591,27 @@ export class SidewalkTraffic {
             !this.priorityCrossings.has(next.edge.id) && !next.edge.id.startsWith('edge.walk.s1.'));
     }
 
-    private landingForAgent(path: Footpath, agent: StreetAgent): Landing | undefined {
-        if (!this.priorityCrossings.has(path.edge.id)) return this.zebraLandings.get(path.edge.id);
+    // Keep the reservation on the actual route, including an apron shorter than the clearance distance.
+    // Developed with ChatGPT assistance.
+    private exitPose(path: Footpath, agent: StreetAgent, distance: number, exact = false): StreetPose | undefined {
         let exit = this.nextForAgent(path, agent);
-        let distance = landingDepth;
-        const seen = new Set<string>();
-        while (exit?.edge.kind === 'sidewalk' && exit.length < distance) {
-            if (seen.has(exit.edge.id)) return undefined;
-            seen.add(exit.edge.id);
+        let last: StreetPose | undefined;
+        let seen: Set<string> | undefined;
+        while (exit?.edge.kind === 'sidewalk' && !seen?.has(exit.edge.id)) {
+            if (distance <= exit.length) return exit.pose(distance);
+            (seen ??= new Set()).add(exit.edge.id);
+            last = exit.pose(exit.length);
             distance -= exit.length;
             exit = this.nextForAgent(exit, agent);
         }
-        if (!exit || exit.edge.kind !== 'sidewalk') return undefined;
-        return { approach: path.pose(path.length - landingDepth), curb: path.pose(path.length),
-            pavement: exit.pose(distance) };
+        return exact ? undefined : last;
+    }
+
+    private landingForAgent(path: Footpath, agent: StreetAgent): Landing | undefined {
+        if (!this.priorityCrossings.has(path.edge.id)) return this.zebraLandings.get(path.edge.id);
+        const pavement = this.exitPose(path, agent, landingDepth, true);
+        if (!pavement) return undefined;
+        return { approach: path.pose(path.length - landingDepth), curb: path.pose(path.length), pavement };
     }
 
     readonly waitingCrosswalks = new Set<string>();
@@ -682,12 +689,12 @@ export class SidewalkTraffic {
         }
 
         for (const { actor, path, end, blocked } of front.values()) {
-            const s = actor.distance, next = this.outgoing.get(path.edge.to)?.[0];
+            const s = actor.distance, next = this.nextForAgent(path, actor);
             const separate = path.edge.kind === 'crosswalk';
             const here = this.positions.get(actor)!;
             const ahead = path.pose(Math.min(end, s + 1), actor.offset * .70);
             const curb = path.pose(end);
-            const exitAt = (distance: number) => separate && next ? next.pose(distance) : path.pose(end + distance);
+            const exitAt = (distance: number) => separate ? this.exitPose(path, actor, distance) ?? curb : path.pose(end + distance);
             const sections = [
                 { approach: here, curb: ahead, pavement: curb },
                 { approach: s < end - .1 ? curb : here, curb: exitAt(1.15), pavement: exitAt(2.5) },
@@ -701,7 +708,7 @@ export class SidewalkTraffic {
             for (const [other, pose] of this.positions) {
                 if (other === actor || other.crossing || this.exitFlow.has(other)) continue;
                 const incoming = this.paths.get(other.edgeId)!;
-                const nextIn = this.outgoing.get(incoming.edge.to)?.[0];
+                const nextIn = this.nextForAgent(incoming, other);
                 const approaching = nextIn?.edge.kind === 'crosswalk' && incoming.length - other.distance < 3.25;
                 const visitor = this.portalStops.has(other.edgeId);
                 if (!visitor && !approaching) continue;
