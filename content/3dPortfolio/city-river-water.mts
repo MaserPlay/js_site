@@ -1,7 +1,7 @@
 // Night river material and Three.js adapter developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
-import { mooredRiverBoats, riverLiftGLSL } from './river-wave-motion.mjs';
+import { navigatingRiverBoats, riverLiftGLSL } from './river-wave-motion.mjs';
 import { riverWaterFragment } from './shaders/river-water.generated.mjs';
 
 const vertexShader = `
@@ -48,11 +48,11 @@ void main() {
 
 const riverSurfaceName = /(?:^|\/\s*)river_water$/i;
 
-const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number) => void>();
+const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number, trafficSeconds?: number) => void>();
 
 /** Advance the hull transforms before frustum/shadow evaluation and share the water clock. */
-export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera, seconds?: number): void {
-    riverUpdates.get(city)?.(camera, seconds);
+export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera, seconds?: number, trafficSeconds?: number): void {
+    riverUpdates.get(city)?.(camera, seconds, trafficSeconds);
 }
 
 export function applyCityRiverWater(city: THREE.Object3D): void {
@@ -111,13 +111,13 @@ export function applyCityRiverWater(city: THREE.Object3D): void {
         mesh.material = material;
     }
 
-    const boats = mooredRiverBoats(city, animated);
+    const boats = navigatingRiverBoats(city, animated);
     const eye = new THREE.Vector3();
-    riverUpdates.set(city, (camera, seconds) => {
+    riverUpdates.set(city, (camera, seconds, trafficSeconds) => {
         ticked = true;
         time.value = seconds ?? (performance.now() - startedAt) * 0.001;
         if (!boats.length) return;
         camera.getWorldPosition(eye);
-        for (const animate of boats) animate(eye, time.value);
+        for (const animate of boats) animate(eye, time.value, trafficSeconds ?? time.value);
     });
 }

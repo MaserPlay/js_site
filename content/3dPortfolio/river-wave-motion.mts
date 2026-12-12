@@ -1,6 +1,8 @@
 // Shared wave and moored-hull motion, developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { riverBankAttribute } from './river-wave-geometry.mjs';
+import { authoredBoatReach, riverBoatRoute } from './river-boat-route.mjs';
+import { riverBoatSurface } from './river-boat-surface.mjs';
 
 const drift = 0.48;
 const shore = 0.31;
@@ -40,34 +42,17 @@ export function riverVertexLift(world: THREE.Vector3, bank: number, camera: THRE
         (1 - THREE.MathUtils.smoothstep(camera.distanceTo(world), near, far));
 }
 
-function hullProbe(ray: THREE.Raycaster, surfaces: THREE.Mesh[], point: THREE.Vector3) {
-    ray.ray.origin.set(point.x, point.y + 2, point.z);
-    const hit = ray.intersectObjects<THREE.Mesh>(surfaces, false)[0];
-    if (!hit?.face || !hit.barycoord) return;
-    const water = hit.object;
-    const banks = water.geometry.getAttribute(riverBankAttribute);
-    const vertices = [hit.face.a, hit.face.b, hit.face.c].map((i, n) => ({
-        point: water.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(water.matrixWorld),
-        bank: banks.getX(i),
-        weight: hit.barycoord!.getComponent(n),
-    }));
-    return (camera: THREE.Vector3, time: number) => {
-        let y = 0;
-        for (const v of vertices) y += v.weight * riverVertexLift(v.point, v.bank, camera, time);
-        return y;
-    };
-}
-
-// The two Blender boat roots have local X along the keel and Z across it.
-const authoredBoat = /^River[ _]v23[ _]•[ _](?:Катер|Моторная[ _]яхта)$/u;
+// The Blender boats have local +X along the keel, +Z across it.
 const hullMaterial = /^Cyber Boat\s*\/.*\/\s*boat_hull$/u;
 
-export function mooredRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[]) {
-    const boats: Array<(camera: THREE.Vector3, time: number) => void> = [];
+export function navigatingRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[]) {
+    const boats: Array<(camera: THREE.Vector3, waterTime: number, trafficTime: number) => void> = [];
     if (!surfaces.length) return boats;
-    const ray = new THREE.Raycaster(undefined, new THREE.Vector3(0, -1, 0), 0, 5);
+    const heightAt = riverBoatSurface(surfaces, riverVertexLift);
+    const stillEye = new THREE.Vector3(10000, 10000, 10000);
     city.traverse(boat => {
-        if (!authoredBoat.test(boat.name)) return;
+        const reach = authoredBoatReach(boat.name);
+        if (!reach) return;
         const hull = [boat, ...boat.children].find(o => o instanceof THREE.Mesh && !Array.isArray(o.material) &&
             hullMaterial.test(o.material.name));
         if (!(hull instanceof THREE.Mesh)) return;
@@ -77,26 +62,56 @@ export function mooredRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[]) {
         const length = (box.max.x - box.min.x) * 0.34;
         const width = (box.max.z - box.min.z) * 0.34;
         if (!(length > 1 && width > 0.3)) return;
-        const world = (x: number, z: number) => boat.localToWorld(new THREE.Vector3(x, 0, z));
-        const frontLeft = world(length, -width), frontRight = world(length, width);
-        const backLeft = world(-length, -width), backRight = world(-length, width);
-        const a = hullProbe(ray, surfaces, frontLeft), b = hullProbe(ray, surfaces, frontRight);
-        const c = hullProbe(ray, surfaces, backLeft), d = hullProbe(ray, surfaces, backRight);
-        if (!a || !b || !c || !d) return;
-        const longitudinal = frontLeft.distanceTo(backLeft);
-        const transverse = frontLeft.distanceTo(frontRight);
-        const position = boat.position.clone(), heading = boat.quaternion.clone();
-        const localUp = new THREE.Vector3(0, 1, 0);
-        if (boat.parent) localUp.applyMatrix3(new THREE.Matrix3().setFromMatrix4(boat.parent.matrixWorld).invert());
-        const tilt = new THREE.Quaternion(), angles = new THREE.Euler();
-        boats.push((camera, time) => {
-            const fl = a(camera, time), fr = b(camera, time), bl = c(camera, time), br = d(camera, time);
-            boat.position.copy(position).addScaledVector(localUp, (fl + fr + bl + br) * 0.25);
-            const pitch = Math.atan2((fl + fr - bl - br) * 0.5, longitudinal);
-            const roll = Math.atan2((fr + br - fl - bl) * 0.5, transverse);
+        const rest = boat.getWorldPosition(new THREE.Vector3());
+        const route = riverBoatRoute(reach, rest.z);
+        const center = new THREE.Vector3(), forward = new THREE.Vector3();
+        const tilt = new THREE.Quaternion(), heading = new THREE.Quaternion(), angles = new THREE.Euler();
+        const up = new THREE.Vector3(0, 1, 0), parentInverse = new THREE.Quaternion();
+        boat.parent?.getWorldQuaternion(parentInverse).invert();
+        // Unknown/changed exports stay stationary rather than sail over dry land.
+        const footprint = new THREE.Box3().setFromObject(boat).translate(rest.clone().negate());
+        const along = Math.max(Math.abs(footprint.min.z), Math.abs(footprint.max.z)) + 0.6;
+        const across = Math.max(Math.abs(footprint.min.x), Math.abs(footprint.max.x)) + 0.6;
+        const probe = (x: number, z: number, eye: THREE.Vector3, time: number) =>
+            heightAt(center.x + forward.x * x - forward.z * z, center.z + forward.z * x + forward.x * z, eye, time);
+        // Dense (sub-metre) sweep of the full inflated footprint: reject unknown or clipped lanes.
+        for (let t = 0; t < route.period; t += 0.095) {
+            route.sample(t, center, forward);
+            for (const x of [-along, 0, along]) for (const z of [-across, 0, across]) {
+                if (probe(x, z, stillEye, 0) === undefined) return;
+            }
+        }
+
+        // Static distance bounds would be stale once the hull sails. Skip registration,
+        // then restore ordinary per-object frustum tests after the city sets up static culling.
+        const unfreeze: THREE.Mesh[] = [];
+        boat.traverse(part => {
+            if (part instanceof THREE.Mesh && part.frustumCulled) {
+                part.frustumCulled = false;
+                unfreeze.push(part);
+            }
+        });
+        let started = false;
+        boats.push((camera, waterTime, trafficTime) => {
+            if (!started) {
+                started = true;
+                for (const part of unfreeze) part.frustumCulled = true;
+            }
+            route.sample(trafficTime, center, forward);
+            const fl = probe(length, -width, camera, waterTime);
+            const fr = probe(length, width, camera, waterTime);
+            const bl = probe(-length, -width, camera, waterTime);
+            const br = probe(-length, width, camera, waterTime);
+            if (fl === undefined || fr === undefined || bl === undefined || br === undefined) return;
+            center.y = rest.y + (fl + fr + bl + br) * 0.25;
+            boat.position.copy(center);
+            boat.parent?.worldToLocal(boat.position);
             const cap = (angle: number) => THREE.MathUtils.clamp(angle, -0.105, 0.105);
+            const pitch = Math.atan2((fl + fr - bl - br) * 0.5, length * 2);
+            const roll = Math.atan2((fr + br - fl - bl) * 0.5, width * 2);
             angles.set(-cap(roll), 0, cap(pitch));
-            boat.quaternion.copy(heading).multiply(tilt.setFromEuler(angles));
+            heading.setFromAxisAngle(up, Math.atan2(-forward.z, forward.x));
+            boat.quaternion.copy(parentInverse).multiply(heading).multiply(tilt.setFromEuler(angles));
             boat.updateMatrix();
         });
     });

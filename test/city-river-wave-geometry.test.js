@@ -93,8 +93,8 @@ describe('City river wave geometry', () => {
             fs.closeSync(fd);
         }
     });
-    for (const file of ['city.glb', 'city.meshopt.glb']) {
-        it('moves both entire hulls with the water but preserves their moorings in ' + file, async function () {
+    for (const file of ['city.glb', 'city.meshopt.glb', 'astra-stage1/city.glb']) {
+        it('bobs and sails both hulls inside their open-water reaches in ' + file, async function () {
             this.timeout(15000);
             const root = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/';
             const bytes = fs.readFileSync(root + file);
@@ -124,7 +124,7 @@ describe('City river wave geometry', () => {
             const banks = city.children.find(object => /Riverbank/.test(object.name));
             assert.ok(banks);
             const stillBank = banks.position.clone();
-            const rest = boats.map(boat => ({ pos: boat.position.clone(), quat: boat.quaternion.clone() }));
+            const authored = boats.map(boat => boat.position.clone());
             const spans = boats.map(() => ({ min: Infinity, max: -Infinity, tilt: 0, onset: 0 }));
             applyCityRiverWater(city);
             let water;
@@ -132,11 +132,15 @@ describe('City river wave geometry', () => {
             assert.ok(water.geometry.getAttribute('riverBankCoordinate'));
             const attrs = water.geometry.getAttribute('position'), weights = water.geometry.getAttribute('riverBankCoordinate');
             const camera = new T.PerspectiveCamera();
+            camera.position.set(1000, 10, 0);
+            updateCityRiverWater(city, camera, 0, 0);
+            const rest = boats.map(boat => ({ pos: boat.position.clone(), quat: boat.quaternion.clone() }));
+            rest.forEach(({ pos }, index) => assert.ok(Math.abs(pos.z - authored[index].z) < 1e-8));
             camera.position.set(-63, 5, -45);
             const sample = new T.Vector3();
             let peak = 0, typicalOverview = 0;
             for (let time = 0; time <= 32; time += 0.25) {
-                updateCityRiverWater(city, camera, time);
+                updateCityRiverWater(city, camera, time, 0);
                 assert.equal(water.material.uniforms.riverTime.value, time);
                 boats.forEach((boat, index) => {
                     const { pos, quat } = rest[index];
@@ -173,12 +177,48 @@ describe('City river wave geometry', () => {
             assert.ok(peak > 0.29 && peak <= maxRiverLift);
             assert.ok(typicalOverview > 0.20, String(typicalOverview));
             camera.position.set(1000, 10, 0);
-            updateCityRiverWater(city, camera, 2);
+            updateCityRiverWater(city, camera, 2, 0);
             assert.ok(banks.position.equals(stillBank));
             boats.forEach((boat, index) => {
                 assert.ok(boat.position.equals(rest[index].pos));
                 assert.ok(boat.quaternion.angleTo(rest[index].quat) < 0.00001);
+                boat.traverse(child => { if (child.isMesh) assert.equal(child.frustumCulled, true); });
             });
+            const { riverBoatRoute, authoredBoatReach } =
+                await import('../node_modules/.city-tests/content/3dPortfolio/river-boat-route.mjs');
+            const reaches = boats.map((boat, index) => riverBoatRoute(authoredBoatReach(boat.name), authored[index].z));
+            const footprint = new T.Box3(), expected = new T.Vector3(), forward = new T.Vector3();
+            const actual = new T.Vector3(), hullAxis = new T.Vector3();
+            const at = new T.Vector3(0,22,12), sampleBounds = [];
+            for (let t = 0; t <= Math.max(...reaches.map(r => r.period)); t += 0.25) {
+                updateCityRiverWater(city, camera, 2, t);
+                boats.forEach((boat, i) => {
+                    reaches[i].sample(t, expected, forward);
+                    boat.getWorldPosition(actual);
+                    assert.ok(actual.distanceTo(expected) < 1e-5, boat.name);
+                    hullAxis.set(1, 0, 0).applyQuaternion(boat.quaternion);
+                    assert.ok(hullAxis.distanceTo(forward) < 1e-5);
+                    footprint.setFromObject(boat);
+                    if (authored[i].z < -55) {
+                        // The whole taller yacht stays beyond Y55's arch/abutment envelope.
+                        assert.ok(footprint.max.z < -64);
+                        assert.ok(footprint.min.x > -86.1 && footprint.max.x < -62.9);
+                    } else {
+                        // The full launch remains clear of both neighboring spans.
+                        assert.ok(footprint.min.z > -46 && footprint.max.z < -9);
+                        assert.ok(footprint.min.x > -83 && footprint.max.x < -58);
+                    }
+                    const previous = sampleBounds[i];
+                    if (previous) assert.ok(actual.distanceTo(previous) < 0.66);
+                    sampleBounds[i] = actual.clone();
+                });
+            }
+            camera.position.copy(at);
+            updateCityRiverWater(city, camera, 7, 7);
+            for (const [index, boat] of boats.entries()) {
+                const start = rest[index].pos;
+                assert.ok(Math.hypot(boat.position.x - start.x, boat.position.z - start.z) > 7);
+            }
             console.log('boat wave motion: ' + JSON.stringify({ spans, peak, typicalOverview }));
         });
     }
