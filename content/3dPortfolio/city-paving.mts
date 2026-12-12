@@ -10,13 +10,24 @@ const pavingColors = new Map<string, readonly [number, number, number]>([
     ['CP • paving', [0.25, 0.29, 0.32]],
 ]);
 
-/** Only repair named, untextured white export fallbacks, not new authored materials. */
-export function restoreMissingPavingColors(scene: Object3D): void {
+// In this Blender export the road atlases store the background as sRGB #0d0f10.
+// Match the parking court and its entrance to those texels without touching the
+// road textures or striping. A new city export should use its own material colors.
+const cityWithDarkRoadAtlases = 'a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab';
+const parkingAsphaltId = 'material.mobility.apron.asphalt';
+
+export function applyCityPavingPalette(scene: Object3D, citySha256?: string): void {
+    const matchParkingToRoad = citySha256 === cityWithDarkRoadAtlases;
     scene.traverse(object => {
         if (!(object instanceof Mesh)) return;
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         for (const material of materials) {
             if (!(material instanceof MeshStandardMaterial) || material.map || material.vertexColors) continue;
+            if (matchParkingToRoad && material.userData.web_material_id === parkingAsphaltId) {
+                material.color.setHex(0x0d0f10);
+                continue;
+            }
+            // Restore only the known white fallback; keep new authored colors.
             const color = pavingColors.get(material.name);
             if (color && material.color.r === 1 && material.color.g === 1 && material.color.b === 1) {
                 material.color.setRGB(...color);

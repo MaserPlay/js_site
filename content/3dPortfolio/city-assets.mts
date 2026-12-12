@@ -1,6 +1,6 @@
 // Concurrent city asset loading developed with ChatGPT assistance.
 import { fetchJson } from './utils.mjs';
-import { restoreMissingPavingColors } from './city-paving.mjs';
+import { applyCityPavingPalette } from './city-paving.mjs';
 import type { Object3D } from 'three';
 
 export async function loadCityAssets<Model extends { scene: Object3D }>(
@@ -11,10 +11,10 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const path = (file: string) => `${base}/${file}`;
     const loadWithPaving = async (url: string) => {
         const model = await loadModel(url);
-        if (model.scene) restoreMissingPavingColors(model.scene);
+        if (model.scene) applyCityPavingPalette(model.scene);
         return model;
     };
-    const city = loadWithPaving(path('city.glb'));
+    const city = loadModel(path('city.glb'));
     const vehicles = loadModel(path('vehicles.glb'));
     const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
 
@@ -33,6 +33,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         city, vehicles, projects,
     ]);
 
+    if (cityModel.scene) applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256);
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
         cityModel, vehicleModels, projectModels };
 }
