@@ -375,19 +375,35 @@ export class StreetCrowd {
         });
     }
 
+    private readonly frameTravel = new Map<StreetAgent, number>();
+
+    advanceTraffic(delta: number): void {
+        this.traffic.update(delta);
+        // Sum every simulation substep; the last speed alone would miss
+        // travel just before a pedestrian stops during a slow render frame.
+        for (const { agent } of this.views) {
+            this.frameTravel.set(agent, (this.frameTravel.get(agent) ?? 0) + agent.speed * delta);
+        }
+    }
+
     update(delta: number, camera: THREE.Camera, fogFar?: number): void {
+        const step = Number.isFinite(delta) ? Math.min(Math.max(0, delta), 0.12) : 0;
+        this.advanceTraffic(step);
+        this.updateVisuals(step, camera, fogFar);
+    }
+
+    updateVisuals(delta: number, camera: THREE.Camera, fogFar?: number): void {
         if (this.scheduleScooterModels) {
             void Promise.resolve().then(this.scheduleScooterModels);
             this.scheduleScooterModels = undefined;
         }
-        this.traffic.update(delta);
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);
         for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         for (const view of this.views) this.positionActor(view.agent, view.root, delta, camera, fogFar);
-        const animationDelta = Math.min(delta, 0.12);
         for (const view of this.views) {
-            const walking = view.gait.update(view.agent.speed, animationDelta);
+            const speed = delta > 0 ? (this.frameTravel.get(view.agent) ?? 0) / delta : 0;
+            const walking = view.gait.update(view.agent.speed, delta);
             if (!view.root.visible) continue;
             this.animationBounds.center.copy(view.root.position);
             this.animationBounds.center.y += 0.85;
@@ -405,10 +421,11 @@ export class StreetCrowd {
             }
             // The outgoing action can still affect the feet during its fade. Its
             // clock must also stop advancing when simulated horizontal travel ends.
-            view.walk.setEffectiveTimeScale(pedestrianWalkRate(view.agent.speed, view.walkCycleSpeedMps));
-            view.mixer.update(animationDelta);
-            view.plantedStop?.update(animationDelta, walking, footAnchorBudget(view, this.views, this.riders));
+            view.walk.setEffectiveTimeScale(pedestrianWalkRate(speed, view.walkCycleSpeedMps));
+            view.mixer.update(delta);
+            view.plantedStop?.update(delta, walking, footAnchorBudget(view, this.views, this.riders));
         }
+        this.frameTravel.clear();
     }
 
     private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
@@ -416,7 +433,7 @@ export class StreetCrowd {
         root.position.set(pose.x, pose.y, pose.z);
         // Finish the same smooth turn toward the zebra even after the feet stop.
         const angle = pose.yaw - root.rotation.y;
-        root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-Math.min(delta, 0.12) * 9));
+        root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-delta * 9));
         root.visible = fogFar === undefined || Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) <= fogFar + 2;
     }
 }

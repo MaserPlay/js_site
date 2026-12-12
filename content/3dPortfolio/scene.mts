@@ -17,6 +17,7 @@ import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
+import { advanceCitySimulation } from './simulation-step.mjs';
 import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
 import { astraSUVId, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
@@ -49,11 +50,15 @@ export function findVehicaleInstanceByName(sContext: SceneContext, name: string)
     return undefined;
 }
 
-async function loop(delta: DeltaTime, sContext: SceneContext) {
-    sContext.roadManager.updateControllers(delta)
-    sContext.actors.forEach(a => a.update(delta))
-    sContext.roadManager.update(delta)
-    DEBUG.loop(delta, sContext)
+function loop(delta: DeltaTime, sContext: SceneContext, crowd: StreetCrowd): number {
+    const advanced = advanceCitySimulation(delta, step => {
+        sContext.roadManager.updateControllers(step);
+        sContext.actors.forEach(a => a.update(step));
+        sContext.roadManager.update(step);
+        crowd.advanceTraffic(step);
+    });
+    DEBUG.loop(advanced, sContext);
+    return advanced;
 }
 
 export async function setup(viewer:Viewer, setup:ViewerSetupData) {
@@ -152,12 +157,6 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     rContext.controls.enablePan = true;
     rContext.controls.screenSpacePanning = false
 
-    viewer.addEventListener("loop", e => {
-        loop(e.delta, SContext);
-        const isOverview = rContext.cameraController.isOverview;
-        lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
-    });
-
     // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
     const crowd = StreetCrowd.create(SContext.network.data, gltf.scene,
         edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots));
@@ -174,7 +173,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
             void crowd.loadPedestrians(setup.initialCityPackUrl).catch(error => console.warn("Pedestrian traffic could not load:", error));
         }
         crowd.setPopulation(count);
+        const advanced = loop(delta, SContext, crowd);
+        const isOverview = rContext.cameraController.isOverview;
+        lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
         const fog = rContext.scene.fog;
-        crowd.update(delta, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+        crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
     });
 }
