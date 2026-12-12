@@ -156,7 +156,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const crowd = StreetCrowd.create(SContext.network.data, gltf.scene,
         edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots));
     rContext.scene.add(crowd.group);
-    SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks);
+    SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks);
     attachSceneDiagnostics(viewer, { render: rContext, setup, network: SContext.network.data, crowd,
         roadActors: SContext.actors, instancePoses: SContext.vehiclesModelsPoses,
         signal: id => SContext.roadManager.readPedestrianDiagnostic(id) });

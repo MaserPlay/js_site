@@ -439,8 +439,11 @@ export class SidewalkTraffic {
         return { ...this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset), yaw: agent.yaw };
     }
 
+    readonly waitingCrosswalks = new Set<string>();
+
     update(delta: number): void {
         if (!(delta > 0) || !Number.isFinite(delta)) return;
+        this.waitingCrosswalks.clear();
         // Don't teleport through a corner or a red light after a long browser stall.
         const step = Math.min(delta, 0.12);
         this.positions.clear();
@@ -552,6 +555,10 @@ export class SidewalkTraffic {
         }
         const nextCrossing = next?.edge.kind === 'crosswalk' ? next.edge.id : undefined;
         const nextLanding = nextCrossing ? this.zebraLandings.get(nextCrossing) : undefined;
+        if (!committed) {
+            if (upcoming && upcoming.start - start < waitingGap + 0.8) this.waitingCrosswalks.add(upcoming.id);
+            if (nextCrossing && path.length - start < waitingGap + 0.8) this.waitingCrosswalks.add(nextCrossing);
+        }
         const canEnterNext = !nextCrossing || agent.crossing?.id === nextCrossing ||
             (start > path.length - 2.45 && this.canEnter(agent, nextCrossing, nextLanding));
         if (nextCrossing && !canEnterNext && !committed) {

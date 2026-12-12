@@ -1,3 +1,4 @@
+import { pairedY55Signals, signalPairKey, type DirectionalSignalPlan } from './y55-directions.mjs';
 import * as THREE from 'three';
 import type { RoadNetwork } from './road_network.mjs';
 import type { VehicleActor } from './vehicle.mjs';
@@ -35,6 +36,16 @@ const DEFAULT_SIGNAL_TIMINGS = {
     amber: 3,
     allRed: 1.5,
 };
+
+// Measured on the v13 layout with both vehicle and pedestrian traffic. Keep
+// other junctions, the vehicle green, amber and all-red clearance untouched.
+// This local city timing choice was tested with ChatGPT assistance.
+function citySignalTimings(junction: RoadJunction, network: RoadNetwork) {
+    return network.data.exportId === 'actors-runtime-candidate-v13-native-vehicles' &&
+        junction.id === 'junction.avenue.55.walking'
+        ? { ...DEFAULT_SIGNAL_TIMINGS, pedestrianGreen: 11 }
+        : DEFAULT_SIGNAL_TIMINGS;
+}
 
 const ROAD_STOP_GAP_METRES = 0.2;
 // Keep actual rear clearance for pedestrians, not all of the car-following buffer (ChatGPT-assisted).
@@ -103,6 +114,7 @@ interface JunctionPhase {
     duration: number;
     groupId?: string;
     state?: SignalGroupState;
+    walkAlongside?: string;
 }
 
 /** Coordinates the crossing, including the signals and vehicles already committed to it. */
@@ -116,6 +128,8 @@ export class JunctionController implements RoadController {
     // Pedestrian occupancy shares the vehicle conflict map (ChatGPT-assisted).
     private readonly pedestrianGroups = new Map<string, string>();
     private occupiedCrosswalks: ReadonlySet<string> = new Set();
+    private waitingCrosswalks: ReadonlySet<string> = new Set();
+    private readonly directions?: DirectionalSignalPlan;
     private phaseIndex = 0;
     private phaseElapsed = 0;
     private time = 0;
@@ -125,12 +139,18 @@ export class JunctionController implements RoadController {
         readonly junction: RoadJunction,
         private readonly network: RoadNetwork,
         objects: ReadonlyMap<string, THREE.Object3D>,
-        timings = DEFAULT_SIGNAL_TIMINGS,
+        timings?: typeof DEFAULT_SIGNAL_TIMINGS,
     ) {
-        const groups = network.data.signalGroups.filter(group => group.junctionId === junction.id);
+        const authoredGroups = network.data.signalGroups.filter(group => group.junctionId === junction.id);
+        this.directions = pairedY55Signals(junction, network.data, authoredGroups);
+        // Reserve a vehicle-only tail after the shared green so turns can follow the last walker.
+        timings ??= this.directions ? { ...DEFAULT_SIGNAL_TIMINGS, vehicleGreen: 22, pedestrianGreen: 11 }
+            : citySignalTimings(junction, network);
+        const groups = this.directions?.groups ?? authoredGroups;
         const movements = new Set(junction.movementEdgeIds);
 
         for (const [first, second] of junction.conflicts) {
+            if (this.directions?.safeParallel.has(signalPairKey(first, second))) continue;
             if (!this.conflicts.has(first)) this.conflicts.set(first, new Set());
             if (!this.conflicts.has(second)) this.conflicts.set(second, new Set());
             this.conflicts.get(first)!.add(second);
@@ -178,9 +198,16 @@ export class JunctionController implements RoadController {
             if (pedestrian) for (const edgeId of group.controlledEdgeIds) {
                 if (network.getEdge(edgeId)?.kind === 'crosswalk') this.pedestrianGroups.set(edgeId, group.id);
             }
-            this.phases.push({
-                groupId: group.id,
-                state: GREEN,
+            if (this.directions?.pedestrianAliases.has(group.id)) continue;
+            const walkAlongside = this.directions?.pedestrianForVehicle.get(group.id);
+            if (walkAlongside) {
+                const parallelSeconds = Math.min(timings.vehicleGreen, timings.pedestrianGreen);
+                this.phases.push({ groupId: group.id, state: GREEN, duration: parallelSeconds, walkAlongside });
+                if (timings.vehicleGreen > parallelSeconds) this.phases.push({
+                    groupId: group.id, state: GREEN, duration: timings.vehicleGreen - parallelSeconds,
+                });
+            } else this.phases.push({
+                groupId: group.id, state: GREEN,
                 duration: pedestrian ? timings.pedestrianGreen : timings.vehicleGreen,
             });
             if (!pedestrian) this.phases.push({ groupId: group.id, state: AMBER, duration: timings.amber });
@@ -190,8 +217,9 @@ export class JunctionController implements RoadController {
         this.update(0);
     }
 
-    setOccupiedCrosswalks(crossings: ReadonlySet<string>): void {
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>): void {
         this.occupiedCrosswalks = crossings;
+        if (waiting) this.waitingCrosswalks = waiting;
     }
 
     canPedestrianEnter(edgeId: string): boolean {
@@ -253,7 +281,7 @@ export class JunctionController implements RoadController {
         const signalAllowsEntry = this.junction.control === 'priority' ||
             (movement.signalGroupId !== undefined && this.getSignalState(movement.signalGroupId).allowEntry);
 
-        if (!signalAllowsEntry || this.isMovementOccupied(movement.edge) ||
+        if (!signalAllowsEntry || this.mustYieldToQueuedWalkers(movement.edge) || this.isMovementOccupied(movement.edge) ||
             !this.hasSpaceAfter(movement.edge, vehicle)) {
             return [{ kind: 'speed', startMetres: stopAt, maxSpeedMps: 0 }];
         }
@@ -275,8 +303,21 @@ export class JunctionController implements RoadController {
 
     private getSignalState(groupId: string): SignalGroupState {
         const phase = this.phases[this.phaseIndex];
-        return this.override?.get(groupId) ??
-            (phase?.groupId === groupId ? phase.state ?? RED : RED);
+        const legacy = this.directions?.pedestrianAliases.get(groupId);
+        return this.override?.get(groupId) ?? (legacy ? this.override?.get(legacy) : undefined) ??
+            (phase?.groupId === groupId ? phase.state ?? RED : phase?.walkAlongside === groupId ? GREEN : RED);
+    }
+
+    private mustYieldToQueuedWalkers(movement: RoadEdge): boolean {
+        // A vehicle already committed can clear; new turns yield to a walker
+        // at a green crossing, even before its first foot reaches the road.
+        if (!this.directions) return false;
+        const conflicts = this.conflicts.get(movement.id);
+        for (const crossing of this.waitingCrosswalks) {
+            const pedestrianGroup = this.pedestrianGroups.get(crossing);
+            if (pedestrianGroup && conflicts?.has(crossing) && this.getSignalState(pedestrianGroup).allowEntry) return true;
+        }
+        return false;
     }
 
     private isMovementOccupied(movement: RoadEdge): boolean {

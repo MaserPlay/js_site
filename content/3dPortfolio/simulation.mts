@@ -150,9 +150,9 @@ export class RoadSimulationManager {
         return undefined;
     }
 
-    setOccupiedCrosswalks(crossings: ReadonlySet<string>): void {
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>): void {
         for (const controller of this.controllers) {
-            if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings);
+            if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings, waiting);
         }
     }
 
