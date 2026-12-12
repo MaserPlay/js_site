@@ -1,0 +1,57 @@
+// Verify the approved Astra export and paired road priority. ChatGPT-assisted.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const area = '../node_modules/.city-tests/content/3dPortfolio/';
+const pack = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/';
+const parse = file => JSON.parse(fs.readFileSync(pack + file + '.json', 'utf8'));
+
+describe('Astra stage 1 paired crossing package', () => {
+    let readStage, RoadNetwork, JunctionController;
+    before(async () => {
+        ({ readAstraStage1: readStage } = await import(area + 'astra-stage1.mjs'));
+        ({ RoadNetwork } = await import(area + 'road_network.mjs'));
+        ({ JunctionController } = await import(area + 'road_controllers.mjs'));
+    });
+
+    it('validates all eight directions and rejects misplaced routes or the wrong city', () => {
+        const roads = parse('road-network');
+        const sidecar = parse('priority-approaches');
+        const ready = readStage(roads, sidecar);
+        assert.equal(ready.crossingIds.size, 8);
+        assert.equal(ready.circuits.length, 2);
+        assert.equal(readStage({ ...roads, citySha256:'unmatched' }, sidecar), undefined);
+        sidecar.crossings[0].pedestrianApproaches[0].exitIds = ['nonexistent'];
+        assert.equal(readStage(roads, sidecar), undefined);
+    });
+
+    it('lets a turning car clear before the next walker and protects an occupied zebra', () => {
+        const roads = parse('road-network');
+        const network = new RoadNetwork({ ...roads, signalHeads: roads.signalHeads.map(h => ({ ...h, lenses: [] })) });
+        const sidecar = parse('priority-approaches');
+        const ready = readStage(roads, sidecar);
+        for (const zebra of sidecar.crossings) for (const direction of zebra.pedestrianApproaches) {
+            for (const turn of zebra.vehicleApproaches) {
+                const j = roads.junctions.find(row => row.id === zebra.junctionId);
+                const signal = new JunctionController(j, network, new Map(), undefined, ready.byJunction.get(j.id));
+                const id = direction.edgeId;
+                const actual = { edgeId:turn.incomingEdgeId, nextEdgeId:turn.movementEdgeId, laneQueue:{},
+                    frontOverhangMetres:2.1, rearOverhangMetres:2.1, totalDistanceMetres:300,
+                    distanceAlongEdgeMetres:network.getEdgeLength(turn.incomingEdgeId)-3.4 };
+                assert(signal.canPedestrianEnter(id));
+                signal.setOccupiedCrosswalks(new Set(),new Set([id]),new Set([id]));
+                assert.equal(signal.getFeatures(actual,2).at(0)?.maxSpeedMps,0);
+                assert(signal.canPedestrianEnter(id));
+                signal.setOccupiedCrosswalks(new Set(),new Set(),new Set());
+                assert.equal(signal.getFeatures(actual,2).length,0);
+                assert(!signal.canPedestrianEnter(id));
+                signal.setOccupiedCrosswalks(new Set(),new Set([id]),new Set([id]));
+                assert.equal(signal.getFeatures(actual,2).length,0);
+                actual.totalDistanceMetres+=network.getEdgeLength(actual.edgeId)+network.getEdgeLength(actual.nextEdgeId)+10;
+                signal.update(.1);
+                assert(signal.canPedestrianEnter(id));
+                signal.setOccupiedCrosswalks(new Set([id]),new Set(),new Set());
+                assert.equal(signal.getFeatures(actual,2).at(0)?.maxSpeedMps,0);
+            }
+        }
+    });
+});

@@ -127,8 +127,10 @@ export class JunctionController implements RoadController {
     private readonly phases: JunctionPhase[] = [];
     // Pedestrian occupancy shares the vehicle conflict map (ChatGPT-assisted).
     private readonly pedestrianGroups = new Map<string, string>();
+    private readonly priorityPedestrianEdges = new Set<string>();
     private occupiedCrosswalks: ReadonlySet<string> = new Set();
     private waitingCrosswalks: ReadonlySet<string> = new Set();
+    private readyPriorityCrosswalks: ReadonlySet<string> = new Set();
     private readonly directions?: DirectionalSignalPlan;
     private phaseIndex = 0;
     private phaseElapsed = 0;
@@ -140,6 +142,7 @@ export class JunctionController implements RoadController {
         private readonly network: RoadNetwork,
         objects: ReadonlyMap<string, THREE.Object3D>,
         timings?: typeof DEFAULT_SIGNAL_TIMINGS,
+        auditedPriorityCrossings: readonly string[] = [],
     ) {
         const authoredGroups = network.data.signalGroups.filter(group => group.junctionId === junction.id);
         this.directions = pairedY55Signals(junction, network.data, authoredGroups);
@@ -148,6 +151,9 @@ export class JunctionController implements RoadController {
             : citySignalTimings(junction, network);
         const groups = this.directions?.groups ?? authoredGroups;
         const movements = new Set(junction.movementEdgeIds);
+        if (junction.control === 'priority') for (const id of auditedPriorityCrossings) {
+            if (movements.has(id) && network.getEdge(id)?.kind === 'crosswalk') this.priorityPedestrianEdges.add(id);
+        }
 
         for (const [first, second] of junction.conflicts) {
             if (this.directions?.safeParallel.has(signalPairKey(first, second))) continue;
@@ -217,15 +223,18 @@ export class JunctionController implements RoadController {
         this.update(0);
     }
 
-    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>): void {
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>, readyPriority?: ReadonlySet<string>): void {
         this.occupiedCrosswalks = crossings;
         if (waiting) this.waitingCrosswalks = waiting;
+        if (readyPriority) this.readyPriorityCrosswalks = readyPriority;
     }
 
     canPedestrianEnter(edgeId: string): boolean {
         const group = this.pedestrianGroups.get(edgeId);
         const edge = this.network.getEdge(edgeId);
-        if (!group || !edge) return false;
+        if (!edge) return false;
+        if (this.priorityPedestrianEdges.has(edgeId)) return !this.hasReservedVehicle(edge, PEDESTRIAN_REAR_CLEARANCE_METRES);
+        if (!group) return false;
         const state = this.getSignalState(group);
         return state.allowEntry && state.lamps.green === "on" && !this.hasReservedVehicle(edge, PEDESTRIAN_REAR_CLEARANCE_METRES);
     }
@@ -311,8 +320,11 @@ export class JunctionController implements RoadController {
     private mustYieldToQueuedWalkers(movement: RoadEdge): boolean {
         // A vehicle already committed can clear; new turns yield to a walker
         // at a green crossing, even before its first foot reaches the road.
-        if (!this.directions) return false;
         const conflicts = this.conflicts.get(movement.id);
+        for (const crossing of this.readyPriorityCrosswalks) {
+            if (conflicts?.has(crossing) && this.priorityPedestrianEdges.has(crossing)) return true;
+        }
+        if (!this.directions) return false;
         for (const crossing of this.waitingCrosswalks) {
             const pedestrianGroup = this.pedestrianGroups.get(crossing);
             if (pedestrianGroup && conflicts?.has(crossing) && this.getSignalState(pedestrianGroup).allowEntry) return true;

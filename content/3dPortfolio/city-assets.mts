@@ -1,4 +1,5 @@
 // Concurrent city asset loading developed with ChatGPT assistance.
+import { readAstraStage1 } from './astra-stage1.mjs';
 import { fetchJson } from './utils.mjs';
 import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } from './city-paving.mjs';
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
@@ -14,6 +15,7 @@ type CityAssetLoadOptions = {
     loadPaving?: typeof loadCityPavingMaps;
     meshopt?: boolean;
     allowFogPack?: boolean;
+    astraStage1?: boolean;
 };
 
 // The cropped GLB is an optional web asset, not a replacement for the authored map.
@@ -29,10 +31,18 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
-        allowFogPack = typeof document !== 'undefined' }: CityAssetLoadOptions = {},
+        allowFogPack = typeof document !== 'undefined', astraStage1 = false }: CityAssetLoadOptions = {},
 ) {
-    const path = (file: string) => `${base}/${file}`;
+    const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb',
+        'arrival-v1/arrival.glb','priority-approaches.json']);
+    const path = (file: string) => `${base}/${astraStage1 && staged.has(file) ? 'astra-stage1/' : ''}${file}`;
     const network = readJson<RoadNetworkData>(path('road-network.json'));
+    const stage = astraStage1 ? Promise.all([network, readJson<unknown>(path('priority-approaches.json'))])
+        .then(([roads, priorities]) => {
+            const validated = readAstraStage1(roads, priorities);
+            if (!validated) throw new Error('Incompatible Astra stage1 road network and priority approaches');
+            return validated;
+        }) : undefined;
     const catalog = readJson<BuildingsCatalog>(path('building-catalog.json'));
     const placementData = readJson<BuildingPlacementsData>(path('building-placements.json'));
     const fogLayout = meshopt && allowFogPack
@@ -42,7 +52,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const original = () => loadModel(path('city.glb'));
     const city = meshopt ? network.then(async data => {
         if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
-            if (await fogLayout) {
+            if (!astraStage1 && await fogLayout) {
                 try {
                     return await loadModel(path('city.fog.meshopt.glb'));
                 } catch (error) {
@@ -68,7 +78,8 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         ? load().catch(error => { console.warn(label + ' could not load:', error); return undefined; })
         : undefined);
     const gardens = optionalAstra('North gardens', () => loadModel(path('north-gardens-v1/north-gardens.glb')));
-    const arrival = optionalAstra('Arrival landscaping', () => loadModel(path('arrival-v1/arrival.glb')));
+    const arrival = astraStage1 ? loadModel(path('arrival-v1/arrival.glb'))
+        : optionalAstra('Arrival landscaping', () => loadModel(path('arrival-v1/arrival.glb')));
     const suvAppearance = optionalAstra('Astra SUV', async () => {
         const [suv, roof] = await Promise.all([
             loadModel(path('north-gardens-v1/suv.glb')),
@@ -83,13 +94,13 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         .map(async data => ({ data, model: await loadModel(path(data.url)) }))));
 
     const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance, arrivalModel] = await Promise.all([
+        cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance, arrivalModel, stageProfile] = await Promise.all([
         readJson<VehicleCatalog>(path('vehicle-catalog.json')),
         network,
         readJson<SimulationZonesData>(path('simulation-zones.json')),
         catalog,
         placementData,
-        city, vehicles, projects, paving, gardens, suvAppearance, arrival,
+        city, vehicles, projects, paving, gardens, suvAppearance, arrival, stage,
     ]);
 
     if (cityModel.scene) {
@@ -103,7 +114,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         if (model.scene) applyCityPavingPalette(model.scene, undefined, maps, placements.get(data.id));
     }
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, vehicleAppearance,
+        cityModel, vehicleModels, projectModels, vehicleAppearance, astraStage1: stageProfile,
         // Keep the render-only layer out of the city tree used for routing and collision.
-        arrivalOverlay: gardenModel?.scene ? arrivalModel?.scene : undefined };
+        arrivalOverlay: astraStage1 || gardenModel?.scene ? arrivalModel?.scene : undefined };
 }

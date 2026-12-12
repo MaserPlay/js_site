@@ -66,8 +66,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
-        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay } =
-        await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported });
+        cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
+        await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
+            astraStage1: typeof location !== 'undefined' && new URLSearchParams(location.search).get('astra-stage1') === '1' });
 
     SContext = {
         vehiclesModelsPoses: new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
@@ -128,7 +129,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     if (arrivalOverlay) rContext.scene.add(arrivalOverlay);
 
     SContext.projectsManager.setup()
-    SContext.roadManager.setup(setup, gltf.scene)
+    SContext.roadManager.setup(setup, gltf.scene, astraStage1?.byJunction)
 
     // Night lights and overview colliders integrated with ChatGPT assistance.
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
@@ -159,9 +160,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
 
     // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
     const crowd = StreetCrowd.create(SContext.network.data, gltf.scene,
-        edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots));
+        edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1);
     rContext.scene.add(crowd.group);
-    SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks);
+    SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
+        crowd.traffic.readyPriorityCrosswalks);
     attachSceneDiagnostics(viewer, { render: rContext, setup, network: SContext.network.data, crowd,
         roadActors: SContext.actors, instancePoses: SContext.vehiclesModelsPoses,
         signal: id => SContext.roadManager.readPedestrianDiagnostic(id) });

@@ -4,6 +4,7 @@ import { markCityShadowMeshes } from './city-shadows.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { AstraStage1 } from './astra-stage1.mjs';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
@@ -130,15 +131,17 @@ export class StreetCrowd {
 
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
         private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>,
-        private readonly actorPack?: string, private readonly prepareAssets?: PrepareRenderAssets) {
+        private readonly actorPack?: string, private readonly prepareAssets?: PrepareRenderAssets,
+        private readonly stage1?: AstraStage1) {
         this.group.name = "Pedestrians";
     }
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
-        prepareAssets?: PrepareRenderAssets): StreetCrowd {
-        const footpaths = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
-        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, footpaths)),
-            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets);
+        prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1): StreetCrowd {
+        const paved = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
+        const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
+        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, paved), stage1?.crossingIds),
+            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets, stage1);
         for (const visit of cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
@@ -206,7 +209,7 @@ export class StreetCrowd {
             return baseline();
         }) : baseline();
         const corridor = this.exportIdentity.exportId && this.exportIdentity.citySha256
-            ? fetchJson<unknown>(baseUrl + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
+            ? fetchJson<unknown>(baseUrl + (this.stage1 ? "/astra-stage1" : "") + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
         const visits = this.exportIdentity.exportId && this.exportIdentity.citySha256
             ? fetchJson<unknown>(baseUrl + '/pedestrian-visit-trips.json').catch(() => undefined) : undefined;
         const [prototypes, corridorAsset, visitAsset] = await Promise.all([motion, corridor, visits]);
@@ -292,6 +295,16 @@ export class StreetCrowd {
             const variation = (0.19 + index * 0.61803398875) % 1;
             const destination = index % 4 === 3 ? this.destinations[Math.floor(index / 4) % this.destinations.length] : undefined;
             const initial = !this.initialPopulationReady;
+            const circuit = initial && count >= 12 ? this.stage1?.circuits[index] : undefined;
+            const starter = circuit ? this.traffic.spawn(circuit[0], .3, 'walk', variation) : undefined;
+            if (starter && circuit) {
+                if (this.traffic.setDirectedRoute(starter, circuit, true)) {
+                    const prototype = this.prototypes[index % this.prototypes.length];
+                    this.createView(starter, prototype, variation);
+                    continue;
+                }
+                this.traffic.remove(starter);
+            }
             const visitor = allowVisitor && !occupied.has(visiting) ? ((initial
                 // Start one local outing through a nearby audited doorway. Far portals
                 // really are outside the city and need minutes to reach downtown.

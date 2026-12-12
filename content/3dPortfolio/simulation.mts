@@ -48,7 +48,7 @@ export class RoadSimulationManager {
         );
     }
 
-    setup(setup: ViewerSetupData, city: THREE.Object3D): void {
+    setup(setup: ViewerSetupData, city: THREE.Object3D, priority?: ReadonlyMap<string, readonly string[]>): void {
         const { network } = this.SContext();
         const objects = new Map<string, THREE.Object3D>();
 
@@ -59,7 +59,7 @@ export class RoadSimulationManager {
 
         const crossingEdges = new Set<string>();
         for (const junction of network.data.junctions) {
-            this.addController(new JunctionController(junction, network, objects));
+            this.addController(new JunctionController(junction, network, objects, undefined, priority?.get(junction.id)));
             for (const edgeId of junction.movementEdgeIds) crossingEdges.add(edgeId);
         }
 
@@ -150,9 +150,9 @@ export class RoadSimulationManager {
         return undefined;
     }
 
-    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>): void {
+    setOccupiedCrosswalks(crossings: ReadonlySet<string>, waiting?: ReadonlySet<string>, readyPriority?: ReadonlySet<string>): void {
         for (const controller of this.controllers) {
-            if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings, waiting);
+            if (controller instanceof JunctionController) controller.setOccupiedCrosswalks(crossings, waiting, readyPriority);
         }
     }
 
