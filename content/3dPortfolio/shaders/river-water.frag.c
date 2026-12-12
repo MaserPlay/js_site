@@ -11,29 +11,46 @@
 
 void main() {
     vec2 p = vec2(vRiverWorld.x, vRiverWorld.z);
+    float full = float(1);
+    float zero = float(0);
 
-    // Two crossing directions make broad, broken waves visible from the overview.
-    float crossA = sin(p.x * 0.20 + p.y * 0.39 - riverTime * 0.63);
-    float crossB = sin(p.x * 0.53 - p.y * 0.17 + crossA * 0.52 + riverTime * 0.39);
-    float broadRipple = crossA * crossB;
-    float shoulder = sin(p.x * 0.29 + p.y * 0.68 + crossB * 0.73 - riverTime * 0.81);
+    // Long oblique wave trains advance across the river, about 16 m and 20 m apart.
+    vec2 directionA = vec2(0.38, 0.108);
+    vec2 directionB = vec2(0.17, zero - 0.27);
+    vec2 directionFine = vec2(1.91, 0.77);
+    float phaseA = dot(p, directionA) - riverTime * 0.49;
+    float phaseB = dot(p, directionB) - riverTime * 0.36;
+    float phaseFine = dot(p, directionFine) - riverTime * 0.92;
+    float fineFade = full - smoothstep(23.5, 65.5, length(vRiverEye));
 
-    // Fade only the small ripples at a distance. City fog handles the broad waves.
-    float nearFade = float(1) - smoothstep(24.5, 70.5, length(vRiverEye));
-    float fineA = sin(p.x * 0.92 + p.y * 2.43 + crossA * 0.63 - riverTime * 0.91);
-    float fineB = sin(p.x * 1.37 - p.y * 2.81 + crossB * 0.61 + riverTime * 0.83);
-    float fineRipple = fineA * fineB;
-    float grazing = float(1) - abs(normalize(vRiverEye).y);
-    float tone = clamp(0.40 + broadRipple * 0.32 + shoulder * 0.11
-                        + grazing * 0.14 + fineRipple * 0.095 * nearFade, float(0), float(1));
-    vec3 water = mix(vec3(0.021, 0.025, 0.033), vec3(0.041, 0.052, 0.066), tone);
+    // Height = amp * sin(phase); its XZ derivative is amp * k * cos(phase).
+    vec2 slope = directionA * (0.82 * cos(phaseA)) + directionB * (0.42 * cos(phaseB))
+                       + directionFine * (0.037 * cos(phaseFine) * fineFade);
+    vec3 normal = normalize(vec3(zero - slope.x, full, zero - slope.y));
+    vec3 eye = normalize(vRiverEye);
+    float facing = clamp(dot(normal, eye), zero, full);
+    float fresnel = pow(full - facing, 2.3);
 
-    // Mute and break the warm highlights into patches rather than bright stripes.
+    // A brighter piece of sky lights the side of each passing slope, not the trough.
+    vec3 skyDirection = normalize(vec3(0.74, 0.57, 0.36));
+    float skyFacing = smoothstep(0.29, 0.79, dot(normal, skyDirection));
+    float skyMix = skyFacing * (0.70 + 0.30 * fresnel);
+    vec3 water = mix(vec3(0.009, 0.019, 0.043), vec3(0.031, 0.071, 0.140), skyMix);
+
     float across = abs(p.x - riverAcrossX.x) / riverAcrossX.y;
-    float bankLight = smoothstep(0.04, 0.96, across);
-    float warmPatch = smoothstep(0.19, 0.89, broadRipple);
-    float flecks = smoothstep(0.17, 0.96, fineRipple);
-    float gleam = bankLight * warmPatch * (0.105 + 0.145 * flecks * nearFade);
-    water = water + vec3(0.105, 0.075, 0.045) * gleam;
-    riverColor = vec4(water, float(1));
+    float bankLight = smoothstep(0.20, 0.94, across);
+    vec3 lampDirection = normalize(vec3(zero - 0.72, 0.36, 0.28));
+    vec3 halfway = normalize(lampDirection + eye);
+    float lightOnWave = pow(max(dot(normal, halfway), zero), 16.2);
+    float breakAlongWave = sin(p.x * 0.12 + p.y * 0.48 - riverTime * 0.14);
+    float shortGlints = smoothstep(0.28, 0.96, breakAlongWave);
+    water = water + vec3(0.087, 0.049, 0.018) * lightOnWave * bankLight * shortGlints;
+
+    // Only overlapping high crests can carry foam. Break it up and keep it steel-blue.
+    float crestHeight = 0.74 * sin(phaseA) + 0.26 * sin(phaseB);
+    float highCrest = smoothstep(0.82, 0.98, crestHeight);
+    float foamBreak = sin(p.x * 0.29 - p.y * 0.57 - riverTime * 0.24);
+    float foam = highCrest * smoothstep(0.16, 0.83, foamBreak) * 0.24;
+    water = mix(water, vec3(0.115, 0.153, 0.217), foam);
+    riverColor = vec4(water, full);
 }
