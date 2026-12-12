@@ -43,8 +43,8 @@ void main() {
     // Feed the actual surface slopes into the Astra lighting as a soft detail.
     vec3 relief = normalize(cross(dFdx(vRiverWorld), dFdy(vRiverWorld)));
     float up = sign(relief.y);
-    lateral = lateral + relief.x * up * 0.26;
-    slope = slope + relief.z * up * 0.31;
+    lateral = lateral + relief.x * up * 0.57;
+    slope = slope + relief.z * up * 0.68;
     vec3 normal = normalize(vec3(lateral, full, slope));
     float facing = clamp(dot(eye, normal), zero, full);
     float grazing = full - facing;

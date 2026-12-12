@@ -39,8 +39,8 @@ describe('City river wave geometry', () => {
             assert.equal(uv.getY(a), 0.5);
         }
         assert.deepEqual([across.getX(0), across.getX(4), across.getX(8)], [-1, 0, 1]);
-        assert.equal(water.geometry.boundingBox.max.y, 0.24);
-        assert.equal(water.geometry.boundingBox.min.y, -0.24);
+        assert.equal(water.geometry.boundingBox.max.y, 0.42);
+        assert.equal(water.geometry.boundingBox.min.y, -0.42);
         assert.equal(water.material.defines.RIVER_VERTICAL_WAVES, 1);
         assert.match(water.material.vertexShader, /world\.y \+= riverLift/);
         assert.match(water.material.vertexShader, /sho?re \* farFade/);
@@ -93,4 +93,94 @@ describe('City river wave geometry', () => {
             fs.closeSync(fd);
         }
     });
+    for (const file of ['city.glb', 'city.meshopt.glb']) {
+        it('moves both entire hulls with the water but preserves their moorings in ' + file, async function () {
+            this.timeout(15000);
+            const root = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/';
+            const bytes = fs.readFileSync(root + file);
+            if (bytes.toString('utf8', 0, 42).startsWith('version https://git-lfs.github.com/spec/')) this.skip();
+            const [T, { GLTFLoader }, { MeshoptDecoder }, { applyCityRiverWater, updateCityRiverWater },
+                { riverVertexLift }, { maxRiverLift }] = await Promise.all([
+                import('three'), import('three/addons/loaders/GLTFLoader.js'),
+                import('three/addons/libs/meshopt_decoder.module.js'),
+                import('../node_modules/.city-tests/content/3dPortfolio/city-river-water.mjs'),
+                import('../node_modules/.city-tests/content/3dPortfolio/river-wave-motion.mjs'),
+                import('../node_modules/.city-tests/content/3dPortfolio/river-wave-geometry.mjs'),
+            ]);
+            const original = { self: globalThis.self, createImageBitmap: globalThis.createImageBitmap };
+            let city;
+            try {
+                globalThis.self = globalThis;
+                globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+                city = (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+                    .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
+            } finally {
+                for (const [key, val] of Object.entries(original)) {
+                    if (val === undefined) delete globalThis[key]; else globalThis[key] = val;
+                }
+            }
+            const boats = city.children.filter(object => /^River[ _]v23[ _]•[ _](?:Катер|Моторная[ _]яхта)$/u.test(object.name));
+            assert.equal(boats.length, 2);
+            const banks = city.children.find(object => /Riverbank/.test(object.name));
+            assert.ok(banks);
+            const stillBank = banks.position.clone();
+            const rest = boats.map(boat => ({ pos: boat.position.clone(), quat: boat.quaternion.clone() }));
+            const spans = boats.map(() => ({ min: Infinity, max: -Infinity, tilt: 0, onset: 0 }));
+            applyCityRiverWater(city);
+            let water;
+            city.traverse(o => { if (o.material?.name === 'City river night water') water = o; });
+            assert.ok(water.geometry.getAttribute('riverBankCoordinate'));
+            const attrs = water.geometry.getAttribute('position'), weights = water.geometry.getAttribute('riverBankCoordinate');
+            const camera = new T.PerspectiveCamera();
+            camera.position.set(-63, 5, -45);
+            const sample = new T.Vector3();
+            let peak = 0, typicalOverview = 0;
+            for (let time = 0; time <= 32; time += 0.25) {
+                updateCityRiverWater(city, camera, time);
+                assert.equal(water.material.uniforms.riverTime.value, time);
+                boats.forEach((boat, index) => {
+                    const { pos, quat } = rest[index];
+                    const span = spans[index];
+                    const dy = boat.position.y - pos.y;
+                    assert.ok(Math.abs(dy) <= maxRiverLift);
+                    assert.equal(boat.position.x, pos.x);
+                    assert.equal(boat.position.z, pos.z);
+                    const angle = boat.quaternion.angleTo(quat);
+                    assert.ok(angle < 0.15);
+                    span.min = Math.min(span.min, dy);
+                    span.max = Math.max(span.max, dy);
+                    span.tilt = Math.max(span.tilt, angle);
+                    if (time <= 4) span.onset = Math.max(span.onset, Math.abs(dy));
+                });
+                if (time % 2 !== 0) continue;
+                for (let v = 0; v < attrs.count; v++) {
+                    const bank = weights.getX(v);
+                    sample.fromBufferAttribute(attrs, v).applyMatrix4(water.matrixWorld);
+                    if (sample.z < -125 || sample.z > 35) continue;
+                    const height = riverVertexLift(sample, bank, camera.position, time);
+                    if (Math.abs(bank) === 1) assert.ok(height === 0);
+                    peak = Math.max(peak, Math.abs(height));
+                    if (sample.z > -60 && sample.z < -10) {
+                        typicalOverview = Math.max(typicalOverview,
+                            Math.abs(riverVertexLift(sample, bank, new T.Vector3(0,22,12), time)));
+                    }
+                }
+            }
+            for (const span of spans) {
+                assert.ok(span.max - span.min > 0.08, JSON.stringify(span));
+                assert.ok(span.tilt > 0.01 && span.onset > 0.018, JSON.stringify(span));
+            }
+            assert.ok(peak > 0.29 && peak <= maxRiverLift);
+            assert.ok(typicalOverview > 0.20, String(typicalOverview));
+            camera.position.set(1000, 10, 0);
+            updateCityRiverWater(city, camera, 2);
+            assert.ok(banks.position.equals(stillBank));
+            boats.forEach((boat, index) => {
+                assert.ok(boat.position.equals(rest[index].pos));
+                assert.ok(boat.quaternion.angleTo(rest[index].quat) < 0.00001);
+            });
+            console.log('boat wave motion: ' + JSON.stringify({ spans, peak, typicalOverview }));
+        });
+    }
+
 });

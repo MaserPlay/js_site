@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VehicleSetupData } from "./vehicle.mjs";
 import { loadCityAssets } from './city-assets.mjs';
+import { updateCityRiverWater } from './city-river-water.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
@@ -134,6 +135,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     fogCulling.trackStatic(projectsGroup);
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
     viewer.addEventListener("beforeRender", () => {
+        updateCityRiverWater(gltf.scene, rContext.camera);
         const fog = rContext.scene.fog;
         fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
         for (const [mesh, poses] of SContext.vehiclesModelsPoses) {

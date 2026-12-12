@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const acrossSteps = 8; // Same count for each row so adjoining strips cannot crack.
 const maximumAlongSteps = 2;
 const maximumStrips = 1024;
-export const maxRiverLift = 0.24; // Sum of the vertex shader's maximum wave amplitudes, in metres.
+export const maxRiverLift = 0.42; // Sum of the vertex shader's maximum wave amplitudes, in metres.
 export const riverBankAttribute = 'riverBankCoordinate';
 
 /** Add an interior grid to the exported upstream/downstream quad strips only. */

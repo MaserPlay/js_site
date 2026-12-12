@@ -1,6 +1,7 @@
 // Night river material and Three.js adapter developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
+import { mooredRiverBoats, riverLiftGLSL } from './river-wave-motion.mjs';
 import { riverWaterFragment } from './shaders/river-water.generated.mjs';
 
 const vertexShader = `
@@ -8,19 +9,7 @@ uniform float riverTime;
 #ifdef RIVER_VERTICAL_WAVES
 in float ${riverBankAttribute};
 
-float riverLift(vec3 world) {
-    float x = world.x;
-    // The long height waves drift at about half the speed of the surface ripples.
-    float downstream = world.z - riverTime * 0.44;
-    float turn = sin(x * 0.103 + downstream * 0.061);
-    float flow = sin(downstream * 0.13 - x * 0.18 + turn * 1.1);
-    float amp = 0.115 + 0.035 * turn + 0.028 * flow;
-    float longWave = sin(downstream * 0.51 + x * 0.15 + turn * 0.92);
-    float crossWave = sin(downstream * 0.34 - x * 0.38 + flow * 0.77);
-    float shore = smoothstep(0.0, 0.31, 1.0 - abs(${riverBankAttribute}));
-    float farFade = 1.0 - smoothstep(53.0, 118.0, length(cameraPosition - world));
-    return (amp * longWave + 0.062 * crossWave) * shore * farFade;
-}
+${riverLiftGLSL}
 #endif
 
 out vec3 vRiverWorld;
@@ -59,7 +48,15 @@ void main() {
 
 const riverSurfaceName = /(?:^|\/\s*)river_water$/i;
 
+const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number) => void>();
+
+/** Advance the hull transforms before frustum/shadow evaluation and share the water clock. */
+export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera, seconds?: number): void {
+    riverUpdates.get(city)?.(camera, seconds);
+}
+
 export function applyCityRiverWater(city: THREE.Object3D): void {
+    if (riverUpdates.has(city)) return;
     const surfaces: { mesh: THREE.Mesh; side: THREE.Side }[] = [];
     const bounds = new THREE.Box3();
     const worldBounds = new THREE.Box3();
@@ -82,14 +79,19 @@ export function applyCityRiverWater(city: THREE.Object3D): void {
     );
     const startedAt = performance.now();
     const materials = new Map<number, THREE.ShaderMaterial>();
+    const animated: THREE.Mesh[] = [];
+    const time = { value: 0 };
+    let ticked = false;
 
     for (const { mesh, side } of surfaces) {
         const tessellated = subdivideRiverStrips(mesh.geometry, mesh.matrixWorld);
-        if (tessellated) mesh.geometry = tessellated;
+        if (tessellated) {
+            mesh.geometry = tessellated;
+            animated.push(mesh);
+        }
         const key = side * 2 + Number(Boolean(tessellated));
         let material = materials.get(key);
         if (!material) {
-            const time = { value: 0 };
             material = new THREE.ShaderMaterial({
                 name: 'City river night water',
                 glslVersion: THREE.GLSL3,
@@ -101,11 +103,21 @@ export function applyCityRiverWater(city: THREE.Object3D): void {
             });
             const water = material;
             material.onBeforeRender = () => {
-                time.value = (performance.now() - startedAt) * 0.001;
+                if (!ticked) time.value = (performance.now() - startedAt) * 0.001;
                 water.uniformsNeedUpdate = true;
             };
             materials.set(key, material);
         }
         mesh.material = material;
     }
+
+    const boats = mooredRiverBoats(city, animated);
+    const eye = new THREE.Vector3();
+    riverUpdates.set(city, (camera, seconds) => {
+        ticked = true;
+        time.value = seconds ?? (performance.now() - startedAt) * 0.001;
+        if (!boats.length) return;
+        camera.getWorldPosition(eye);
+        for (const animate of boats) animate(eye, time.value);
+    });
 }
