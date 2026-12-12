@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { riverBankAttribute } from './river-wave-geometry.mjs';
 import { authoredBoatReach, riverBoatRoute } from './river-boat-route.mjs';
 import { riverBoatSurface } from './river-boat-surface.mjs';
+import { buildBoatWake, finishAuthoredBoat } from './river-boat-style.mjs';
 
 const drift = 0.48;
 const shore = 0.31;
@@ -50,6 +51,7 @@ export function navigatingRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[
     if (!surfaces.length) return boats;
     const heightAt = riverBoatSurface(surfaces, riverVertexLift);
     const stillEye = new THREE.Vector3(10000, 10000, 10000);
+    const wakes: THREE.Mesh[] = [];
     city.traverse(boat => {
         const reach = authoredBoatReach(boat.name);
         if (!reach) return;
@@ -91,6 +93,10 @@ export function navigatingRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[
                 unfreeze.push(part);
             }
         });
+        const yacht = boat.name.endsWith('яхта');
+        finishAuthoredBoat(boat, yacht);
+        const wake = buildBoatWake(city, route, heightAt, rest, Math.abs(footprint.max.z), across - 0.6, yacht);
+        wakes.push(wake.mesh);
         let started = false;
         boats.push((camera, waterTime, trafficTime) => {
             if (!started) {
@@ -113,7 +119,9 @@ export function navigatingRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[
             heading.setFromAxisAngle(up, Math.atan2(-forward.z, forward.x));
             boat.quaternion.copy(parentInverse).multiply(heading).multiply(tilt.setFromEuler(angles));
             boat.updateMatrix();
+            wake.update(camera, waterTime, trafficTime, center);
         });
     });
+    if (wakes.length) city.add(...wakes);
     return boats;
 }
