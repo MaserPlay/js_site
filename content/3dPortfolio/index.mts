@@ -4,6 +4,7 @@ import { CityCameraController } from './camera.mjs';
 import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 import { prepareCityPrograms } from './city-shader-startup.mjs';
+import { installCityLightLoop } from './city-light-loop.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -61,6 +62,10 @@ export class Viewer extends EventTarget {
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight);
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            if (!renderer.extensions.has('KHR_parallel_shader_compile') &&
+                new URLSearchParams(location.search).get('stock-light-loop') !== '1') {
+                installCityLightLoop();
+            }
             // Camera controller integration developed with ChatGPT assistance.
             const controls = new OrbitControls(camera.clone(), renderer.domElement);
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
