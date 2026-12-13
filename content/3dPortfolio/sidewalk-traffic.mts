@@ -278,12 +278,14 @@ export class SidewalkTraffic {
     private readonly signaledCrossings: ReadonlySet<string>;
     private readonly reversedZebras = new Map<string, string>();
     private readonly staggeredZebras = new Map<string, string>();
+    private readonly yieldingUpperZebras = new Map<string, string>();
     private releaseDirection = new Set<string>();
     private readonly dischargingSidewalk = new Set<StreetAgent>();
     private readonly lowerExits = new WeakMap<StreetAgent, Footpath>();
     private readonly yieldingEastQueue = new Set<StreetAgent>();
     private readonly stalledInCrossing = new WeakMap<StreetAgent, number>();
     private readonly exitFlow = new Set<StreetAgent>();
+    private readonly upperDepartures = new WeakMap<StreetAgent, {edge: string, depth: number}>();
     private readonly givingWayToExit = new Set<StreetAgent>();
     private readonly protectedCrossingLanes: CrossingLane[] = [];
     private continuousLowerEntry = false;
@@ -292,6 +294,7 @@ export class SidewalkTraffic {
     private readonly greenApproachWait = new WeakMap<StreetAgent, { crossing: string; seconds: number; tick: number }>();
     private approachTick = 0;
     private readonly yieldingTaper = new Set<StreetAgent>();
+    private readonly upperBacking = new WeakMap<StreetAgent, { edge: string; id: string; target: number; seconds: number; }>();
     private readonly visualYaws = new WeakMap<StreetAgent, number>();
     private readonly blockedVisitors = new WeakMap<StreetAgent, number>();
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
@@ -383,6 +386,13 @@ export class SidewalkTraffic {
                 this.staggeredZebras.set(lowerInner.edge.id, lowerOuter.edge.id);
                 this.staggeredZebras.set(lowerOuter.edge.id, lowerInner.edge.id);
             }
+        }
+        // In the surveyed Stage1 scene the upper curbs share receiving pavement.
+        // Reuse only the demand to yield, never the lower pair's admission/discharge class.
+        const [upperA, upperB] = ['edge.avenue.pedestrian.inner.top', 'edge.avenue.pedestrian.outer.top'];
+        if (network.citySha256 === surveyedCity && this.surface && this.priorityCrossings.size === 8 && [upperA, upperB].every(id => paired.has(id) && this.signaledCrossings.has(id))) {
+            this.yieldingUpperZebras.set(upperA,upperB);
+            this.yieldingUpperZebras.set(upperB,upperA);
         }
         for (const path of this.paths.values()) {
             if (path.edge.kind !== 'sidewalk') continue;
@@ -690,6 +700,12 @@ export class SidewalkTraffic {
         this.exitFlow.clear();
         this.givingWayToExit.clear();
         this.protectedCrossingLanes.length = 0;
+        for (const agent of this.agents) {
+            const claim = this.upperDepartures.get(agent);
+            if (!claim) continue;
+            if (claim.edge !== agent.edgeId || agent.distance >= claim.depth) this.upperDepartures.delete(agent);
+            else this.exitFlow.add(agent);
+        }
         const front = new Map<string, { actor: StreetAgent; path: Footpath; end: number; blocked: boolean }>();
         for (const actor of this.agents) {
             const path = this.paths.get(actor.edgeId)!;
@@ -730,7 +746,7 @@ export class SidewalkTraffic {
                 const incoming = this.paths.get(other.edgeId)!;
                 const nextIn = this.nextForAgent(incoming, other);
                 const approaching = nextIn?.edge.kind === 'crosswalk' && incoming.length - other.distance < 3.25;
-                const visitor = this.portalStops.has(other.edgeId);
+                const visitor = this.portalStops.has(other.edgeId) || (this.yieldingUpperZebras.has(path.edge.id) && this.activeVisits.has(other));
                 if (!visitor && !approaching) continue;
                 const clearance = Math.min(...sections.map(l => landingClearance(pose, other, l, actor)));
                 if (clearance >= 1.4) continue;
@@ -811,7 +827,7 @@ export class SidewalkTraffic {
             // Pair only the same marked zebra, either exactly reversible or
             // the separately surveyed staggered curb turns of the lower avenue.
             const exact = crossing !== undefined && this.reversedZebras.has(crossing);
-            const opposite = crossing ? this.staggeredZebras.get(crossing) : undefined;
+            const opposite = crossing ? this.staggeredZebras.get(crossing) ?? this.yieldingUpperZebras.get(crossing) : undefined;
             const delay = exact ? .30 : .60;
             if (!crossing || (!exact && !opposite) || !this.signaledCrossings.has(crossing) ||
                 remaining > agent.halfLength + 0.21 || !this.mayCross(crossing)) {
@@ -880,12 +896,25 @@ export class SidewalkTraffic {
     private requestOpenCrossingApproaches(step: number): void {
         const tick = ++this.approachTick;
         this.yieldingTaper.clear();
+        for (const agent of this.agents) {
+            const back = this.upperBacking.get(agent);
+            if (!back) continue;
+            if (agent.edgeId !== back.edge || agent.crossing || this.clearing.has(agent)) { this.upperBacking.delete(agent); continue; }
+            back.seconds = Math.max(0, back.seconds - step);
+            if (back.seconds > 0 && this.mayCross(back.id) && agent.distance > back.target) this.yieldingTaper.add(agent);
+        }
         const leaders = new Map<string, { agent: StreetAgent; path: Footpath; span: Crossing; remaining: number }>();
         for (const agent of this.agents) {
             const path = this.paths.get(agent.edgeId)!;
             if (agent.crossing || this.clearing.has(agent) || path.edge.kind !== 'sidewalk' || this.portalStops.has(agent.edgeId)) continue;
-            const span = path.crossings.find(c => c.start >= agent.distance && c.start - agent.distance <= 2.45 &&
+            const nearMark = path.crossings.find(c => c.start >= agent.distance && c.start - agent.distance <= 2.45 &&
                 this.reversedZebras.has(c.id) && this.mayCross(c.id));
+            const outbound = !nearMark && this.yieldingUpperZebras.size && path.length - agent.distance <= 3.2
+                ? this.nextForAgent(path, agent) : undefined;
+            const upper = outbound && this.yieldingUpperZebras.has(outbound.edge.id) &&
+                path.length - agent.distance <= 3.2 ? this.zebraLandings.get(outbound.edge.id) : undefined;
+            const span = nearMark ?? (upper && outbound && this.canEnter(agent, outbound.edge.id, upper)
+                ? { id: outbound.edge.id, start: path.length, end: path.length, landing: upper } : undefined);
             if (!span) continue;
             const remaining = span.start - agent.distance;
             if (remaining < agent.halfLength + 0.55) continue;
@@ -897,7 +926,12 @@ export class SidewalkTraffic {
             const end = Math.min(position + 1.25, span.start - agent.halfLength - 0.32);
             if (end - position < 0.40) continue;
             // Keep the entire request on the near pavement, clear of the curb.
-            const approach = { approach: path.pose(position), curb: path.pose((position + end) / 2), pavement: path.pose(end) };
+            const lane = (distance: number) => {
+                if (!this.yieldingUpperZebras.has(span.id)) return path.pose(distance);
+                const [lo, hi] = path.bounds(distance, agent.radius);
+                return path.pose(distance, clip(agent.offset, lo, hi));
+            };
+            const approach = { approach: lane(position), curb: lane((position + end) / 2), pavement: lane(end) };
             let blocked = false;
             for (const [other, pose] of this.positions) {
                 if (other !== agent && !this.reservedLandings.has(other) && landingClearance(pose, other, approach, agent) < 1.02) {
@@ -911,6 +945,12 @@ export class SidewalkTraffic {
             this.greenApproachWait.set(agent, { crossing: span.id, seconds, tick });
             if (seconds >= 0.45) {
                 this.yieldRequests.set(agent, [approach]);
+                // A short retreat gives both squeezed sidewalk users room to pass.
+                // Limit it to one attempt per approach; never sweep a settled queue.
+                if (this.yieldingUpperZebras.has(span.id) && !this.upperBacking.has(agent) && span.start - position < 3.2 && span.start - position > 1.8) {
+                    this.upperBacking.set(agent, { edge: agent.edgeId, id: span.id, target: Math.max(0, agent.distance - .62), seconds: 2.4 });
+                    this.yieldingTaper.add(agent);
+                }
                 // The verified W.0 taper can wedge two bodies side by side
                 // even with a clear far exit. Let the following part of this
                 // queue make a short backstep first; never reserve the street
@@ -1102,7 +1142,12 @@ export class SidewalkTraffic {
                 Math.hypot(p.x - here.x, p.z - here.z) < 2.4);
         const approach = committed ? agent.pace : Math.min(agent.pace,
             braking ? Math.min(remaining * 5, Math.sqrt(2 * 1.15 * remaining)) : remaining * 5);
-        const advance = Math.min(limit, start + approach * delta);
+        const upperHold = this.upperBacking.get(agent);
+        const receivingOpposite = upperHold?.id === 'edge.avenue.pedestrian.outer.top' ? 'edge.avenue.pedestrian.inner.west' : 'edge.avenue.pedestrian.outer.east';
+        const holdingPocket = !!upperHold && this.mayCross(upperHold.id) && start <= upperHold.target + .04 &&
+            this.agents.some(other => other !== agent && other.edgeId === receivingOpposite && other.distance < 3.5 &&
+                Math.hypot(this.positions.get(other)!.x - here.x,this.positions.get(other)!.z - here.z) < 3.2);
+        const advance = holdingPocket ? start : Math.min(limit, start + approach * delta);
         const [left, right] = path.bounds(advance, agent.radius);
         const travelYaw = path.pose(start).yaw;
         const lateralSpeed = agent.kind === 'walk' ? 0.78 : 0.6;
@@ -1111,7 +1156,17 @@ export class SidewalkTraffic {
         // Steer toward the narrowing before reaching it, rather than getting pinned
         // against its edge and missing an otherwise clear green phase.
         const [aimLeft, aimRight] = nearZebra ? path.bounds(Math.min(path.length, advance + 0.8), agent.radius) : [left, right];
-        const naturalOffset = aimLeft + (aimRight - aimLeft) * preferred;
+
+        const upperWest = path.edge.id === 'edge.avenue.pedestrian.outer.west' ||
+            path.edge.id === 'edge.avenue.pedestrian.inner.west';
+        const upperEast = path.edge.id === 'edge.avenue.pedestrian.inner.east' ||
+            path.edge.id === 'edge.avenue.pedestrian.outer.east';
+        const upperIncoming = path.edge.id === 'edge.avenue.pedestrian.outer.west' ||
+            path.edge.id === 'edge.avenue.pedestrian.inner.east';
+        const upperDepth = upperIncoming ? path.length - start : start;
+        const upperLane = this.yieldingUpperZebras.size > 0 && (upperWest || upperEast)
+            ? clip((7 - upperDepth) / 2.5, 0, 1) : 0;
+        const naturalOffset = (aimLeft + (aimRight - aimLeft) * preferred) * (1 - upperLane);
         const band = agent.crossing?.band && agent.kind === 'walk' && onCrossing;
         const [bandLeft, bandRight] = pedestrianBand(agent.radius);
         const bodyOffset = agent.side < -.03 ? bandLeft : bandRight;
@@ -1120,7 +1175,7 @@ export class SidewalkTraffic {
         const sidestepOnStripe = !!band && (this.stalledInCrossing.get(agent) ?? 0) >= .19;
         const freeTarget = band ? clip(sidestepOnStripe ? 0 : bodyOffset, left, right) :
             (path.edge.kind === 'crosswalk' || agent.crossing ? 0 :
-                (holdingBank ? bankTarget : naturalOffset) * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1));
+                (holdingBank && !upperLane ? bankTarget : naturalOffset) * (visit ? clip((visit.at - start) / 1.4, 0, 1) : 1));
         const neighbors: { other: StreetAgent; position: StreetPose }[] = [];
         for (const [other, position] of this.positions) {
             if (other !== agent && Math.abs(position.y - here.y) < 0.55 &&
@@ -1151,7 +1206,7 @@ export class SidewalkTraffic {
             !committed && path.edge.kind === 'sidewalk' && start > 0.8)
             steps.push(-(yieldingEastQueue ? retreatSpeed : .45) * delta);
         const yieldingTaper = this.yieldingTaper.has(agent) && !committed;
-        if (yieldingTaper) steps.push(-.40 * delta, -.20 * delta, -.07 * delta);
+        if (yieldingTaper && !holdingPocket) steps.push(-.40 * delta, -.20 * delta, -.07 * delta);
         if (yieldingEastQueue) steps.push(-.22 * delta, -.1 * delta);
         if (yieldingToCrossing) steps.push(-.05 * delta);
         const draining = this.dischargingSidewalk.has(agent) || this.exitFlow.has(agent);
@@ -1183,10 +1238,11 @@ export class SidewalkTraffic {
                     const after = landingClearance(there, agent, landing, visitor);
                     score += 3.25 * (Math.min(1.22, after) - room) / delta;
                 }
-                if (towardBank)
+                if (upperLane) score += 1.8 * upperLane * (Math.abs(agent.offset) - Math.abs(lateral)) / delta;
+                if (towardBank && !upperLane)
                     score += 3.2 * (Math.abs(agent.offset - bankTarget) - Math.abs(lateral - bankTarget)) / delta;
                 if (!yieldingEastQueue && !advancingIntoGreen &&
-                    !towardBank && !yieldLandings.length && nearZebra && forwardSpeed < 0.25) score -= 1.2 * Math.abs(lateral - agent.offset) / delta;
+                    !towardBank && !upperLane && !yieldLandings.length && nearZebra && forwardSpeed < 0.25) score -= 1.2 * Math.abs(lateral - agent.offset) / delta;
                 for (const { other, position } of neighbors) {
                     const lateralGap = agent.radius + other.radius + 0.06;
                     const foreGap = agent.halfLength + other.halfLength + 0.12;
@@ -1276,6 +1332,7 @@ export class SidewalkTraffic {
         if (path.edge.kind === 'crosswalk') {
             const landing = this.landingForAgent(path, agent);
             if (landing) this.clearing.set(agent, { id: path.edge.id, landing });
+            if (this.yieldingUpperZebras.has(path.edge.id) && next.edge.kind === 'sidewalk') this.upperDepartures.set(agent, {edge:next.edge.id,depth:Math.min(2.4,next.length)});
         }
         agent.edgeId = next.edge.id;
         agent.distance = 0;

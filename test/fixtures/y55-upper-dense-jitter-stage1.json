@@ -1,0 +1,999 @@
+{
+  "export": "astra-stage1",
+  "seed": 23,
+  "diagnostic": "Fresh dense all-green jitter, seed 23 / 44 pedestrians: inner upper zebra stays obstructed for more than 100 simulated seconds. Waiting begins before the incident snapshot is captured.",
+  "run": {
+    "mode": "open",
+    "count": 44,
+    "seconds": 165,
+    "fps": "jitter",
+    "speed": 1
+  },
+  "incidents": [
+    {
+      "kind": "stopped-on-zebra",
+      "key": "edge.avenue.pedestrian.inner.top",
+      "firstSeen": 48.272,
+      "seconds": 118.856,
+      "actorId": 11,
+      "snapshot": [
+        {
+          "id": 1,
+          "kind": "scooter",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 4.378,
+          "offset": -0.16,
+          "speed": 0,
+          "heading": 1.571,
+          "position": [
+            5.16,
+            0.16,
+            -29.628
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 2.7760000000000002,
+          "radius": 0.34,
+          "halfLength": 0.69,
+          "side": 0.41999999999999993,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 2,
+          "kind": "scooter",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 43.816,
+          "offset": -0.996,
+          "speed": 0,
+          "heading": 0,
+          "position": [
+            5.004,
+            0.16,
+            -32.272
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 2.548,
+          "radius": 0.34,
+          "halfLength": 0.69,
+          "side": -0.33999999999999997,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 3,
+          "kind": "walk",
+          "edge": "edge.walk.s1.E.spine.0",
+          "distance": 25.662,
+          "offset": 0,
+          "speed": 1.047,
+          "heading": 0,
+          "position": [
+            4.59,
+            0.16,
+            31.681
+          ],
+          "motion": "advance",
+          "next": "edge.walk.s1.E.73.1",
+          "pace": 1.0472000000000001,
+          "radius": 0.2733,
+          "halfLength": 0.3,
+          "side": -0.62,
+          "velocity": [
+            0,
+            1.047
+          ],
+          "routeLength": 73.749,
+          "directedRoute": {
+            "edges": [
+              "edge.walk.s1.E.spine.0",
+              "edge.walk.s1.E.73.1",
+              "edge.walk.s1.E.73.0",
+              "edge.walk.s1.E.spine.1",
+              "edge.walk.s1.E.apron.1",
+              "edge.y0.crosswalk.E.1",
+              "edge.walk.s1.E.to24.0",
+              "edge.walk.s1.E.to24.1",
+              "edge.y0.crosswalk.E.0",
+              "edge.walk.s1.E.apron.0"
+            ],
+            "repeat": true
+          }
+        },
+        {
+          "id": 4,
+          "kind": "walk",
+          "edge": "edge.walk.s1.W.spine.1",
+          "distance": 59.963,
+          "offset": 0,
+          "speed": 1.591,
+          "heading": 3.142,
+          "position": [
+            -4.59,
+            0.16,
+            19.805
+          ],
+          "motion": "advance",
+          "next": "edge.walk.s1.W.access.1",
+          "pace": 1.5910699101,
+          "radius": 0.3165623792125,
+          "halfLength": 0.3,
+          "side": 0.6160679775000002,
+          "velocity": [
+            0,
+            -1.591
+          ],
+          "routeLength": 64.31,
+          "directedRoute": {
+            "edges": [
+              "edge.walk.s1.W.spine.1",
+              "edge.walk.s1.W.access.1",
+              "edge.walk.s1.W.access.0",
+              "edge.walk.s1.W.spine.0",
+              "edge.y85back.crosswalk.W.0",
+              "edge.walk.s1.W.south.0",
+              "edge.walk.s1.W.south.1",
+              "edge.y85back.crosswalk.W.1"
+            ],
+            "repeat": true
+          }
+        },
+        {
+          "id": 5,
+          "kind": "walk",
+          "edge": "trip:itinerary:building-loop:target.01.goal:target.02.goal:target.01.goal",
+          "distance": 57.026,
+          "offset": 0,
+          "speed": 1.255,
+          "heading": 3.142,
+          "position": [
+            7.4,
+            0.918,
+            -29.572
+          ],
+          "motion": "advance",
+          "pace": 1.2549398202000002,
+          "radius": 0.289824758425,
+          "halfLength": 0.3,
+          "side": -0.14786404499999994,
+          "velocity": [
+            0,
+            -1.255
+          ],
+          "routeLength": 76.076
+        },
+        {
+          "id": 6,
+          "kind": "walk",
+          "edge": "trip:walk.portal.south-riverbank.1:walk.portal.north-riverbank.1",
+          "distance": 908.981,
+          "offset": 0,
+          "speed": 0.919,
+          "heading": -3.079,
+          "position": [
+            -91.738,
+            0.35,
+            -108.803
+          ],
+          "motion": "advance",
+          "pace": 0.9188097303,
+          "radius": 0.2630871376375,
+          "halfLength": 0.3,
+          "side": -0.9117960675000001,
+          "velocity": [
+            -0.057,
+            -0.917
+          ],
+          "routeLength": 1750.043
+        },
+        {
+          "id": 7,
+          "kind": "walk",
+          "edge": "trip:walk.portal.south-riverbank.2:walk.portal.north-riverbank.2",
+          "distance": 937.273,
+          "offset": 0,
+          "speed": 1.463,
+          "heading": 3.142,
+          "position": [
+            -59.8,
+            0.35,
+            -135.68
+          ],
+          "motion": "advance",
+          "pace": 1.4626796404000002,
+          "radius": 0.30634951685,
+          "halfLength": 0.3,
+          "side": 0.3242719100000002,
+          "velocity": [
+            0,
+            -1.463
+          ],
+          "routeLength": 1750.953
+        },
+        {
+          "id": 8,
+          "kind": "walk",
+          "edge": "trip:walk.portal.west-district-south.2:walk.portal.west-district-north.1",
+          "distance": 54.231,
+          "offset": 0,
+          "speed": 1.127,
+          "heading": 3.142,
+          "position": [
+            -150.2,
+            0.16,
+            -23.752
+          ],
+          "motion": "advance",
+          "pace": 1.1265495505000003,
+          "radius": 0.27961189606250003,
+          "halfLength": 0.3,
+          "side": -0.4396601124999995,
+          "velocity": [
+            0,
+            -1.127
+          ],
+          "routeLength": 232.651
+        },
+        {
+          "id": 9,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 45.334,
+          "offset": 0.142,
+          "speed": 0,
+          "heading": 3.142,
+          "position": [
+            6.142,
+            0.16,
+            -30.754
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.6704194606,
+          "radius": 0.322874275275,
+          "halfLength": 0.3,
+          "side": 0.7964078649999999,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 10,
+          "kind": "walk",
+          "edge": "visit.east-promenade",
+          "distance": 3.292,
+          "offset": -0.152,
+          "speed": 1.385,
+          "heading": -1.143,
+          "position": [
+            6.886,
+            0.296,
+            -62.233
+          ],
+          "motion": "advance",
+          "pace": 1.334289370700001,
+          "radius": 0.2961366544875001,
+          "halfLength": 0.3,
+          "side": 0.03247584250000202,
+          "velocity": [
+            -1.26,
+            0.574
+          ],
+          "routeLength": 4.247
+        },
+        {
+          "id": 11,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.top",
+          "distance": 10.301,
+          "offset": 0,
+          "speed": 0,
+          "heading": -0.949,
+          "position": [
+            -4.914,
+            0.172,
+            -75.283
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.inner.west",
+          "pace": 0.9981592808000006,
+          "radius": 0.26939903370000007,
+          "halfLength": 0.3,
+          "side": -0.7314561799999986,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 10.855
+        },
+        {
+          "id": 12,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 5.606,
+          "offset": 1.452,
+          "speed": 0,
+          "heading": -2.801,
+          "position": [
+            3.548,
+            0.16,
+            -30.856
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 1.5420291909000003,
+          "radius": 0.31266141291250005,
+          "halfLength": 0.3,
+          "side": 0.5046117975000008,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 13,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 43.945,
+          "offset": -2.079,
+          "speed": 0,
+          "heading": -1.571,
+          "position": [
+            3.921,
+            0.16,
+            -32.142
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.2058991010000009,
+          "radius": 0.2859237921250001,
+          "halfLength": 0.3,
+          "side": -0.25932022499999796,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 14,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 42.13,
+          "offset": -0.601,
+          "speed": 0,
+          "heading": 0,
+          "position": [
+            5.399,
+            0.16,
+            -33.958
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.7497690111000006,
+          "radius": 0.32918617133750006,
+          "halfLength": 0.3,
+          "side": 0.9767477525000015,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 15,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 33.986,
+          "offset": -0.121,
+          "speed": 1.079,
+          "heading": 3.142,
+          "position": [
+            5.121,
+            0.16,
+            -59.192
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "crosswalk": "edge.y55.crosswalk.E.0",
+          "crosswalkState": "crossing",
+          "pace": 1.0775088312999994,
+          "radius": 0.27571092976249995,
+          "halfLength": 0.3,
+          "side": -0.5511162925000015,
+          "velocity": [
+            -0.062,
+            -1.078
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 16,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.west",
+          "distance": 50.292,
+          "offset": 0.529,
+          "speed": 0,
+          "heading": 3.139,
+          "position": [
+            -6.529,
+            0.174,
+            -74.204
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.top",
+          "pace": 1.6213787414000007,
+          "radius": 0.3189733089750001,
+          "halfLength": 0.3,
+          "side": 0.6849516850000015,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 17,
+          "kind": "walk",
+          "edge": "visit.exposition-garden",
+          "distance": 77.619,
+          "offset": 0.42,
+          "speed": 0,
+          "heading": 0,
+          "position": [
+            -5.58,
+            0.16,
+            -75.088
+          ],
+          "motion": "no-progress",
+          "pace": 1.2852486515000003,
+          "radius": 0.29223568818750006,
+          "halfLength": 0.3,
+          "side": -0.07898033749999911,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 78.507
+        },
+        {
+          "id": 18,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.west",
+          "distance": 6.839,
+          "offset": -0.384,
+          "speed": 0.949,
+          "heading": 0.015,
+          "position": [
+            -5.384,
+            0.16,
+            -67.911
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.bottom",
+          "pace": 0.9491185616000002,
+          "radius": 0.26549806740000004,
+          "halfLength": 0.3,
+          "side": -0.8429123599999997,
+          "velocity": [
+            0.014,
+            0.949
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 19,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 5,
+          "offset": -0.371,
+          "speed": 1.871,
+          "heading": 0.43,
+          "position": [
+            5.629,
+            0.16,
+            -71.05
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.7007282919000009,
+          "radius": 0.3252852050375001,
+          "halfLength": 0.3,
+          "side": 0.8652915725000021,
+          "velocity": [
+            0.78,
+            1.701
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 20,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.west",
+          "distance": 28.066,
+          "offset": -0.021,
+          "speed": 1.444,
+          "heading": -0.334,
+          "position": [
+            -5.021,
+            0.16,
+            -46.728
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.bottom",
+          "pace": 1.3645982020000007,
+          "radius": 0.29854758425000005,
+          "halfLength": 0.3,
+          "side": 0.10135955000000152,
+          "velocity": [
+            -0.474,
+            1.365
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 21,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 5.705,
+          "offset": -0.008,
+          "speed": 0,
+          "heading": 2.279,
+          "position": [
+            5.008,
+            0.16,
+            -30.955
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 1.0284681121000003,
+          "radius": 0.2718099634625,
+          "halfLength": 0.3,
+          "side": -0.6625724724999991,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 22,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 44.644,
+          "offset": -1.452,
+          "speed": 0,
+          "heading": 3.142,
+          "position": [
+            4.548,
+            0.16,
+            -31.444
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.5723380222000003,
+          "radius": 0.315072342675,
+          "halfLength": 0.3,
+          "side": 0.5734955050000003,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 23,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 43.921,
+          "offset": 0.177,
+          "speed": 0,
+          "heading": 1.571,
+          "position": [
+            6.177,
+            0.16,
+            -32.166
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.2362079323,
+          "radius": 0.2883347218875,
+          "halfLength": 0.3,
+          "side": -0.19043651750000024,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 24,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 46.185,
+          "offset": -1.203,
+          "speed": 0.9,
+          "heading": 3.142,
+          "position": [
+            6.203,
+            0.174,
+            -71.391
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 0.9000778423999997,
+          "radius": 0.2615971011,
+          "halfLength": 0.3,
+          "side": -0.9543685400000008,
+          "velocity": [
+            0,
+            -0.9
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 25,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 0.048,
+          "offset": 0.003,
+          "speed": 1.446,
+          "heading": -3.083,
+          "position": [
+            4.997,
+            0.16,
+            -25.298
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "crosswalk": "edge.avenue.pedestrian.inner.bottom",
+          "crosswalkState": "leaving",
+          "pace": 1.443947752500001,
+          "radius": 0.3048594803125001,
+          "halfLength": 0.3,
+          "side": 0.28169943750000215,
+          "velocity": [
+            -0.084,
+            -1.444
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 26,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 42.893,
+          "offset": -2.087,
+          "speed": 0,
+          "heading": 0,
+          "position": [
+            3.913,
+            0.16,
+            -33.194
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.1078176626000007,
+          "radius": 0.27812185952500007,
+          "halfLength": 0.3,
+          "side": -0.48223258499999844,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 27,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 44.627,
+          "offset": 0.144,
+          "speed": 0,
+          "heading": 1.571,
+          "position": [
+            6.144,
+            0.16,
+            -31.46
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.6516875727000035,
+          "radius": 0.3213842387375003,
+          "halfLength": 0.3,
+          "side": 0.7538353925000081,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 28,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 5.001,
+          "offset": 0.844,
+          "speed": 0,
+          "heading": -1.048,
+          "position": [
+            4.156,
+            0.16,
+            -30.251
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 0.979427392900003,
+          "radius": 0.2679089971625003,
+          "halfLength": 0.3,
+          "side": -0.7740286524999931,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 29,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 44.638,
+          "offset": -0.54,
+          "speed": 0,
+          "heading": 3.142,
+          "position": [
+            5.46,
+            0.16,
+            -31.45
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.5232973030000028,
+          "radius": 0.31117137637500025,
+          "halfLength": 0.3,
+          "side": 0.46203932500000633,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 30,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.bottom",
+          "distance": 7.843,
+          "offset": 0,
+          "speed": 1.731,
+          "heading": 1.571,
+          "position": [
+            2.481,
+            0.012,
+            -24.65
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.east",
+          "pace": 1.7310371232000024,
+          "radius": 0.3276961348000002,
+          "halfLength": 0.3,
+          "side": 0.9341752800000052,
+          "velocity": [
+            1.731,
+            0
+          ],
+          "routeLength": 10.855
+        },
+        {
+          "id": 31,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 45.537,
+          "offset": 0.524,
+          "speed": 1.395,
+          "heading": 3.142,
+          "position": [
+            4.476,
+            0.16,
+            -70.743
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 1.394907033300002,
+          "radius": 0.3009585140125002,
+          "halfLength": 0.3,
+          "side": 0.17024325750000457,
+          "velocity": [
+            0,
+            -1.395
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 32,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 44.651,
+          "offset": -2.091,
+          "speed": 0,
+          "heading": 3.142,
+          "position": [
+            3.909,
+            0.16,
+            -31.437
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.0587769434000018,
+          "radius": 0.27422089322500015,
+          "halfLength": 0.3,
+          "side": -0.593688764999996,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 33,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.east",
+          "distance": 42.819,
+          "offset": 0.148,
+          "speed": 0,
+          "heading": 0,
+          "position": [
+            6.148,
+            0.16,
+            -33.269
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.bottom",
+          "pace": 1.6026468535000014,
+          "radius": 0.31748327243750013,
+          "halfLength": 0.3,
+          "side": 0.6423792125000034,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 34,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.west",
+          "distance": 2.771,
+          "offset": -0.193,
+          "speed": 1.329,
+          "heading": 0.308,
+          "position": [
+            -5.193,
+            0.16,
+            -71.979
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.bottom",
+          "pace": 1.2665167636000012,
+          "radius": 0.2907456516500001,
+          "halfLength": 0.3,
+          "side": -0.12155280999999718,
+          "velocity": [
+            0.403,
+            1.267
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 35,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.west",
+          "distance": 51.217,
+          "offset": 0.199,
+          "speed": 0,
+          "heading": 3.139,
+          "position": [
+            -6.199,
+            0.16,
+            -75.129
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.top",
+          "pace": 1.1381264939000035,
+          "radius": 0.2805327892875003,
+          "halfLength": 0.3,
+          "side": -0.41334887749999183,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        },
+        {
+          "id": 36,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.west",
+          "distance": 4.164,
+          "offset": 0.905,
+          "speed": 1.854,
+          "heading": 0.434,
+          "position": [
+            -4.095,
+            0.16,
+            -70.586
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.bottom",
+          "pace": 1.6819964040000035,
+          "radius": 0.3237951685000003,
+          "halfLength": 0.3,
+          "side": 0.8227191000000076,
+          "velocity": [
+            0.78,
+            1.682
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 37,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.inner.east",
+          "distance": 0.85,
+          "offset": 0.031,
+          "speed": 1.347,
+          "heading": -3.095,
+          "position": [
+            4.969,
+            0.16,
+            -26.1
+          ],
+          "motion": "advance",
+          "next": "edge.avenue.pedestrian.inner.top",
+          "pace": 1.3458663141000031,
+          "radius": 0.29705754771250026,
+          "halfLength": 0.3,
+          "side": 0.058787077500007,
+          "velocity": [
+            -0.063,
+            -1.346
+          ],
+          "routeLength": 49.544
+        },
+        {
+          "id": 38,
+          "kind": "walk",
+          "edge": "edge.avenue.pedestrian.outer.west",
+          "distance": 48.587,
+          "offset": -1.797,
+          "speed": 0,
+          "heading": 3.139,
+          "position": [
+            -4.203,
+            0.16,
+            -72.499
+          ],
+          "motion": "no-progress",
+          "next": "edge.avenue.pedestrian.outer.top",
+          "pace": 1.5536061343000025,
+          "radius": 0.3135823061375002,
+          "halfLength": 0.3,
+          "side": 0.5309230325000058,
+          "velocity": [
+            0,
+            0
+          ],
+          "routeLength": 52.138
+        }
+      ]
+    }
+  ]
+}

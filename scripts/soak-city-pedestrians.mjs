@@ -3,6 +3,7 @@
 // CITY_SOAK_REPLAY=test/fixtures/west-y55-queue-stage1.json replays the saved crowd in 'open' mode.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import { observeApproachProgress } from './pedestrian-approach-progress.mjs';
 import { Box3, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -182,7 +183,8 @@ function inspect() {
         if (!ids.has(a)) ids.set(a,++serial);
         const p = walk.paths.get(a.edgeId);
         const cross = a.crossing?.id ?? (p.edge.kind === 'crosswalk' ? a.edgeId : undefined);
-        const wait = approach(a)?.id;
+        const intent = approach(a);
+        const wait = intent?.id;
         const valid = a.distance >= -1e-5 && a.distance <= p.length + 1e-5;
         let s = tracking.get(a);
         const pose = poses[i];
@@ -200,6 +202,15 @@ function inspect() {
         }
         if (s.wait !== wait) { s.wait = wait; s.green = 0; }
         if (open && !paused) s.green += dt;
+        s.approach = observeApproachProgress(s.approach, open && !paused
+            ? {edge:a.edgeId,zebra:wait,clock,along:a.distance} : undefined);
+        if (s.approach?.oscillating) {
+            const {started, initial, forward, backward, switches} = s.approach;
+            record('oscillating-on-green',wait,clock-started,a,{
+                zebra:wait, remaining:round(intent.remaining), shifts:{forward:round(forward),
+                    backward:round(backward), net:round(a.distance-initial), reversals:switches},
+            });
+        }
         s.cross = cross;
         const inRoad = p.edge.kind === 'crosswalk' ? a.distance>.45&&a.distance<p.length-.3 :
             a.crossing && a.distance>a.crossing.start+.35 && a.distance<a.crossing.end-.28;
@@ -279,8 +290,11 @@ try {
     globalThis.fetch = localFetch;
 }
 const incidents = [...report.values()];
+const windows = [...greenWindows, ...currentGreens.values()];
+const admissionsByCrossing = Object.create(null);
+for (const {id,admissions:actors} of windows) admissionsByCrossing[id] = (admissionsByCrossing[id] ?? 0) + actors.length;
 const result = { mode, export: useStage ? 'astra-stage1' : 'original', seed:+seed, count:+count, seconds:round(clock), fps, speed:+rate,
-    replay: replayIncident?.key, admissions, finishes, incidents, greenWindows: [...greenWindows, ...currentGreens.values()] };
+    replay: replayIncident?.key, admissions, finishes, admissionsByCrossing, incidents, greenWindows: windows };
 if (output) writeFileSync(output, JSON.stringify(result,null,2)+'\n');
 console.log(JSON.stringify({...result, greenWindows: result.greenWindows.length, incidents:incidents.map(({kind,key,seconds,firstSeen}) => ({kind,key,seconds,firstSeen}))}));
 if (incidents.length) process.exitCode = 1;
