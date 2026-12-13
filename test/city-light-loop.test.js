@@ -2,10 +2,10 @@
 const assert = require('node:assert/strict');
 
 describe('Compact city spot lighting', () => {
-    let T, compact, install;
+    let T, compact, compactRoom, install;
     before(async () => {
         T = await import('three');
-        ({compactStreetLightLoop: compact, installCityLightLoop: install} =
+        ({compactStreetLightLoop: compact, compactRoomPointLoop: compactRoom, installCityLightLoop: install} =
             await import('../node_modules/.city-tests/content/3dPortfolio/city-light-loop.mjs'));
     });
 
@@ -21,6 +21,20 @@ describe('Compact city spot lighting', () => {
         assert(result.includes('#else\n' + original.slice(spot, sun).trimEnd() + '\n#endif\n'));
         assert(result.startsWith(original.slice(0, spot)));
         assert(result.endsWith(original.slice(sun)));
+    });
+
+    it('also retains the original shadowed point-light path and the order of the spotlight code', () => {
+        const original = T.ShaderChunk.lights_fragment_begin;
+        const spots = compact(original);
+        const result = compactRoom(spots);
+        assert(result);
+        assert(result.includes('getPointLightInfo( pointLights[ roomIndex ], geometryPosition, directLight );'));
+        assert(result.includes('#if NUM_POINT_LIGHT_SHADOWS == 0'));
+        const point = spots.indexOf('#if ( NUM_POINT_LIGHTS > 0 )');
+        const spot = spots.indexOf('#if NUM_SPOT_LIGHT_MAPS == 0');
+        assert(spot > point && point >= 0);
+        assert(result.includes('#else\n' + spots.slice(point, spot).trimEnd() + '\n#endif\n'));
+        assert(result.endsWith(spots.slice(spot)));
     });
 
     it('does not patch an unrecognized source and installs at most once', () => {
