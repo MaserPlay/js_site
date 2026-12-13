@@ -4,6 +4,7 @@ import { fetchJson } from './utils.mjs';
 import { applyCityPavingPalette, loadCityPavingMaps, usesOriginalPavingExport } from './city-paving.mjs';
 import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import { applyCityRiverWater } from './city-river-water.mjs';
+import { applyCityGrass } from './city-grass.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit, installCityFog } from './city-fog.mjs';
 import type { Object3D } from 'three';
 import { prepareAstraSUV } from './vehicle-appearance.mjs';
@@ -111,6 +112,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     if (cityModel.scene) {
         if (gardenModel?.scene) cityModel.scene.add(gardenModel.scene);
         applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256, maps);
+        applyCityGrass(cityModel.scene);
         registerActorMotionPack(cityModel.scene, base, roadNetwork);
         applyCityRiverWater(cityModel.scene);
     }
