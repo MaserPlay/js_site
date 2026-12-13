@@ -51,7 +51,7 @@ void main() {
     float c = z * 4.93 + x * 1.84 + 1.64 * sin(u * 1.36 - v * 0.91) - t * 0.29;
     float d = z * 8.29 - u * 2.53 + 1.15 * sin(x * 2.53 + z * 1.72) + t * 0.31;
     float roughZone = 0.54 + 0.19 * turn + 0.16 * eddy + 0.14 * stretch;
-    float middle = full - smoothstep(25.5, 76.5, rangeEye);
+    float middle = full - smoothstep(29.5, 102.5, rangeEye);
     float fine = full - smoothstep(6.5, 26.5, rangeEye);
     float detail = sin(x * 5.13 + z * 16.8 + 1.43 * sin(c)) + 0.58 * sin(u * 8.11 - z * 24.7 + 1.53 * cos(d));
     float cap = cos(c) * (0.32 + roughZone * 0.68) + middle * 0.72 * sin(d) + fine * 0.43 * detail;
@@ -60,8 +60,12 @@ void main() {
     float chops = sin(11.13 * z - 7.12 * x + 1.26 * cos(c) + eddy * 1.83);
     float ripple = sin(41.47 * z - 18.39 * x + 1.62 * grain + detail - t * 1.24);
     float sparkle = 0.47 * middle * chops + fine * (0.54 * grain + 0.59 * ripple);
-    float lateral = 0.037 * sin(b) - 0.044 * cos(a) + 0.023 * cap + middle * 0.038 * cos(d) + 0.065 * sparkle;
-    float slope = 0.104 * sin(a) + 0.093 * cos(b) + 0.102 * cap + 0.061 * sparkle;
+    float alongSin = sin(a);
+    float alongCos = cos(a);
+    float crossSin = sin(b);
+    float crossCos = cos(b);
+    float lateral = 0.037 * crossSin - 0.044 * alongCos + 0.023 * cap + middle * 0.038 * cos(d) + 0.065 * sparkle;
+    float slope = 0.104 * alongSin + 0.093 * crossCos + 0.102 * cap + 0.061 * sparkle;
     // Feed the actual surface slopes into the Astra lighting as a soft detail.
     vec3 relief = normalize(cross(dFdx(vRiverWorld), dFdy(vRiverWorld)));
     float up = sign(relief.y);
@@ -73,18 +77,28 @@ void main() {
     float horizon = grazing * grazing;
     // From above, see larger quiet/ruffled patches rather than parallel bands.
     // Preserve the stronger slope response when looking along the river.
-    float overhead = smoothstep(0.51, 0.90, eye.y);
+    float overhead = smoothstep(0.36, 0.84, eye.y);
     float waveSheen = 0.46 + slope + 0.72 * lateral + 0.09 * turn;
-    float topSheen = 0.41 + 0.23 * drift + roughPatch * (slope * 0.37 + lateral * 0.29);
+    // Keep broad reflection folds visible from the orbit camera. Their faces
+    // are lit on one side with blue light and shaded on the other, while
+    // shorter ripples break their outlines instead of painting on white caps.
+    float fold = 0.64 * alongSin + 0.36 * crossCos;
+    float shortWave = 0.72 * cap + 0.28 * sparkle;
+    float crestFace = smoothstep(0.04, 0.55, fold * 0.46 + shortWave * 0.54 + lateral * 1.24);
+    float leeFace = smoothstep(0.09, 0.62, alongCos * 0.64 + crossSin * 0.36 + lateral);
+    float crestWeight = 0.31 + 0.69 * roughPatch;
+    float topSheen = 0.36 + 0.18 * drift + crestWeight * (slope * 0.91 + lateral * 0.96);
     float sheen = smoothstep(0.23, 0.78, mix(waveSheen, topSheen, overhead));
     vec3 deep = vec3(0.0028, 0.0076, 0.0173);
     vec3 steel = vec3(0.019, 0.044, 0.083);
     vec3 water = mix(deep, steel, sheen * (0.77 + 0.22 * horizon));
     water = water + vec3(0.009, 0.017, 0.029) * horizon;
+    water = water * (full - 0.21 * overhead * leeFace * crestWeight);
+    water = water + vec3(0.014, 0.039, 0.065) * overhead * crestFace * crestWeight;
     // Smooth capillary glints. No tile masks, threshold cut-outs or white foam.
     float glint = smoothstep(0.225, 0.41, slope + 0.062 * cap + 0.12 * sparkle) * mix(0.18 + 0.82 * roughZone, roughPatch * 0.51, overhead);
     water = water + vec3(0.063, 0.087, 0.117) * glint;
-    float skyShard = smoothstep(0.69, 0.98, 0.52 * cap + 0.67 * sparkle + 0.25 * sin(b));
+    float skyShard = smoothstep(0.69, 0.98, 0.52 * cap + 0.67 * sparkle + 0.25 * crossSin);
     water = water + vec3(0.031, 0.044, 0.063) * skyShard * (0.21 + 0.79 * horizon) * mix(full, roughPatch * 0.56, overhead);
     float lamps = cos(0.43 * along + 0.73 * sin(0.19 * along) + 0.89 * lateral + 0.38 * eddy + 0.084 * x);
     float amber = smoothstep(0.34, 0.98, bank) * smoothstep(0.44, 0.99, lamps);
