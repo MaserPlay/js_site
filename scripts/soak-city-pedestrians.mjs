@@ -82,8 +82,18 @@ function restore(queue) {
                 agent.crossing = {id:row.crosswalk, start:path.length, end:path.length, landing};
             } else if (landing) walk.clearing.set(agent,{id:row.crosswalk,landing});
         }
-        const circuit = astra?.circuits.find(c => c.includes(row.edge));
-        if (circuit) {
+        const directed = row.directedRoute;
+        const circuit = directed === undefined ? astra?.circuits.find(c => c.includes(row.edge)) : undefined;
+        if (directed !== undefined) {
+            if (!Array.isArray(directed.edges) || directed.edges[0] !== row.edge || typeof directed.repeat !== 'boolean')
+                throw Error('Replay directed route is invalid: ' + row.edge);
+            if (directed.edges.length === 1 && !directed.repeat) {
+                // In a finite route the current edge may already be its final one.
+                walk.explicitRoutes.set(agent, new Map([[row.edge, '']]));
+            } else if (!walk.setDirectedRoute(agent, directed.edges, directed.repeat)) {
+                throw Error('Replay directed route rejected: ' + row.edge);
+            }
+        } else if (circuit) {
             const i = circuit.indexOf(row.edge);
             if (!walk.setDirectedRoute(agent,[...circuit.slice(i),...circuit.slice(0,i)],true))
                 throw Error('Replay directed route rejected: ' + row.edge);
@@ -116,6 +126,22 @@ function approach(a) {
     if (next?.edge.kind === 'crosswalk' && path.length - a.distance <= 2.7)
         return { id: next.edge.id, remaining: path.length - a.distance };
 }
+// Serialize the actual chosen branch, not merely the edge on which we found the actor.
+function directedSnapshot(a) {
+    const route = walk.explicitRoutes.get(a);
+    if (!route) return;
+    const visited = new Set([a.edgeId]);
+    const edges = [a.edgeId];
+    for (let next = route.get(a.edgeId); next; next = route.get(next)) {
+        if (visited.has(next)) {
+            if (next !== a.edgeId) throw Error('Invalid directed loop in capture: ' + a.edgeId);
+            return { edges, repeat: true };
+        }
+        edges.push(next);
+        visited.add(next);
+    }
+    return { edges, repeat: false };
+}
 function snapshot(a) {
     const path = walk.paths.get(a.edgeId);
     if (!ids.has(a)) ids.set(a, ++serial);
@@ -129,7 +155,7 @@ function snapshot(a) {
         crosswalk: a.crossing?.id ?? walk.clearing.get(a)?.id,
         crosswalkState: a.crossing ? 'crossing' : walk.clearing.has(a) ? 'leaving' : undefined,
         pace: a.pace, radius: a.radius, halfLength: a.halfLength, side: a.side, velocity: [round(a.vx), round(a.vz)],
-        routeLength: round(path.length),
+        routeLength: round(path.length), directedRoute: directedSnapshot(a),
     };
 }
 function record(kind, key, score, actor, extra) {
