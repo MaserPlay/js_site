@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { cityFullFogDistance, installCityFog } from './city-fog.mjs';
 import { CityShadowMap } from './city-shadows.mjs';
+import { defaultCityGraphics, observeCityGraphics } from './city-quality.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 
 type Fixture = {
@@ -66,6 +67,7 @@ function streetFixtures(city: THREE.Object3D): Fixture[] {
 export class NightLighting {
     readonly usesHorizontalFog: boolean;
     private readonly shadows: CityShadowMap;
+    private graphics = defaultCityGraphics;
     private readonly streetLights: THREE.SpotLight[] = [];
     private readonly roomLights: THREE.PointLight[] = [];
     private readonly streetFixtures: Fixture[];
@@ -117,6 +119,13 @@ export class NightLighting {
             this.roomLights.push(light);
             lightRig.add(light);
         }
+        observeCityGraphics(scene, settings => {
+            if (this.graphics.street !== settings.street) this.lastFocus.setScalar(Infinity);
+            this.graphics = settings;
+            ambient.intensity = 0.55 * settings.ambient;
+            moon.intensity = 0.36 * settings.moon;
+            this.shadows.setQuality(settings);
+        });
     }
 
     update(focus: THREE.Vector3, inOverview: boolean): void {
@@ -129,7 +138,7 @@ export class NightLighting {
             for (let i = 0; i < this.streetLights.length; i++) {
                 const light = this.streetLights[i];
                 const { fixture } = nearest[i];
-                this.configureLight(light, fixture);
+                this.configureLight(light, fixture, this.graphics.street);
                 light.target.position.copy(fixture.position);
                 light.target.position.y -= 1;
             }
@@ -150,15 +159,15 @@ export class NightLighting {
         for (let i = 0; i < this.roomLights.length; i++) {
             const light = this.roomLights[i];
             const fixture = room?.fixtures[i];
-            if (fixture) this.configureLight(light, fixture);
+            if (fixture) this.configureLight(light, fixture, this.graphics.rooms);
             else light.intensity = 0;
         }
     }
 
-    private configureLight(light: THREE.PointLight | THREE.SpotLight, fixture: Fixture) {
+    private configureLight(light: THREE.PointLight | THREE.SpotLight, fixture: Fixture, intensityScale: number) {
         light.position.copy(fixture.position);
         light.color.copy(fixture.color);
-        light.intensity = fixture.intensity;
+        light.intensity = fixture.intensity * intensityScale;
         light.distance = fixture.distance;
     }
 }

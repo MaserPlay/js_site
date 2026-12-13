@@ -81,6 +81,47 @@
         </dd>
       </dl>
     </section>
+    <%# Live graphics controls and frame timing developed with ChatGPT assistance. %>
+    <details id="city-graphics" class="border rounded p-2 small">
+      <summary class="fw-semibold"><%= getLocale() === 'ru' ? 'Графика, свет и тени' : 'Graphics, light and shadows' %></summary>
+      <div class="d-grid gap-2 mt-2">
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= getLocale() === 'ru' ? 'Качество' : 'Quality' %>
+          <select data-city-auto class="form-select form-select-sm w-auto">
+            <option value="auto"><%= getLocale() === 'ru' ? 'Авто' : 'Auto' %></option>
+            <option value="manual"><%= getLocale() === 'ru' ? 'Вручную' : 'Manual' %></option>
+          </select>
+        </label>
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= getLocale() === 'ru' ? 'Целевой FPS' : 'Target FPS' %>
+          <select data-city-target class="form-select form-select-sm w-auto">
+            <option value="60">60</option><option value="30">30</option>
+          </select>
+        </label>
+        <div class="text-secondary"><%= getLocale() === 'ru' ? 'Уровень · кадр p90 / пик' : 'Tier · frame p90 / max' %>:
+          <output data-city-frame-stats>—</output>
+        </div>
+        <label><%= getLocale() === 'ru' ? 'Рассеянный свет' : 'Ambient light' %> <input data-city-setting="ambient" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= getLocale() === 'ru' ? 'Луна' : 'Moon light' %> <input data-city-setting="moon" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= getLocale() === 'ru' ? 'Уличные фонари' : 'Street lights' %> <input data-city-setting="street" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= getLocale() === 'ru' ? 'Свет внутри зданий' : 'Interior lights' %> <input data-city-setting="rooms" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= getLocale() === 'ru' ? 'Глубина теней' : 'Shadow strength' %> <input data-city-setting="shadowStrength" type="range" min="0" max="1" step="0.05" value="0.85" class="form-range"></label>
+        <fieldset data-city-manual class="border-top pt-2 d-grid gap-2" disabled>
+          <legend class="visually-hidden"><%= getLocale() === 'ru' ? 'Ручные параметры' : 'Manual settings' %></legend>
+          <label><input data-city-setting="shadows" type="checkbox" class="form-check-input" checked> <%= getLocale() === 'ru' ? 'Тени' : 'Shadows' %></label>
+          <label><%= getLocale() === 'ru' ? 'Разрешение сцены' : 'Render resolution' %>
+            <select data-city-setting="scale" class="form-select form-select-sm"><option value="1">100%</option><option value="0.85">85%</option><option value="0.7">70%</option><option value="0.55">55%</option></select>
+          </label>
+          <label><%= getLocale() === 'ru' ? 'Карта теней' : 'Shadow map' %>
+            <select data-city-setting="shadowSize" class="form-select form-select-sm"><option value="256">256</option><option value="512">512</option><option value="1024" selected>1024</option><option value="2048">2048</option></select>
+          </label>
+          <label><%= getLocale() === 'ru' ? 'Обновление теней' : 'Shadow updates' %>
+            <select data-city-setting="shadowHz" class="form-select form-select-sm"><option value="5">5 Hz</option><option value="12">12 Hz</option><option value="30" selected>30 Hz</option><option value="60">60 Hz</option></select>
+          </label>
+          <label><%= getLocale() === 'ru' ? 'Радиус теней' : 'Shadow range' %>
+            <select data-city-setting="shadowRange" class="form-select form-select-sm"><option value="24">24 m</option><option value="38" selected>38 m</option><option value="55">55 m</option></select>
+          </label>
+        </fieldset>
+      </div>
+    </details>
     <button id="simulation-pause" type="button" class="btn btn-outline-secondary btn-sm">
       Пауза симуляции
     </button>

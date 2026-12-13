@@ -5,6 +5,7 @@ import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
+import { installCityGraphics } from './city-quality.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -80,6 +81,7 @@ export class Viewer extends EventTarget {
             const context = this.context!
 
             this.addRenderer(renderer);
+            const graphics = installCityGraphics(scene, renderer, document.getElementById('city-graphics'));
             this.prepareRenderAssets = createRenderAssetPreparation(renderer, camera, scene);
             window.addEventListener('resize', async () => {
                 this.dispatchEvent(new ViewerEvent("resize"))
@@ -147,6 +149,7 @@ export class Viewer extends EventTarget {
             timer.connect(document);
 
             renderer.setAnimationLoop((time: DOMHighResTimeStamp, frame: XRFrame) => {
+                graphics.update(time);
                 timer.update(time);
                 const realDelta = timer.getDelta()
                 const modificatedDelta = setupData.simulationSpeedModificator(realDelta)

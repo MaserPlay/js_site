@@ -1,4 +1,4 @@
-import { Viewer, ViewerLoopEvent } from "./index.mjs";
+import type { Viewer } from "./index.mjs";
 
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as THREE from 'three';
@@ -6,7 +6,6 @@ import { VehicleActor } from "./vehicle.mjs";
 import { bindDebugControls, readSimulationSpeed, readPedestrianCount } from "./debug-controls.mjs";
 
 const elements = {
-    debug_fps: $<HTMLElement>("#debug-fps")[0]!,
     simulation_speed: $<HTMLInputElement>("#simulation-speed")[0]!,
     simulation_speed_out: $<HTMLOutputElement>('output[for="simulation-speed"]')[0]!,
     starting_vehicles_count: $<HTMLInputElement>("#starting-vehicles-count")[0]!,
@@ -22,13 +21,6 @@ const debugContext = {
     simulationEnabled: true,
     debugRenderer: new CSS2DRenderer(),
     textMarkPool: Array<CSS2DObject>(0) 
-}
-
-// Frame-rate diagnostic corrected with ChatGPT assistance.
-function updateFrameRate(frameDelta: DeltaTime) {
-    elements.debug_fps.textContent = Number.isFinite(frameDelta) && frameDelta > 0
-        ? (1 / frameDelta).toFixed(3)
-        : "—";
 }
 
 export function modificateDelta(delta:DeltaTime) {
@@ -51,7 +43,6 @@ export function setup(viewer:Viewer) {
     elements.simulation_pause.addEventListener("click", () => {
         debugContext.simulationEnabled = !debugContext.simulationEnabled
     })
-    viewer.addEventListener("loop", (e : ViewerLoopEvent) => updateFrameRate(e.realDelta));
 
     // First-run traffic default fixed with ChatGPT assistance.
     const countInput = elements.starting_vehicles_count;

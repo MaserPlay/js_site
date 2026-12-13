@@ -1,5 +1,6 @@
 // Bounded night shadows developed with ChatGPT assistance.
 import * as THREE from 'three';
+import type { CityGraphicsSettings } from './city-quality.mjs';
 
 type ShadowRenderer = Pick<THREE.WebGLRenderer, 'shadowMap'>;
 const firstDrawPreparation = new WeakMap<THREE.Scene, (renderer: ShadowRenderer) => void>();
@@ -9,7 +10,6 @@ export function prepareCityShadows(scene: THREE.Scene, renderer: ShadowRenderer)
 }
 
 const radius = 38;
-const updateInterval = 1000 / 30;
 const moonOffset = new THREE.Vector3(-45, 75, -30);
 const boundedCasters = new WeakSet<THREE.Mesh>();
 
@@ -42,6 +42,8 @@ export function markCityShadowMeshes(root: THREE.Object3D): void {
 /** One moving shadow volume, independent of the city's point and spot lighting pools. */
 export class CityShadowMap {
     private lastUpdate = -Infinity;
+    private updateInterval = 1000 / 30;
+    private enabled = true;
 
     constructor(scene: THREE.Scene, private readonly light: THREE.DirectionalLight) {
         light.castShadow = true;
@@ -76,8 +78,29 @@ export class CityShadowMap {
         };
     }
 
+    setQuality(settings: Readonly<CityGraphicsSettings>): void {
+        const shadow = this.light.shadow;
+        const camera = shadow.camera;
+        const changedSize = shadow.mapSize.x !== settings.shadowSize;
+        const changedRange = camera.right !== settings.shadowRange;
+        const wasEnabled = this.enabled;
+        this.enabled = settings.shadows && settings.shadowStrength > 0;
+        this.updateInterval = 1000 / settings.shadowHz;
+        // Unlike changing castShadow or renderer.shadowMap.enabled, this keeps
+        // the shader variant stable when automatic quality toggles shadows.
+        shadow.intensity = this.enabled ? settings.shadowStrength : 0;
+        if (changedSize) shadow.mapSize.set(settings.shadowSize, settings.shadowSize);
+        if (changedRange) {
+            camera.left = camera.bottom = -settings.shadowRange;
+            camera.right = camera.top = settings.shadowRange;
+            camera.updateProjectionMatrix();
+        }
+        if (!this.enabled && shadow.map !== null) shadow.needsUpdate = false;
+        else if (this.enabled && (!wasEnabled || changedSize || changedRange)) shadow.needsUpdate = true;
+    }
+
     update(focus: THREE.Vector3, now = performance.now()): void {
-        if (now - this.lastUpdate < updateInterval) return;
+        if (!this.enabled || now - this.lastUpdate < this.updateInterval) return;
         this.lastUpdate = now;
         // Keep the lighting direction fixed as the bounded shadow volume follows the view.
         this.light.target.position.copy(focus);
