@@ -1,8 +1,8 @@
 // River strip subdivision for the flat Blender export, developed with ChatGPT assistance.
 import * as THREE from 'three';
 
-const acrossSteps = 8; // Same count for each row so adjoining strips cannot crack.
-const maximumAlongSteps = 2;
+const acrossSteps = 16; // Same count for each row so adjoining strips cannot crack.
+const maximumAlongSteps = 14;
 const maximumStrips = 1024;
 export const maxRiverLift = 0.42; // Sum of the vertex shader's maximum wave amplitudes, in metres.
 export const riverBankAttribute = 'riverBankCoordinate';
@@ -19,7 +19,7 @@ export function subdivideRiverStrips(source: THREE.BufferGeometry, world: THREE.
         attributes.some(([, a]) => a.count !== position.count || a.itemSize > 4)) return;
 
     const corners = Array.from({ length: 4 }, () => new THREE.Vector3());
-    const strips: { indices: number[]; along: number }[] = [];
+    const strips: { indices: number[]; along: number; z: number }[] = [];
     let vertexCount = 0;
     let indexCount = 0;
     for (let i = 0; i < oldIndex.count; i += 6) {
@@ -34,11 +34,11 @@ export function subdivideRiverStrips(source: THREE.BufferGeometry, world: THREE.
             Math.abs(left0.z - left1.z) < 0.05 ||
             corners.some(v => !Number.isFinite(v.y) || Math.abs(v.y - left0.y) > 0.02)) return;
         const edgeLength = Math.max(left0.distanceTo(left1), right0.distanceTo(right1));
-        const along = Math.ceil(edgeLength / 3.25);
+        const along = Math.ceil(edgeLength / 0.64);
         if (!Number.isFinite(edgeLength) || along > maximumAlongSteps) return;
         vertexCount += (acrossSteps + 1) * (along + 1);
         indexCount += acrossSteps * along * 6;
-        strips.push({ indices, along });
+        strips.push({ indices, along, z: (left0.z + left1.z) / 2 });
     }
 
     const result = new THREE.BufferGeometry();
@@ -52,7 +52,11 @@ export function subdivideRiverStrips(source: THREE.BufferGeometry, world: THREE.
     let written = 0;
     let index = 0;
 
-    for (const { indices, along } of strips) {
+    // Contiguous index slices allow one draw for the visible length of the river.
+    strips.sort((a,b) => a.z-b.z);
+    const ranges: {z:number; start:number}[] = [];
+    for (const { indices, along, z } of strips) {
+        ranges.push({z, start:index});
         const base = written;
         for (let row = 0; row <= along; row++) {
             const v = row / along;
@@ -90,5 +94,19 @@ export function subdivideRiverStrips(source: THREE.BufferGeometry, world: THREE.
         .applyMatrix3(new THREE.Matrix3().setFromMatrix4(world).invert());
     result.boundingBox?.expandByVector(up.clone().set(Math.abs(up.x), Math.abs(up.y), Math.abs(up.z)));
     if (result.boundingSphere) result.boundingSphere.radius += up.length();
+    slices.set(result, ranges);
     return result;
+}
+
+const slices = new WeakMap<THREE.BufferGeometry, {z:number; start:number}[]>();
+export function limitRiverDraw(g: THREE.BufferGeometry, eyeZ: number, fogFar: number) {
+    const rows = slices.get(g);
+    if (!rows || !g.index) return;
+    // Half a strip plus margin beyond opaque horizontal fog.
+    const radius = fogFar + 6;
+    let first=0, end=rows.length;
+    while (first<end && rows[first]!.z<eyeZ-radius) first++;
+    while (end>first && rows[end-1]!.z>eyeZ+radius) end--;
+    const start=rows[first]?.start ?? g.index.count;
+    g.setDrawRange(start, (rows[end]?.start ?? g.index.count)-start);
 }

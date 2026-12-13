@@ -24,32 +24,32 @@ describe('City river wave geometry', () => {
         assert.notStrictEqual(water.geometry, original);
         assert.strictEqual(bank.geometry, original);
         assert.equal(original.getAttribute('position').count, 8);
-        assert.equal(water.geometry.index.count, (16 + 8) * 6);
+        assert.equal(water.geometry.index.count, 16 * (8 + 2) * 6);
         const position = water.geometry.getAttribute('position');
         const across = water.geometry.getAttribute('riverBankCoordinate');
         const uv = water.geometry.getAttribute('uv');
-        assert.equal(position.count, 45);
-        for (let col = 0; col < 9; col++) {
-            const a = 18 + col;
-            const b = 27 + col;
+        assert.equal(position.count, 17 * (9 + 3));
+        for (let col = 0; col < 17; col++) {
+            const a = col; // Downstream strip comes first after the z sort.
+            const b = (3 + 8) * 17 + col;
             assert.equal(position.getX(a), position.getX(b));
             assert.equal(position.getZ(a), position.getZ(b));
             assert.equal(across.getX(a), across.getX(b));
-            assert.equal(uv.getX(a), col / 8);
+            assert.equal(uv.getX(a), col / 16);
             assert.equal(uv.getY(a), 0.5);
         }
-        assert.deepEqual([across.getX(0), across.getX(4), across.getX(8)], [-1, 0, 1]);
+        assert.deepEqual([across.getX(0), across.getX(8), across.getX(16)], [-1, 0, 1]);
         assert.equal(water.geometry.boundingBox.max.y, 0.42);
         assert.equal(water.geometry.boundingBox.min.y, -0.42);
         assert.equal(water.material.defines.RIVER_VERTICAL_WAVES, 1);
         assert.match(water.material.vertexShader, /world\.y \+= riverLift/);
         assert.match(water.material.vertexShader, /sho?re \* farFade/);
-        assert.match(water.material.vertexShader, /downstream = world\.z - riverTime/);
+        assert.match(water.material.vertexShader, /float energy = smoothstep/);
     });
 
-    it('fits the actual v13 river mesh within the vertex and triangle budget', async () => {
+    it('keeps the approved v13 grid bounded and draws only fog-visible river strips', async () => {
         const T = await import('three');
-        const { subdivideRiverStrips } =
+        const { subdivideRiverStrips, limitRiverDraw } =
             await import('../node_modules/.city-tests/content/3dPortfolio/river-wave-geometry.mjs');
         const fd = fs.openSync('content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/city.glb', 'r');
         try {
@@ -78,8 +78,18 @@ describe('City river wave geometry', () => {
             source.setIndex(new T.BufferAttribute(fromAccessor(water.indices, Uint16Array, 'SCALAR'), 1));
             const result = subdivideRiverStrips(source, new T.Matrix4());
             assert.ok(result);
-            assert.ok(result.getAttribute('position').count < 15000);
-            assert.ok(result.index.count / 3 < 17000);
+            assert.ok(result.getAttribute('position').count < 60000);
+            assert.ok(result.index.count / 3 < 100000);
+            const { cityFullFogDistance } =
+                await import('../node_modules/.city-tests/content/3dPortfolio/city-fog.mjs');
+            for (const z of [-55, 17]) {
+                limitRiverDraw(result, z, cityFullFogDistance);
+                assert.ok(result.drawRange.start % 6 === 0);
+                assert.ok(result.drawRange.count > 0 && result.drawRange.count / 3 <= 20000,
+                    'visible river triangle budget at z=' + z + ': ' + result.drawRange.count / 3);
+            }
+            limitRiverDraw(result, 0, Infinity);
+            assert.deepEqual(result.drawRange, {start: 0, count: result.index.count});
             assert.ok(result.index.count > source.index.count);
             const originalPositions = source.getAttribute('position');
             const finalPositions = result.getAttribute('position');

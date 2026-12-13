@@ -26,6 +26,10 @@ describe('City river water', () => {
         assert.equal(a.material.glslVersion, THREE.GLSL3);
         assert.deepEqual(a.material.uniforms.riverAcrossX.value.toArray(), [-72, 14]);
         assert.match(a.material.fragmentShader, /out vec4 riverColor;/);
+        for (const binding of ['vRiverWorld', 'vRiverEye', 'riverTime', 'riverAcrossX', 'riverColor']) {
+            assert.match(a.material.fragmentShader, new RegExp('\\b' + binding + '\\b'));
+        }
+        assert.doesNotMatch(a.material.fragmentShader, /\bsurfaceHash\b|\bsurfaceField\b/);
         assert.doesNotMatch(a.material.fragmentShader, /#version/);
         assert.match(a.material.fragmentShader, /#include <fog_fragment>/);
         a.material.onBeforeRender();

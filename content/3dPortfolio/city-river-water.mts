@@ -1,10 +1,10 @@
 // Night river material and Three.js adapter developed with ChatGPT assistance.
 import * as THREE from 'three';
-import { riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
-import { navigatingRiverBoats, riverLiftGLSL } from './river-wave-motion.mjs';
+import { limitRiverDraw, riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
+import { navigatingRiverBoats, riverLiftGLSL, riverVertexLift } from './river-wave-motion.mjs';
 import { riverWaterFragment } from './shaders/river-water.generated.mjs';
 
-const vertexShader = `
+export const vertexShader = `
 uniform float riverTime;
 #ifdef RIVER_VERTICAL_WAVES
 in float ${riverBankAttribute};
@@ -32,7 +32,7 @@ void main() {
 
 // Three owns version/precision, color-space conversion and the city's fog.
 // The generated code owns the complete color calculation.
-const fragmentShader = `
+export const fragmentShader = `
 #include <fog_pars_fragment>
 #define main shadeRiver
 ${riverWaterFragment}
@@ -55,7 +55,8 @@ export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera,
     riverUpdates.get(city)?.(camera, seconds, trafficSeconds);
 }
 
-export function applyCityRiverWater(city: THREE.Object3D): void {
+export { riverVertexLift };
+export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift): void {
     if (riverUpdates.has(city)) return;
     const surfaces: { mesh: THREE.Mesh; side: THREE.Side }[] = [];
     const bounds = new THREE.Box3();
@@ -88,6 +89,11 @@ export function applyCityRiverWater(city: THREE.Object3D): void {
         if (tessellated) {
             mesh.geometry = tessellated;
             animated.push(mesh);
+            const eyePosition = new THREE.Vector3();
+            mesh.onBeforeRender = (_renderer, scene, camera) => {
+                const far = scene.fog instanceof THREE.Fog ? scene.fog.far : Infinity;
+                limitRiverDraw(tessellated, camera.getWorldPosition(eyePosition).z, far);
+            };
         }
         const key = side * 2 + Number(Boolean(tessellated));
         let material = materials.get(key);
@@ -111,7 +117,7 @@ export function applyCityRiverWater(city: THREE.Object3D): void {
         mesh.material = material;
     }
 
-    const boats = navigatingRiverBoats(city, animated);
+    const boats = navigatingRiverBoats(city, animated, lift);
     const eye = new THREE.Vector3();
     riverUpdates.set(city, (camera, seconds, trafficSeconds) => {
         ticked = true;
