@@ -24,6 +24,12 @@ export const defaultCityGraphics: Readonly<CityGraphicsSettings> = {
     ...cityQualityTiers[0], shadowStrength: 0.85, ambient: 1, moon: 1, street: 1, rooms: 1,
 };
 
+function maximumCityGraphics(base: CityGraphicsSettings): CityGraphicsSettings {
+    // Match the physical display up to 2x; higher DPRs cost disproportionately more fill rate.
+    const scale = Math.max(1, Math.min(2, globalThis.devicePixelRatio || 1));
+    return { ...base, scale, shadows: true, shadowHz: 60, shadowSize: 2048, shadowRange: 55 };
+}
+
 export function cityGraphicsForTier(manual: CityGraphicsSettings, tier: number): CityGraphicsSettings {
     const preset = cityQualityTiers[tier] ?? cityQualityTiers[0];
     return { ...manual, ...preset, shadows: manual.shadows && preset.shadows };
@@ -154,13 +160,16 @@ export function installCityGraphics(
     const visitorMode = document.querySelector<HTMLSelectElement>("#city-public-quality");
     const storageKey = "city-visitor-quality";
     if (visitorMode) {
-        try { if (localStorage.getItem(storageKey) === "economy") visitorMode.value = "economy"; }
-        catch { /* a private window can still change this session */ }
+        try {
+            const saved = localStorage.getItem(storageKey);
+            if (saved === "economy" || saved === "maximum") visitorMode.value = saved;
+        } catch { /* a private window can still change this session */ }
     }
-    const automatic = () => mode ? mode.value === "auto" : visitorMode?.value !== "economy";
+    const automatic = () => mode ? mode.value === "auto"
+        : visitorMode?.value !== "economy" && visitorMode?.value !== "maximum";
     const apply = () => {
-        const effective = visitorMode?.value === "economy"
-            ? cityGraphicsForTier(settings, cityQualityTiers.length - 1)
+        const effective = visitorMode?.value === "maximum" ? maximumCityGraphics(settings)
+            : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, cityQualityTiers.length - 1)
             : automatic() ? cityGraphicsForTier(settings, governor.tier) : { ...settings };
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         state.apply(effective);

@@ -40,11 +40,12 @@ describe('City visitor settings', () => {
             assert.match(html, /id="city-public-quality" aria-describedby="city-quality-help"/);
             assert.ok(html.includes(dict['City quality help']));
             assert.ok(html.includes(dict['City economy quality']));
+            assert.ok(html.includes(dict['City maximum quality']));
             assert.deepEqual(missing, [], lang);
         }
     });
 
-    it('applies and remembers Economy without changing debug defaults', () => {
+    it('applies and remembers fixed visitor modes without changing debug defaults', () => {
         const oldDoc = global.document, oldStorage = global.localStorage;
         const storage = new Map();
         const doc = new EventTarget();
@@ -71,6 +72,22 @@ describe('City visitor settings', () => {
             select.value = 'auto';
             graphics.installCityGraphics(scene, renderer, null);
             assert.equal(select.value, 'economy');
+            const controller = graphics.installCityGraphics(scene, renderer, null);
+            graphics.observeCityGraphics(scene, state => { applied = state; });
+            select.value = 'maximum';
+            select.dispatchEvent(new Event('change'));
+            assert.equal(applied.shadowSize, 2048);
+            assert.equal(applied.shadowHz, 60);
+            assert.equal(applied.shadows, true);
+            assert.equal(ratio, 1);
+            // Sustained 20 FPS must not make Maximum blurry.
+            for (let ms = 0; ms < 30000; ms += 50) controller.update(ms);
+            assert.equal(applied.shadowSize, 2048);
+            assert.equal(ratio, 1);
+            assert.equal(storage.get('city-visitor-quality'), 'maximum');
+            select.value = 'auto';
+            graphics.installCityGraphics(scene, renderer, null);
+            assert.equal(select.value, 'maximum');
             doc.querySelector = () => null;
             graphics.installCityGraphics({}, renderer, null);
             assert.equal(ratio, 1);
