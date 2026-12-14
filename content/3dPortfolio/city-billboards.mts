@@ -28,7 +28,11 @@ function trustedURL(raw: unknown, image = false): string | undefined {
     try {
         const url = new URL(raw, origin);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) return;
-        if (image && (url.hostname !== 'maserplay.ru' || !/^\/upload\/[^/]+\.(webp|png|jpe?g|avif)$/i.test(url.pathname))) return;
+        if (image) {
+            const filename = /^\/upload\/([a-z0-9][a-z0-9_-]{0,80}\.(webp|png|jpe?g|avif))$/i.exec(url.pathname)?.[1];
+            if (url.hostname === 'maserplay.ru' && filename) return '/api/city/banner-art/' + encodeURIComponent(filename);
+            return;
+        }
         if (url.hostname === 'maserplay.ru') url.protocol = 'https:';
         if (url.protocol === 'https:') return url.href;
     } catch { /* malformed URL: leave a readable, static card */ }

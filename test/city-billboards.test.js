@@ -22,7 +22,7 @@ describe('City billboards', () => {
         assert.equal(feed[0].link,'https://maserplay.ru/Project/maserplay_ru');
         assert.equal(feed[1].link,undefined);
         assert.equal(feed[2].description,'New videos.');
-        assert.equal(feed[2].image,'https://maserplay.ru/upload/cover.webp');
+        assert.equal(feed[2].image,'/api/city/banner-art/cover.webp');
         assert.equal(feed[2].background,undefined);
         assert.deepEqual(banner.cityBannerFeed(null),[]);
     });
@@ -65,6 +65,22 @@ describe('City billboards', () => {
             ['https://maserplay.ru/api/banners','en','error'],
             ['https://maserplay.ru/api/banners','ru','error'],
         ]);
+    });
+
+    it('serves only bounded images from the fixed upload host', async () => {
+        const calls=[];
+        const app=express().use(createCityBannersRouter(async (url, opts) => {
+            calls.push([url,opts.redirect]);
+            if (url.endsWith('large.webp')) return new Response('body', {headers:{'Content-Type':'image/webp','Content-Length':'9500000'}});
+            if (url.endsWith('fake.png')) return new Response('bad', {headers:{'Content-Type':'text/html'}});
+            return new Response('image', {headers:{'Content-Type':'image/webp'}});
+        }));
+        await http(app).get('/city/banner-art/cover.webp').expect('Content-Type',/image\/webp/).expect(200);
+        await http(app).get('/city/banner-art/large.webp').expect(413);
+        await http(app).get('/city/banner-art/fake.png').expect(404);
+        await http(app).get('/city/banner-art/example.svg').expect(404);
+        assert.deepEqual(calls.map(x=>x[0]),['cover.webp','large.webp','fake.png'].map(x=>'https://maserplay.ru/upload/'+x));
+        assert.ok(calls.every(x=>x[1]==='error'));
     });
 
     it('does not present malformed or failed upstream data as active announcements', async () => {
