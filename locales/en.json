@@ -240,7 +240,7 @@
 	"City automatic quality": "Automatic",
 	"City economy quality": "Economy",
 	"City debug panel": "Debugging",
-	"City screenshots and reviews": "Screenshots and reviews",
+	"City screenshots and reviews": "Screenshots, reviews and banners",
 	"City camera approach": "Camera approach",
 	"City fullscreen view": "Fullscreen",
 	"City simulation speed": "Simulation speed",
@@ -273,5 +273,10 @@
 	"City project updated": "Last updated",
 	"City full description": "Full description",
 	"City project page": "Project page",
-	"City project links": "Project links"
+	"City project links": "Project links",
+	"City banners": "City banners",
+	"City banner details": "Banner details",
+	"City previous banner": "Previous banner",
+	"City next banner": "Next banner",
+	"City open banner link": "Learn more"
 }

@@ -24,7 +24,7 @@ export function installPhotoViewSetting(): void {
         try { localStorage.setItem(viewPref,input.value); } catch { /* still applies for this page */ }
     });
 }
-function photoMode(): PhotoMode {
+export function photoMode(): PhotoMode {
     return preferredPhotoMode(document.querySelector<HTMLSelectElement>('#city-photo-view')?.value ?? null,
         matchMedia('(pointer: coarse)').matches,matchMedia('(prefers-reduced-motion: reduce)').matches);
 }

@@ -16,6 +16,17 @@ describe('City billboards', () => {
     let banner;
     before(async () => { banner = await import('../node_modules/.city-tests/content/3dPortfolio/city-billboards.mjs'); });
 
+    it('distributes all cards without duplicates, rotating only after capacity', () => {
+        for(let count=0;count<=12;count++){
+            const cards=Array.from({length:count}, (_,i)=>i);
+            const decks=banner.distributeBillboards(cards);
+            assert.equal(decks.length,Math.min(count,banner.billboardSites.length));
+            assert.deepEqual(decks.flat().sort((a,b)=>a-b),cards);
+            assert.ok(decks.every((deck,i)=>deck[0]===i));
+            assert.ok(decks.every(deck=>deck.length<=Math.ceil(count/banner.billboardSites.length)));
+        }
+    });
+
     it('reuses ordered catalog content and allows only safe links and official artwork', () => {
         const feed = banner.cityBannerFeed([...cards, { title:'    ' }, null]);
         assert.deepEqual(feed.map(card => card.title),['Welcome','Unsafe URL','Watch']);

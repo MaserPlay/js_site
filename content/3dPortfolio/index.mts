@@ -108,7 +108,7 @@ export class Viewer extends EventTarget {
 
             // Disabling building selection outside overview developed with ChatGPT assistance.
             canvas.addEventListener('mousemove', (e) => {
-                if (!cameraController.isOverview) return;
+                if (!cameraController.canInteractOverview) return;
                 const ray = createRay(e)
                 if (this.mouseInteractibles.some(v => v.isHovered(ray))) {
                     canvas.style.cursor = "pointer"
@@ -117,7 +117,7 @@ export class Viewer extends EventTarget {
                 }
             })
             canvas.addEventListener('click', (e) => {
-                if (!cameraController.isOverview) return;
+                if (!cameraController.canInteractOverview) return;
                 const ray = createRay(e)
                 let selected: MouseInteractible | undefined;
                 let nearest = Infinity;

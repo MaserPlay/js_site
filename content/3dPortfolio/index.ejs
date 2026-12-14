@@ -60,12 +60,23 @@
   .city-project-archive { border: 1px solid #e7bf7c; color: #ffe1a1; padding: .2rem .55rem; border-radius: .3rem; }
   .city-project-info-links { display: flex; gap: .4rem; flex-wrap: wrap; }
   .city-billboard-links { position: fixed; top: 50%; left: .75rem; z-index: 101; background: #192431; padding: .5rem .75rem; border-radius: .3rem; }
+  .city-billboard-dialog { padding: clamp(1rem, 3vw, 2rem); }
+  .city-billboard-dialog::backdrop { background: #080b14e6; }
+  .city-billboard-body { display: grid; justify-items: start; gap: .75rem; }
+  .city-billboard-body img { display: block; max-width: 100%; max-height: 52dvh; object-fit: contain; }
+  .city-banner-action[hidden], .city-billboard-body img[hidden] { display: none; }
+  .city-billboard-pager { display: flex; align-items: center; gap: .5rem; }
   .city-billboard-links:not(:focus-within) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
   @media (max-width: 600px) {
     .city-exhibit-controls { bottom: 3.9rem; width: max-content; max-width: calc(100vw - 1rem); flex-wrap: wrap; justify-content: center; }
     .city-interior-stair { bottom: 8.5rem; }
   }
 </style>
+
+<template id="city-billboard-labels"
+    data-close="<%= __("Close") %>" data-banners="<%= __("City banners") %>"
+    data-details="<%= __("City banner details") %>" data-previous="<%= __("City previous banner") %>"
+    data-next="<%= __("City next banner") %>" data-open="<%= __("City open banner link") %>"></template>
 
 <template id="city-project-info"
     data-about="<%= __("City about project") %>"

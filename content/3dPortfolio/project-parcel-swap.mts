@@ -96,14 +96,14 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
     const { cameraController } = viewer.getContext();
     button.hidden = false;
     button.addEventListener('click', () => {
-        if (!cameraController.isOverview || swap.active) return;
+        if (!cameraController.canInteractOverview || swap.active) return;
         const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (swap.start(animate) && !swap.active) onSettled();
         button.disabled = swap.active;
     });
     viewer.addEventListener('loop', ({ realDelta }) => {
         if (swap.advance(realDelta)) onSettled();
-        const blocked = swap.active || !cameraController.isOverview;
+        const blocked = swap.active || !cameraController.canInteractOverview;
         if (button.disabled !== blocked) button.disabled = blocked;
     });
 }

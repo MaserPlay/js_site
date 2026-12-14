@@ -1,0 +1,125 @@
+import type { PerspectiveCamera, Vector3 } from 'three';
+import type { CityCameraController } from './camera.mjs';
+import { photoMode } from './project-exhibits.mjs';
+
+export type BannerCard = { title: string; description: string; button: string; link?: string; image?: string; background?: string };
+type Panel = { center: Vector3; width: number; height: number };
+
+function button(text: string, click: () => void, label = text): HTMLButtonElement {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'btn btn-sm btn-dark';
+    node.textContent = text;
+    node.setAttribute('aria-label',label);
+    node.addEventListener('click', click);
+    return node;
+}
+
+export class CityBillboardReader {
+    private active = false;
+    readonly labels = document.querySelector<HTMLElement>('#city-billboard-labels')?.dataset ?? {};
+    get opened() { return this.active; }
+
+    constructor(private readonly camera: PerspectiveCamera, private readonly controller: CityCameraController) {}
+
+    open(cards: readonly BannerCard[], start: number, select: (index: number) => void,
+        panel?: Panel, restoreFocus?: HTMLElement): boolean {
+        if (this.active || !this.controller.canInteractOverview) return false;
+        let index = start;
+        const labels = this.labels;
+        const closeText = labels.close ?? 'Close';
+        const content = document.createElement('section');
+        const title = document.createElement('h2');
+        title.id = 'city-billboard-title';
+        const description = document.createElement('p');
+        const illustration = document.createElement('img');
+        illustration.alt = '';
+        illustration.decoding = 'async';
+        const action = document.createElement('a');
+        action.className = 'btn btn-light city-banner-action';
+        action.target = '_blank';
+        action.rel = 'noopener noreferrer';
+        const count = document.createElement('span');
+        count.setAttribute('aria-live','polite');
+        function paint(fullscreen: boolean) {
+            const card = cards[index];
+            title.textContent = card.title;
+            description.textContent = card.description;
+            const source = card.image ?? card.background;
+            illustration.hidden = !fullscreen || !source;
+            if (fullscreen && source) illustration.src = source;
+            count.textContent = (index + 1) + ' / ' + cards.length;
+            action.textContent = card.button || labels.open || 'Open link';
+            action.hidden = !card.link;
+            if (card.link) action.href = card.link;
+            else action.removeAttribute('href');
+        }
+        let close: () => void = () => {};
+        const closeButton = button(closeText, () => close());
+        const nav = document.createElement('nav');
+        nav.className = 'city-billboard-pager';
+        nav.setAttribute('aria-label',labels.banners ?? 'Banners');
+        let fullscreen = false;
+        const turn = (step: number) => {
+            if (cards.length < 2) return;
+            index = (index + step + cards.length) % cards.length;
+            select(index);
+            paint(fullscreen);
+        };
+        if (cards.length > 1) nav.append(
+            button('‹', () => turn(-1), labels.previous ?? 'Previous banner'),
+            count, button('›', () => turn(1), labels.next ?? 'Next banner'));
+        const onKey = (event: KeyboardEvent) => {
+            if (cards.length < 2 || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            turn(event.key === 'ArrowLeft' ? -1 : 1);
+        };
+        if (panel && photoMode() === 'scene' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const distance = this.camera.position.distanceTo(panel.center);
+            const halfSize = Math.max(panel.height * .76, panel.width * .76 / this.camera.aspect);
+            const fov = Math.max(4, Math.min(this.camera.fov, 2 * Math.atan(halfSize / distance) * 180 / Math.PI));
+            const clear = () => {
+                content.remove();
+                window.removeEventListener('keydown', onKey);
+                this.active = false;
+                restoreFocus?.focus();
+            };
+            if (this.controller.focusCitySign(panel.center, fov, clear)) {
+                this.active = true;
+                close = () => this.controller.closeExhibitFocus();
+                content.className = 'city-exhibit-controls city-exhibit-focus city-billboard-focus';
+                content.setAttribute('aria-label',labels.details ?? 'Banner details');
+                content.append(closeButton, title, action, nav);
+                title.style.cssText = 'font-size:1rem;margin:0;color:#fff4db;background:#191b24;padding:.3rem .6rem;border-radius:.2rem';
+                paint(false);
+                document.body.append(content);
+                window.addEventListener('keydown',onKey);
+                closeButton.focus({preventScroll:true});
+                return true;
+            }
+        }
+        fullscreen = true;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'city-exhibit-dialog city-exhibit-fullscreen city-billboard-dialog';
+        dialog.setAttribute('aria-labelledby',title.id);
+        close = () => dialog.close();
+        closeButton.classList.add('city-exhibit-close');
+        content.className = 'city-billboard-body';
+        content.append(title, description, illustration, nav, action);
+        dialog.append(closeButton, content);
+        paint(true);
+        dialog.addEventListener('keydown', onKey);
+        dialog.addEventListener('close', () => {
+            this.controller.setPhotoOverlay(false);
+            this.active = false;
+            dialog.remove();
+            restoreFocus?.focus();
+        }, {once:true});
+        document.body.append(dialog);
+        dialog.showModal();
+        this.active = true;
+        this.controller.setPhotoOverlay(true);
+        closeButton.focus({preventScroll:true});
+        return true;
+    }
+}

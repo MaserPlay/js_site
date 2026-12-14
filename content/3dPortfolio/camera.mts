@@ -101,6 +101,11 @@ export class CityCameraController {
         this.canvas.addEventListener('lostpointercapture', endDrag);
         this.backButton?.addEventListener('click', () => this.leaveBuilding());
         window.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && this.isOverview &&
+                this.exhibitReturn && this.closeExhibitFocus()) {
+                event.preventDefault();
+                return;
+            }
             if (event.key === 'Escape' && !event.defaultPrevented && !this.isOverview &&
                 !(typeof document !== 'undefined' && document.querySelector('dialog[open]'))) {
                 this.leaveBuilding();
@@ -135,6 +140,10 @@ export class CityCameraController {
         return this.mode.kind === 'overview' && !this.pendingEntry;
     }
 
+    get canInteractOverview() {
+        return this.isOverview && !this.exhibitReturn && !this.photoOverlay;
+    }
+
     get isInsideBuilding() {
         return this.mode.kind === 'interior';
     }
@@ -166,6 +175,18 @@ export class CityCameraController {
         waypoints: readonly THREE.Vector3[]=[]): boolean {
         if (this.mode.kind !== 'interior' || this.walkingInside || this.exhibitReturn ||
             position.distanceToSquared(center) < 1e-8 || !Number.isFinite(fov)) return false;
+        return this.beginExhibitFocus(position, center, fov, closed, waypoints);
+    }
+
+    focusCitySign(center: THREE.Vector3, fov: number, closed: () => void): boolean {
+        if (!this.canInteractOverview || this.camera.position.distanceToSquared(center) < 1e-8 ||
+            !Number.isFinite(fov)) return false;
+        this.orbit.enabled = false;
+        return this.beginExhibitFocus(this.camera.position.clone(), center, fov, closed, []);
+    }
+
+    private beginExhibitFocus(position: THREE.Vector3, center: THREE.Vector3, fov: number,
+        closed: () => void, waypoints: readonly THREE.Vector3[]): boolean {
         this.drag = undefined;
         this.exhibitReturn = {position:this.camera.position.clone(),rotation:this.camera.quaternion.clone(),
             fov:this.camera.fov,closed,waypoints};
@@ -185,7 +206,8 @@ export class CityCameraController {
         saved.closing=true;
         this.moveExhibitCamera(saved.position,saved.rotation,saved.fov,()=>{
             this.exhibitReturn=undefined;
-            this.canvas.style.cursor='grab';
+            if (this.mode.kind === 'overview') this.orbit.enabled = true;
+            this.canvas.style.cursor=this.mode.kind === 'overview' ? 'default' : 'grab';
             saved.closed();
         },saved.waypoints.slice().reverse());
         return true;
@@ -232,7 +254,7 @@ export class CityCameraController {
     /** Do not start the flight until the entrance has a rendered interior. */
     enterBuildingWhenReady(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3,
         prepare: () => Promise<() => void>, onError: (error: unknown) => void, buildingId?: string): boolean {
-        if (!this.isOverview) return false;
+        if (!this.canInteractOverview) return false;
         const ticket = this.pendingEntry = Symbol();
         this.canvas.style.cursor = 'progress';
         if (this.backButton) this.backButton.hidden = false;
@@ -256,7 +278,7 @@ export class CityCameraController {
     }
 
     enterBuilding(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3, buildingId?: string): boolean {
-        if (!this.isOverview || ![doorway, arrival, lookAt].every(
+        if (!this.canInteractOverview || ![doorway, arrival, lookAt].every(
             point => [point.x, point.y, point.z].every(Number.isFinite)
         ) || arrival.distanceToSquared(lookAt) < 1e-8) return false;
 
@@ -291,7 +313,7 @@ export class CityCameraController {
 
     update(delta: number) {
         const mode = this.mode;
-        if (mode.kind === 'overview') {
+        if (mode.kind === 'overview' && !this.exhibitReturn) {
             this.orbit.update(delta);
             const view = this.orbit.object;
             if (this.overviewCollision) {
@@ -305,7 +327,7 @@ export class CityCameraController {
             } else {
                 this.camera.lookAt(this.orbit.target);
             }
-        } else if (mode.kind === 'interior' && this.exhibitMotion) {
+        } else if (this.exhibitMotion) {
             const motion = this.exhibitMotion;
             motion.elapsed += Math.max(0,delta);
             const progress = THREE.MathUtils.smoothstep(motion.elapsed / motion.duration,0,1);

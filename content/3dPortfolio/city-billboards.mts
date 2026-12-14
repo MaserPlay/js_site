@@ -1,10 +1,14 @@
 import * as T from 'three';
 import { catalogDescription } from './project-info.mjs';
+import type { CityCameraController } from './camera.mjs';
+import { CityBillboardReader, type BannerCard } from './city-billboard-view.mjs';
 
 // Surveyed on the Stage 1 export: the posts are in the setback, not the walking or driving lanes.
 export const billboardSites = [
     { id: 'arrival-west', at: [-9, .18, -8] as const, yaw: .58 },
     { id: 'avenue-east', at: [9.5, .18, -62] as const, yaw: -.75 },
+    { id: 'arrival-east', at: [9, .18, -8] as const, yaw: -.58 },
+    { id: 'avenue-west', at: [-9.5, .18, -62] as const, yaw: .75 },
 ] as const;
 const origin = 'https://maserplay.ru';
 const framePadding = .16;
@@ -15,16 +19,13 @@ export const billboardFrameWidth = faceWidth + framePadding;
 const pitchMs = 18000;
 const artDistanceSquared = 34 * 34;
 
-type BoardFeed = {
-    order: number;
-    title: string;
-    description: string;
-    button: string;
-    link?: string;
-    image?: string;
-    background?: string;
-    accent: string;
-};
+type BoardFeed = BannerCard & { order: number; accent: string };
+
+export function distributeBillboards<T>(cards: readonly T[], maxBoards = billboardSites.length): T[][] {
+    const boards = Array.from({length: Math.min(cards.length, maxBoards)}, () => [] as T[]);
+    if (boards.length) cards.forEach((card, index) => boards[index % boards.length].push(card));
+    return boards;
+}
 
 function trustedURL(raw: unknown, image = false): string | undefined {
     if (typeof raw !== 'string' || !raw.trim() || raw.length > 2000) return;
@@ -103,9 +104,9 @@ function overlay(ctx: CanvasRenderingContext2D, image: HTMLImageElement,
     ctx.drawImage(image, x+(width-w)/2, y+(height-h)/2, w, h);
 }
 
-type Board = { set(card: BoardFeed): void; visit(eye: T.Vector3): void; interaction: MouseInteractible };
-function makeBoard(site: typeof billboardSites[number], group: T.Group,
-    picture: (url: string) => Promise<HTMLImageElement | undefined>): Board | undefined {
+type Board = { turn(): void; visit(eye: T.Vector3): void; interaction: MouseInteractible };
+function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: readonly BoardFeed[],
+    picture: (url: string) => Promise<HTMLImageElement | undefined>, reader: CityBillboardReader): Board | undefined {
     const frame = new T.Group();
     frame.name = 'City billboard · '+site.id;
     frame.position.fromArray(site.at);
@@ -138,14 +139,14 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
     frame.add(front,back);
     group.add(frame);
 
-    let active: BoardFeed;
+    let page = 0;
     let version = 0;
     const raycaster = new T.Raycaster();
     let artworkArmed = false;
     let requestArtwork: (() => void) | undefined;
     const worldCenter = new T.Vector3();
     function pickDistance(ray: T.Ray): number | undefined {
-        if (!active?.link || !group.visible) return;
+        if (reader.opened || !group.visible) return;
         for (let parent = group.parent; parent; parent = parent.parent) if (!parent.visible) return;
         raycaster.ray.copy(ray);
         return raycaster.intersectObjects([front,back],false)[0]?.distance;
@@ -158,7 +159,6 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
         requestArtwork?.();
     }
     function set(card: BoardFeed): void {
-        active = card;
         frame.userData.cityBannerTitle = card.title;
         frame.userData.cityBannerLink = card.link;
         const request = ++version;
@@ -200,22 +200,32 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
         };
         if (artworkArmed) requestArtwork();
     }
+    const select = (index: number) => {
+        if (index === page && version) return;
+        page = index;
+        set(cards[page]);
+    };
+    select(0);
+    frame.userData.cityBannerPages = cards.length;
     const interaction = {
         isHovered: (ray:T.Ray) => pickDistance(ray) !== undefined,
         pickDistance,
         onClicked(ray:T.Ray) {
-            if (pickDistance(ray) === undefined || !active.link) return false;
-            window.open(active.link,'_blank','noopener,noreferrer');
-            return true;
+            if (pickDistance(ray) === undefined) return false;
+            backing.getWorldPosition(worldCenter);
+            return reader.open(cards, page, select, {
+                center: worldCenter.clone(), width: faceWidth, height: faceHeight,
+            });
         },
     };
-    return {set,visit,interaction};
+    return {turn: () => select((page + 1) % cards.length), visit, interaction};
 }
 
 export async function installCityBillboards(city: T.Object3D,
     addInteractible: (item: MouseInteractible) => void,
     track: (root: T.Object3D) => void,
-    bindFrame: (update: (eye: T.Vector3) => void) => void): Promise<void> {
+    bindFrame: (update: (eye: T.Vector3) => void) => void, camera: T.PerspectiveCamera,
+    controller: CityCameraController): Promise<void> {
     const locale = typeof getLocale === 'function' ? getLocale() : document.documentElement.lang;
     const cards = cityBannerFeed(await fetch('/api/city/banners?' + new URLSearchParams({lang:locale}), {
         signal: AbortSignal.timeout(7000), credentials:'omit',
@@ -234,37 +244,35 @@ export async function installCityBillboards(city: T.Object3D,
         }
         return pending;
     };
-    const boards = billboardSites.slice(0,cards.length).flatMap(site => {
-        const board = makeBoard(site,group,picture);
+    const reader = new CityBillboardReader(camera, controller);
+    const boards = distributeBillboards(cards).flatMap((deck,index) => {
+        const board = makeBoard(billboardSites[index], group, deck, picture, reader);
         if (board) addInteractible(board.interaction);
         return board ? [board] : [];
     });
     if (!boards.length) return;
     city.add(group);
     track(group);
-    let offset = 0;
-    const replace = () => boards.forEach((board,index) => board.set(cards[(offset+index)%cards.length]!));
-    replace();
-
-    // Keep an ordinary keyboard route to the same links; the canvas itself has no focusable meshes.
+    // The canvas cannot receive individual keyboard focus; use the same reader through buttons.
     const links = document.createElement('nav');
     links.className = 'city-billboard-links';
-    for (const card of cards) if (card.link) {
-        const action = document.createElement('a');
-        action.href = card.link; action.rel = 'noopener noreferrer'; action.target = '_blank';
+    links.setAttribute('aria-label', reader.labels.banners ?? 'Banners');
+    cards.forEach((card,index) => {
+        const action = document.createElement('button');
+        action.type = 'button';
         action.textContent = card.title;
-        action.className = 'd-block text-white';
+        action.className = 'btn btn-sm btn-dark d-block';
+        action.addEventListener('click', () => reader.open(cards, index, () => {}, undefined, action));
         links.append(action);
-    }
-    if (links.childElementCount) document.body.append(links);
+    });
+    document.body.append(links);
 
     let next = performance.now() + pitchMs;
     bindFrame(eye => {
         if (document.hidden) return;
         for (const board of boards) board.visit(eye);
-        if (cards.length <= boards.length || performance.now() < next) return;
+        if (reader.opened || cards.length <= boards.length || performance.now() < next) return;
         next = performance.now() + pitchMs;
-        offset = (offset+boards.length)%cards.length;
-        replace();
+        for (const board of boards) board.turn();
     });
 }

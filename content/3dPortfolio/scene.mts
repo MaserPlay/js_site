@@ -161,7 +161,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
             setTimeout(() => void installCityBillboards(gltf.scene, item => viewer.addMouseInteractible(item),
                 group => fogCulling.trackStatic(group), update => viewer.addEventListener("beforeRender", () => {
                     if (rContext.cameraController.isOverview) update(rContext.camera.position);
-                })).catch(error => console.warn("Optional city billboards could not load:", error)), 650);
+                }), rContext.camera, rContext.cameraController).catch(error => console.warn("Optional city billboards could not load:", error)), 650);
         }, {once:true});
     }
     // The audited signs are a visual layer. Leave the initial city frame and collision setup alone.

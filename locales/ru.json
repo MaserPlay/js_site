@@ -239,7 +239,7 @@
 	"City automatic quality": "Автоматически",
 	"City economy quality": "Экономия",
 	"City debug panel": "Отладка",
-	"City screenshots and reviews": "Просмотр скриншотов и отзывов",
+	"City screenshots and reviews": "Скриншоты, отзывы и баннеры",
 	"City camera approach": "Приближение камеры",
 	"City fullscreen view": "На весь экран",
 	"City simulation speed": "Скорость симуляции",
@@ -272,5 +272,10 @@
 	"City project updated": "Обновлён",
 	"City full description": "Полное описание",
 	"City project page": "Страница проекта",
-	"City project links": "Ссылки проекта"
+	"City project links": "Ссылки проекта",
+	"City banners": "Городские баннеры",
+	"City banner details": "Просмотр баннера",
+	"City previous banner": "Предыдущий баннер",
+	"City next banner": "Следующий баннер",
+	"City open banner link": "Узнать больше"
 }
