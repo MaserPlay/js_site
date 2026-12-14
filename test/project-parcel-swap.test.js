@@ -266,6 +266,33 @@ describe('Project parcel lift prototype', () => {
         assert.equal(color.cityParcelHatchesOpen.value, false);
     });
 
+    it('opens the baked inner divider only inside the passage and along the runtime gate stroke', async () => {
+        const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
+        const { projects } = sample();
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const scene = new three.Scene();
+        const baked = new three.Mesh(new three.BoxGeometry(15, 20, .14),new three.MeshBasicMaterial());
+        baked.name = 'mesh_Static_shaft_and_guide_frames_1';
+        scene.add(baked);
+        const access = new ParcelSwapAccess(lift, { traffic:{ agents:[], setParcelGate(){} }, setParcelOffsets(){} }, scene);
+        const shader = { uniforms:{}, vertexShader:'#include <project_vertex>',
+            fragmentShader:'void main() {\n#include <clipping_planes_fragment>\n}' };
+        baked.material.onBeforeCompile(shader);
+        const { cityParcelDividerOpen:open, cityParcelDividerPassage:passage, cityParcelDividerGateEdge:edge } = shader.uniforms;
+        assert.match(shader.fragmentShader, /insideParcelHatch\(cityParcelDividerPassage\) && vCityParcelWorld\.y > cityParcelDividerGateEdge/);
+        assert.equal(open.value,false);
+        const [north,south] = lift.shafts;
+        assert.equal(passage.value.y,north.maxZ-.22);
+        assert.equal(passage.value.w,south.minZ+.22);
+        assert.ok(access.prepare());
+        lift.start(true); lift.advance(2);
+        assert.equal(open.value,true);
+        assert.ok(edge.value < Math.min(...projects.slice(0,2).map(p=>p.boudingBox.min.y)));
+        lift.advance(3);
+        access.finish();
+        assert.equal(open.value,false);
+    });
+
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
         const { entries: [a], projects } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);

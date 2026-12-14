@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { ProjectParcelSwap } from './project-parcel-swap.mjs';
-import { installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
+import { installBakedDividerOpening, installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
 import type { ParcelArrival, StreetAgent, StreetPose } from './sidewalk-traffic.mjs';
 import type { StreetCrowd } from './street-crowd.mjs';
 
@@ -51,7 +51,9 @@ export class ParcelSwapAccess {
             }
         });
         this.shafts.visible = false;
+        const setBakedGateOffset = installBakedDividerOpening(scene, swap.shafts);
         swap.setGateMotion(offset => {
+            setBakedGateOffset(offset);
             for (const {mesh, atRest} of gates) mesh.position.y = atRest + offset;
         });
         scene.add(this.shafts);
