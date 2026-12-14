@@ -201,6 +201,39 @@ describe('Project parcel lift prototype', () => {
         }
     });
 
+    it('opens only the overhanging promenade and closes it again after a swap', async () => {
+        const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
+        const { projects } = sample();
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const scene = new three.Scene();
+        const common = new three.MeshStandardMaterial();
+        const slab = new three.Mesh(new three.PlaneGeometry(30, 30), common);
+        const road = new three.Mesh(slab.geometry, common);
+        slab.name = 'mesh_v10_project_promenades002';
+        slab.castShadow = true;
+        scene.add(slab, road);
+        const access = new ParcelSwapAccess(lift, { traffic:{ agents:[], setParcelGate(){} }, setParcelOffsets(){} }, scene);
+        assert.equal(road.material, common);
+        assert.notEqual(slab.material, common);
+        const compile = material => {
+            const shader = { uniforms:{}, vertexShader:'#include <project_vertex>',
+                fragmentShader:'void main() {\n#include <clipping_planes_fragment>\n}' };
+            material.onBeforeCompile(shader);
+            assert.match(shader.vertexShader, /modelMatrix \* vec4\(transformed/);
+            assert.match(shader.fragmentShader, /insideParcelHatch\(cityParcelHatchEast\)\)\) discard/);
+            return shader.uniforms;
+        };
+        const color = compile(slab.material), depth = compile(slab.customDepthMaterial);
+        assert.equal(color.cityParcelHatchesOpen.value, false);
+        assert.equal(depth.cityParcelHatchesOpen, color.cityParcelHatchesOpen);
+        const [shaft] = lift.shafts;
+        assert.deepEqual(color.cityParcelHatchWest.value.toArray(),[shaft.minX,shaft.minZ,shaft.maxX,shaft.maxZ]);
+        assert.ok(access.prepare());
+        assert.equal(color.cityParcelHatchesOpen.value, true);
+        access.finish();
+        assert.equal(color.cityParcelHatchesOpen.value, false);
+    });
+
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
         const { entries: [a], projects } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);

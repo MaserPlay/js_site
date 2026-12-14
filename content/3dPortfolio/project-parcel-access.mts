@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { ProjectParcelSwap } from './project-parcel-swap.mjs';
+import { installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
 import type { ParcelArrival, StreetAgent, StreetPose } from './sidewalk-traffic.mjs';
 import type { StreetCrowd } from './street-crowd.mjs';
 
@@ -13,9 +14,11 @@ export class ParcelSwapAccess {
     private readonly riders = new Map<StreetAgent, Rider>();
     private readonly shafts = new T.Group();
     private readonly boxes: readonly T.Box3[];
+    private readonly setPromenadeOpen: (open: boolean) => void;
 
     constructor(private readonly swap: ProjectParcelSwap, private readonly crowd: StreetCrowd, scene: T.Scene) {
         this.boxes = swap.projects.map(project => project.boudingBox.clone());
+        this.setPromenadeOpen = installParcelPromenadeOpenings(scene, swap.shafts);
         this.shafts.name = 'City parcel lift shafts';
         const steel = new T.MeshBasicMaterial({ color: 0x31343a });
         const edge = new T.MeshBasicMaterial({ color: 0xb28a4c });
@@ -68,6 +71,7 @@ export class ParcelSwapAccess {
             const ride = this.riders.get(agent);
             return ride?.offset.subVectors(this.swap.projects[ride.project].exteriorRoot.position, ride.from);
         });
+        this.setPromenadeOpen(true);
         this.shafts.visible = true;
         return true;
     }
@@ -77,6 +81,7 @@ export class ParcelSwapAccess {
         this.crowd.traffic.setParcelGate();
         this.crowd.setParcelOffsets();
         this.riders.clear();
+        this.setPromenadeOpen(false);
         this.shafts.visible = false;
     }
 }
