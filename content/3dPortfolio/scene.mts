@@ -15,6 +15,7 @@ import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
+import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
@@ -138,7 +139,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     // Night lights and overview colliders integrated with ChatGPT assistance.
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
 
-    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));
+    const swap = typeof location === 'undefined' ? undefined
+        : ProjectParcelSwap.create(location.search, SContext.projectBuildings, buildPlacements.buildings);
+    if (swap) installProjectParcelSwap(viewer, swap, () => lighting.refreshRoomLocations());
+    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, swap?.projects));
     // Scene-wide render-only fog culling integrated with ChatGPT assistance.
     new StaticCityBatches(gltf.scene);
     const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
@@ -147,7 +151,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     let hiddenFor: string | undefined;
     const fogCulling = new CityFogCulling();
     fogCulling.trackStatic(gltf.scene);
-    fogCulling.trackStatic(projectsGroup);
+    if (!swap) fogCulling.trackStatic(projectsGroup);
+    else for (const project of SContext.projectBuildings) {
+        if (!swap.projects.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
+    }
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
     if (astraStage1 && typeof location !== "undefined" && new URLSearchParams(location.search).get("city-banners") !== "0") {
         viewer.addEventListener("beforeRender", () => {
@@ -164,7 +171,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
                 if (!project.canLoadFacade) continue;
                 // Keep the queue moving even on frames with no browser idle time.
                 await new Promise<void>(resolve => setTimeout(resolve,260));
-                void project.addFacadeArtwork(root => fogCulling.trackStatic(root));
+                void project.addFacadeArtwork(root => {
+                    if (!swap?.projects.includes(project)) fogCulling.trackStatic(root);
+                });
             }
         }, {once:true});
     }

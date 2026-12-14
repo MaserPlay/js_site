@@ -262,6 +262,7 @@
 	"City shadow map": "Карта теней",
 	"City shadow updates": "Обновление теней",
 	"City shadow range": "Радиус теней",
+	"City swap project buildings": "Поменять местами AppAi и Arcade Games",
 	"City pause simulation": "Пауза симуляции",
 	"City download diagnostics": "Скачать диагностику",
 	"City diagnostics hint": "Состояние города и последние 8 секунд движения. Ничего не отправляется автоматически.",

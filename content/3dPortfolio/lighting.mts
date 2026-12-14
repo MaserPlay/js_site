@@ -71,10 +71,10 @@ export class NightLighting {
     private readonly streetLights: THREE.SpotLight[] = [];
     private readonly roomLights: THREE.PointLight[] = [];
     private readonly streetFixtures: Fixture[];
-    private readonly rooms: Room[];
+    private rooms: Room[] = [];
     private readonly lastFocus = new THREE.Vector3(Infinity, Infinity, Infinity);
 
-    constructor(scene: THREE.Scene, city: THREE.Object3D, buildings: readonly ProjectBuilding[]) {
+    constructor(scene: THREE.Scene, city: THREE.Object3D, private readonly buildings: readonly ProjectBuilding[]) {
         const night = new THREE.Color(0x101a2d);
         scene.background = night;
         this.usesHorizontalFog = installCityFog();
@@ -89,20 +89,7 @@ export class NightLighting {
         this.shadows = new CityShadowMap(scene, moon);
 
         this.streetFixtures = streetFixtures(city);
-        this.rooms = buildings.flatMap(building => {
-            const lighting = building.getInteriorLighting();
-            if (!lighting || lighting.positions.length === 0) return [];
-            const fixtures: Fixture[] = lighting.positions.map(position => ({
-                position,
-                color: new THREE.Color(0xffe6c6),
-                // The exported range is in metres. Scale power with it for deeper rooms.
-                intensity: Math.min(lighting.distance * 2.8, 44),
-                distance: lighting.distance,
-            }));
-            const center = fixtures.reduce((sum, fixture) => sum.add(fixture.position), new THREE.Vector3())
-                .multiplyScalar(1 / fixtures.length);
-            return [{ center, fixtures }];
-        });
+        this.refreshRoomLocations();
 
         const lightRig = new THREE.Group();
         lightRig.name = 'Night lights';
@@ -125,6 +112,23 @@ export class NightLighting {
             ambient.intensity = 0.55 * settings.ambient;
             moon.intensity = 0.36 * settings.moon;
             this.shadows.setQuality(settings);
+        });
+    }
+
+    refreshRoomLocations(): void {
+        this.rooms = this.buildings.flatMap(building => {
+            const lighting = building.getInteriorLighting();
+            if (!lighting || lighting.positions.length === 0) return [];
+            const fixtures: Fixture[] = lighting.positions.map(position => ({
+                position,
+                color: new THREE.Color(0xffe6c6),
+                // The exported range is in metres. Scale power with it for deeper rooms.
+                intensity: Math.min(lighting.distance * 2.8, 44),
+                distance: lighting.distance,
+            }));
+            const center = fixtures.reduce((sum, fixture) => sum.add(fixture.position), new THREE.Vector3())
+                .multiplyScalar(1 / fixtures.length);
+            return [{ center, fixtures }];
         });
     }
 

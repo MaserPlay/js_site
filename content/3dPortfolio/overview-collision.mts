@@ -13,6 +13,7 @@ type Surface = { mesh: THREE.Mesh; bounds: THREE.Box3 };
 export class OverviewCollision {
     private readonly buildings: THREE.Box3[] = [];
     private readonly roads: Surface[] = [];
+    private readonly moving: { source: THREE.Box3; expanded: THREE.Box3 }[] = [];
     private readonly raycaster = new THREE.Raycaster();
     private readonly hits: THREE.Intersection[] = [];
     private readonly ray = new THREE.Ray();
@@ -20,10 +21,13 @@ export class OverviewCollision {
     private readonly hit = new THREE.Vector3();
     private rayTop = 0;
 
-    constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[]) {
+    constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[], movable: readonly ProjectBuilding[] = []) {
         city.updateWorldMatrix(true, true);
         for (const project of projects) {
-            if (!project.boudingBox.isEmpty()) this.addBuilding(project.boudingBox.clone());
+            if (project.boudingBox.isEmpty()) continue;
+            const bounds = project.boudingBox.clone();
+            this.addBuilding(bounds);
+            if (movable.includes(project)) this.moving.push({ source: project.boudingBox, expanded: bounds });
         }
 
         city.traverse(object => {
@@ -52,6 +56,7 @@ export class OverviewCollision {
     }
 
     resolve(wanted: THREE.Vector3, orbitTarget: THREE.Vector3, position: THREE.Vector3): void {
+        for (const { source, expanded } of this.moving) expanded.copy(source).expandByScalar(clearance);
         position.copy(wanted);
         this.raiseAboveRoad(position);
 

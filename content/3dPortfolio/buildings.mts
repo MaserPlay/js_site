@@ -28,6 +28,9 @@ export class ProjectBuilding implements MouseInteractible {
 
     public readonly boudingBox: THREE.Box3 = new THREE.Box3()
     private placed = false;
+    private parcelY = 0;
+    private closedRoom: string | undefined;
+    private parcelInMotion = false;
     private facadeStarted = false;
     private facadeArt?: THREE.Object3D;
     private readonly windowPreview?: THREE.Group;
@@ -57,16 +60,29 @@ export class ProjectBuilding implements MouseInteractible {
         this.placed = this.model.visible = false;
     }
     setClosedRoomVisibility(modelId: string | undefined): void {
+        this.closedRoom = modelId;
         this.model.visible = this.placed && (modelId === undefined || modelId === this.modelId);
     }
-    showProjectAt(placement: BuildingPlacementData) {
-        this.placed = this.model.visible = true;
+    showProjectAt(placement: BuildingPlacementData, liftOffset = 0) {
+        this.placed = true;
+        this.setClosedRoomVisibility(this.closedRoom);
         this.model.position.fromArray(placement.position)
+        this.parcelY = placement.position[1];
+        this.model.position.y += liftOffset;
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
         this.facadeArt?.removeFromParent();
         this.boudingBox.setFromObject(this.model);
         if (this.facadeArt) this.model.add(this.facadeArt);
+    }
+    get exteriorRoot(): THREE.Object3D { return this.model; }
+    setParcelInMotion(moving: boolean): void { this.parcelInMotion = moving; }
+    setParcelLiftOffset(offset: number): void {
+        const height = this.parcelY + offset;
+        const change = height - this.model.position.y;
+        this.model.position.y = height;
+        this.boudingBox.min.y += change;
+        this.boudingBox.max.y += change;
     }
     get canLoadFacade(): boolean { return !!this.loadFacade && !this.facadeStarted; }
     async addFacadeArtwork(track: (root: THREE.Object3D) => void): Promise<void> {
@@ -87,15 +103,15 @@ export class ProjectBuilding implements MouseInteractible {
     }
     // Visibility gating, light markers and entry route developed with ChatGPT assistance.
     isHovered(ray: THREE.Ray): boolean {
-        return this.model.visible && ray.intersectsBox(this.boudingBox)
+        return this.model.visible && !this.parcelInMotion && ray.intersectsBox(this.boudingBox)
     }
     pickDistance(ray: THREE.Ray): number | undefined {
-        if (!this.model.visible) return;
+        if (!this.model.visible || this.parcelInMotion) return;
         return ray.intersectBox(this.boudingBox,new THREE.Vector3())?.distanceTo(ray.origin);
     }
     getInteriorLighting(): { positions: THREE.Vector3[]; distance: number } | undefined {
         const lights = this.data.interaction.point.interiorLighting;
-        if (!this.model.visible || !lights || !(lights.distance > 0)) return undefined;
+        if (!this.placed || !lights || !(lights.distance > 0)) return undefined;
 
         this.model.updateWorldMatrix(true, false);
         return {
@@ -104,6 +120,7 @@ export class ProjectBuilding implements MouseInteractible {
         };
     }
     onClicked(_ray: THREE.Ray): boolean {
+        if (!this.model.visible || this.parcelInMotion) return false;
         const route = this.data.interaction.cameraRoute;
         const arrival = route.points.at(-1);
         if (!arrival) return false;
