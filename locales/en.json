@@ -265,5 +265,12 @@
 	"City shadow range": "Shadow range",
 	"City pause simulation": "Pause simulation",
 	"City download diagnostics": "Download diagnostics",
-	"City diagnostics hint": "City state and the last 8 seconds of movement. Nothing is sent automatically."
+	"City diagnostics hint": "City state and the last 8 seconds of movement. Nothing is sent automatically.",
+	"City about project": "About the project",
+	"City project archive": "Archive",
+	"City project created": "Created",
+	"City project updated": "Last updated",
+	"City full description": "Full description",
+	"City project page": "Project page",
+	"City project links": "Project links"
 }

@@ -264,5 +264,12 @@
 	"City shadow range": "Радиус теней",
 	"City pause simulation": "Пауза симуляции",
 	"City download diagnostics": "Скачать диагностику",
-	"City diagnostics hint": "Состояние города и последние 8 секунд движения. Ничего не отправляется автоматически."
+	"City diagnostics hint": "Состояние города и последние 8 секунд движения. Ничего не отправляется автоматически.",
+	"City about project": "О проекте",
+	"City project archive": "Архив",
+	"City project created": "Создан",
+	"City project updated": "Обновлён",
+	"City full description": "Полное описание",
+	"City project page": "Страница проекта",
+	"City project links": "Ссылки проекта"
 }

@@ -51,7 +51,28 @@
   .city-exhibit-dialog :is(a,button):focus-visible { outline: 2px solid #ffe1a1; outline-offset: 3px; }
   .city-exhibit-form { display: grid; justify-items: start; gap: .6rem; }
   .city-exhibit-form textarea { width: 100%; box-sizing: border-box; }
+  .city-project-info-dialog { width: min(94vw, 46rem); }
+  .city-project-info-body { padding: .6rem; }
+  .city-project-info-body header { display: grid; gap: .55rem; justify-items: start; }
+  .city-project-info-body dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; margin: 0; }
+  .city-project-info-body dt { color: #ebc786; }
+  .city-project-info-body dd { margin: 0; }
+  .city-project-archive { border: 1px solid #e7bf7c; color: #ffe1a1; padding: .2rem .55rem; border-radius: .3rem; }
+  .city-project-info-links { display: flex; gap: .4rem; flex-wrap: wrap; }
+  @media (max-width: 600px) {
+    .city-exhibit-controls { bottom: 3.9rem; width: max-content; max-width: calc(100vw - 1rem); flex-wrap: wrap; justify-content: center; }
+    .city-interior-stair { bottom: 8.5rem; }
+  }
 </style>
+
+<template id="city-project-info"
+    data-about="<%= __("City about project") %>"
+    data-archive="<%= __("City project archive") %>"
+    data-created="<%= __("City project created") %>"
+    data-updated="<%= __("City project updated") %>"
+    data-full="<%= __("City full description") %>"
+    data-site="<%= __("City project page") %>"
+    data-links="<%= __("City project links") %>"></template>
 
 <canvas id="canvas" aria-label="<%= __("City: 3D city") %>"></canvas>
 

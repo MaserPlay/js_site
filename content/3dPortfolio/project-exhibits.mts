@@ -3,6 +3,7 @@ import * as T from 'three';
 import type { CityCameraController } from './camera.mjs';
 import { exhibitBody, exhibitTexturePixels, openExhibitFrame, type ExhibitDimensions } from './project-panel-surfaces.mjs';
 import { projectExhibitPath, projectExhibitMaxFov } from './project-exhibit-paths.mjs';
+import { cityProjectInfo, fallbackProjectInfoLabels, localizedProjectInfoLabels, paintProjectInfo, type CityProjectInfo } from './project-info.mjs';
 
 const apiOrigin = 'https://maserplay.ru';
 const readAPI = '/api/city/reviews/';
@@ -200,6 +201,11 @@ export class ProjectExhibits {
     private pendingPost = false;
     private focused?: Screen;
     private focusBar?: HTMLElement;
+    private projectInfo?: CityProjectInfo;
+    private infoScreen?: Screen;
+    private archiveScreen?: Screen;
+    private infoDialog?: HTMLDialogElement;
+    private infoLabels = fallbackProjectInfoLabels(document.getElementById("city-project-info")?.dataset);
 
     constructor(private project: string, private room: T.Object3D, private building: T.Object3D,
         private viewerCamera: T.Camera, private controller: CityCameraController, private id: string) {
@@ -275,6 +281,21 @@ export class ProjectExhibits {
                 if (!this.active) return;
                 const current = cityPhotoUrls(raw, project);
                 if (current.length) this.setPhotos(current.map(url => ({url})));
+                const locale = typeof getLocale === "function" ? getLocale() : document.documentElement.lang;
+                const info = cityProjectInfo(raw, project, locale);
+                if (!info) return;
+                this.projectInfo = info;
+                this.archiveScreen = this.aboutFrame(1);
+                if (this.archiveScreen) this.paintScreen(this.archiveScreen);
+                this.syncAboutControl();
+                void localizedProjectInfoLabels(this.infoLabels).then(labels => {
+                    if (!this.active) return;
+                    this.infoLabels = labels;
+                    this.syncAboutControl();
+                    if (this.archiveScreen) this.paintScreen(this.archiveScreen);
+                    if (this.infoScreen && this.infoScreen !== this.archiveScreen) this.paintScreen(this.infoScreen);
+                    if (this.infoScreen) this.refreshFocusBar();
+                });
             });
             void this.fetchReviews();
         }));
@@ -301,6 +322,97 @@ export class ProjectExhibits {
         }
         document.body.append(bar);
         this.toolbar = bar;
+        this.syncAboutControl();
+    }
+
+    private aboutFrame(floor: number): Screen | undefined {
+        return this.screens.filter(screen => screen.kind === "photos" &&
+            Number(screen.mesh.userData.city_floor ?? 1) === floor)
+            .sort((a,b) => b.frame.width*b.frame.height - a.frame.width*a.frame.height || a.slot-b.slot)[0];
+    }
+
+    private syncAboutControl(): void {
+        if (!this.projectInfo || !this.toolbar) return;
+        const existing = this.toolbar.querySelector<HTMLButtonElement>(".city-exhibit-about");
+        if (existing) { existing.textContent = this.infoLabels.about; return; }
+        const control = button(this.infoLabels.about, () => this.openAbout(), "btn btn-outline-light city-exhibit-about");
+        this.toolbar.append(control);
+    }
+
+    private openAbout(): void {
+        if (!this.projectInfo || this.focused || this.controller.walkingInside ||
+            this.controller.interiorBuildingId !== this.id) return;
+        const screen = this.aboutFrame(this.floor);
+        if (screen && photoMode() === "scene") {
+            this.infoScreen = screen;
+            if (this.focusFrame(screen)) return;
+            this.infoScreen = undefined;
+        }
+        this.openAboutDialog();
+    }
+
+    private openAboutDialog(): void {
+        const info = this.projectInfo;
+        if (!info || this.infoDialog || this.mediaDialog || this.controller.walkingInside ||
+            this.controller.interiorBuildingId !== this.id) return;
+        const dialog = document.createElement("dialog");
+        dialog.className = "city-exhibit-dialog city-project-info-dialog";
+        dialog.setAttribute("aria-label", this.infoLabels.about);
+        const body = document.createElement("article");
+        body.className = "city-exhibit-dialog-body city-project-info-body";
+        const header = document.createElement("header");
+        const title = document.createElement("h2");
+        title.textContent = info.name;
+        header.append(title);
+        if (info.archived) {
+            const badge = document.createElement("span");
+            badge.className = "city-project-archive";
+            badge.textContent = this.infoLabels.archive;
+            header.append(badge);
+        }
+        body.append(header);
+        const dates = document.createElement("dl");
+        for (const [label, value] of [[this.infoLabels.created, info.created], [this.infoLabels.updated, info.updated]] as const) {
+            if (!value) continue;
+            const key = document.createElement("dt"), dateText = document.createElement("dd");
+            key.textContent = label; dateText.textContent = value;
+            dates.append(key, dateText);
+        }
+        if (dates.childElementCount) body.append(dates);
+        if (info.description) {
+            const p = document.createElement("p");
+            p.className = "city-exhibit-review";
+            p.textContent = info.description;
+            body.append(p);
+        }
+        if (info.links.length) {
+            const links = document.createElement("nav");
+            links.className = "city-project-info-links";
+            links.setAttribute("aria-label", this.infoLabels.links);
+            for (const {url,label} of info.links) {
+                const a = document.createElement("a");
+                a.className = "btn btn-outline-light";
+                a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+                a.textContent = label || this.infoLabels.site;
+                links.append(a);
+            }
+            body.append(links);
+        }
+        const close = button(this.labels.close, () => dialog.close());
+        close.classList.add("city-exhibit-close");
+        close.autofocus = true;
+        dialog.append(close, body);
+        dialog.addEventListener("close", () => {
+            if (this.infoDialog === dialog) {
+                this.infoDialog = undefined;
+                this.controller.setPhotoOverlay(false);
+            }
+            dialog.remove();
+        }, { once: true });
+        document.body.append(dialog);
+        this.infoDialog = dialog;
+        dialog.showModal();
+        this.controller.setPhotoOverlay(true);
     }
 
     private installInputs() {
@@ -319,12 +431,12 @@ export class ProjectExhibits {
         }, {signal});
         canvas.addEventListener('pointercancel', () => { this.pointer=undefined; }, {signal});
         window.addEventListener('keydown', event => {
-            if (!this.focused || this.mediaDialog?.element.open || this.controller.interiorBuildingId !== this.id) return;
+            if (!this.focused || this.mediaDialog?.element.open || this.infoDialog?.open || this.controller.interiorBuildingId !== this.id) return;
             if (event.key === 'Escape') {
                 this.controller.closeExhibitFocus();
                 event.preventDefault();
                 event.stopPropagation();
-            } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            } else if (!this.infoScreen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 this.turn(this.focused,event.key === 'ArrowLeft' ? -1 : 1);
                 event.preventDefault();
             }
@@ -332,7 +444,7 @@ export class ProjectExhibits {
         canvas.addEventListener('click', event => {
             const p = this.pointer;
             this.pointer = undefined;
-            if (!p || p.moved || this.mediaDialog || this.controller.walkingInside || this.controller.interiorBuildingId !== this.id) return;
+            if (!p || p.moved || this.mediaDialog || this.infoDialog || this.controller.walkingInside || this.controller.interiorBuildingId !== this.id) return;
             const rect = canvas.getBoundingClientRect();
             this.cursor.set((event.clientX - rect.left) / rect.width * 2 - 1,
                 1 - (event.clientY - rect.top) / rect.height * 2);
@@ -344,6 +456,7 @@ export class ProjectExhibits {
             });
             const screen = hit && this.screens.find(s => (s.mesh===hit.object||s.backFace===hit.object) && this.slotOnFloor(s));
             if (!screen || !hit.uv) return;
+            if (screen === this.infoScreen) { this.openAboutDialog(); return; }
             const back = screen.kind==='reviews' && !!hit.face &&
                 hit.face.normal.clone().transformDirection(hit.object.matrixWorld).dot(this.ray.ray.direction)>0;
             const step = exhibitAction({x:back?1-hit.uv.x:hit.uv.x,y:hit.uv.y},this.count(screen));
@@ -439,6 +552,13 @@ export class ProjectExhibits {
     private paintScreen(screen: Screen) {
         const {kind}=screen;
         const version=++screen.version;
+        if (screen === this.infoScreen && this.projectInfo) {
+            const {paint,canvas,texture} = this.activeSurface(screen);
+            paintProjectInfo(paint,canvas.width,canvas.height,this.projectInfo,this.infoLabels);
+            screen.material.map = texture;
+            texture.needsUpdate = true;
+            return;
+        }
         const render=(image?:CanvasImageSource)=>{
             if (!this.active || version !== screen.version) return;
             // Do not upload a sharp placeholder for a remote image that hasn't finished.
@@ -447,11 +567,19 @@ export class ProjectExhibits {
             const {width:w,height:h}=canvas;
             const head=kind==='reviews'?h*.17:0;
             const body=Math.round(h*exhibitBody);
+            const archive = screen === this.archiveScreen && this.projectInfo?.archived;
+            const banner = archive ? Math.round(h*.13) : 0;
             c.fillStyle='#19202c'; c.fillRect(0,0,w,h);
             if (image) {
                 const {w:iw,h:ih}=size(image);
-                const r=fittedImage(iw,ih,w,body);
-                c.drawImage(image,r.x,r.y,r.w,r.h);
+                const r=fittedImage(iw,ih,w,body-banner);
+                c.drawImage(image,r.x,r.y+banner,r.w,r.h);
+            }
+            if (archive) {
+                c.fillStyle = '#533922'; c.fillRect(0,0,w,banner);
+                c.fillStyle = '#fff2cd'; c.textAlign = 'center'; c.textBaseline = 'middle';
+                c.font = '600 '+Math.floor(Math.min(h*.074,w*.12))+'px system-ui';
+                c.fillText(this.infoLabels.archive,w/2,banner/2,w*.9);
             }
             const comment = this.reviews[screen.current];
             const currentCount = this.count(screen);
@@ -569,6 +697,7 @@ export class ProjectExhibits {
         }
         if (!this.controller.focusExhibit(position,lookAt,fov,()=>{
             this.focused=undefined;
+            this.infoScreen=undefined;
             this.releaseSharp(screen);
             this.paintScreen(screen);
             this.focusBar?.remove();
@@ -592,6 +721,11 @@ export class ProjectExhibits {
             document.body.append(this.focusBar);
         }
         const back=button(this.labels.close,()=>this.controller.closeExhibitFocus());
+        if (screen === this.infoScreen) {
+            this.focusBar.setAttribute('aria-label', this.infoLabels.about);
+            this.focusBar.replaceChildren(back,button(this.infoLabels.full,()=>this.openAboutDialog()));
+            return;
+        }
         const full=button(screen.kind==='photos'?this.labels.enlarge:this.labels.read,()=>this.openDialog(screen));
         this.focusBar.replaceChildren(back);
         const count=this.count(screen);
@@ -730,6 +864,7 @@ export class ProjectExhibits {
         this.active=false;
         this.abort.abort();
         this.mediaDialog?.element.close();
+        this.infoDialog?.close();
         this.toolbar?.remove();
         this.focusBar?.remove();
         this.controller.setPhotoOverlay(false);
@@ -737,4 +872,3 @@ export class ProjectExhibits {
         this.restore.forEach(f=>f());
     }
 }
-
