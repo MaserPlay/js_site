@@ -154,8 +154,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
             for (const project of SContext.projectBuildings) {
                 if (!project.canLoadFacade) continue;
                 // Keep the queue moving even on frames with no browser idle time.
-                await new Promise<void>(resolve => setTimeout(resolve,120));
-                await project.addFacadeArtwork(root => fogCulling.trackStatic(root));
+                await new Promise<void>(resolve => setTimeout(resolve,260));
+                void project.addFacadeArtwork(root => fogCulling.trackStatic(root));
             }
         }, {once:true});
     }
