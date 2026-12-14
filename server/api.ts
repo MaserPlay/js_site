@@ -1,7 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import { getVisibleContent } from './content-registry';
 
+import { createCityReviewsRouter } from './city-reviews';
+
 export const apiRouter = Router();
+apiRouter.use(createCityReviewsRouter());
 
 apiRouter.get('/locale', (req, res, next) => {
     const { code, lang } = req.query;

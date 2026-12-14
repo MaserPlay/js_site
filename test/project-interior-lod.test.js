@@ -1,0 +1,209 @@
+// ChatGPT-assisted: check actual exported bytes and the lazy entry lifecycle.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const {join} = require('node:path');
+const pack = 'content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles';
+const sidecar = 'project-interiors-v1/';
+const area = '../node_modules/.city-tests/content/3dPortfolio/';
+
+function glb(bytes) {
+    assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
+    assert.equal(bytes.readUInt32LE(8), bytes.length);
+    const length = bytes.readUInt32LE(12);
+    return JSON.parse(bytes.toString('utf8', 20, 20 + length));
+}
+async function fromDisk(path) { return fs.readFile(join(pack, path)); }
+
+describe('Project interior streaming', function () {
+    this.timeout(15000);
+    const sha = 'a'.repeat(64);
+    const lava = {id:'building.avenue.03', technical_name:'lava', url:'buildings/EscapeFromLava.glb', sha256:sha};
+    const pair = {sha256:sha, shell:'EscapeFromLava.shell.glb', interior:'EscapeFromLava.interior.glb'};
+    async function setup(testPair, throwOnShell = false, model = lava) {
+        const { loadCityAssets } = await import(area + 'city-assets.mjs');
+        const urls = [];
+        const loaded = await loadCityAssets('pack', async url => {
+            urls.push(url);
+            if ((throwOnShell === true && url.endsWith('.shell.glb')) ||
+                (typeof throwOnShell === 'string' && url.endsWith(throwOnShell))) throw Error('missing shell');
+            const {Group} = await import('three');
+            const scene = new Group();
+            scene.name = url;
+            return {url,scene};
+        }, { deferInteriors:true, readJson: async url => url.endsWith('building-catalog.json')
+            ? {models:[model]} : url.endsWith('manifest.json') ? {version:1,models:{[model.id]:testPair}} : {} });
+        return {building:loaded.projectModels[0], urls};
+    }
+    it('does not fetch an interior until it is explicitly requested', async () => {
+        const {building, urls} = await setup(pair);
+        assert.equal(building.model.url, 'pack/' + sidecar + pair.shell);
+        assert(!urls.some(url => url.endsWith('.interior.glb') || url.endsWith('/' + lava.url)));
+        assert.equal((await building.loadInterior()).url, 'pack/' + sidecar + pair.interior);
+        assert.equal(urls.filter(url => url.endsWith('.interior.glb')).length, 1);
+    });
+    it('uses the original model for an absent, mismatched or untrusted sidecar', async () => {
+        for (const bad of [undefined, {...pair,sha256:'b'.repeat(64)}, {...pair,shell:'../erased.glb'}]) {
+            const {building, urls} = await setup(bad);
+            assert.equal(building.model.url, 'pack/' + lava.url);
+            assert.equal(building.loadInterior, undefined);
+            assert(!urls.some(url => url.endsWith('.shell.glb')));
+        }
+    });
+    it('prefers a vetted revision, keeps the full room lazy and falls back without mixing revisions', async () => {
+        const revision = {id:'astra-r1',shell:'EscapeFromLava.astra-r1.shell.glb',interior:'EscapeFromLava.astra-r1.interior.glb'};
+        const current = await setup({...pair,revision});
+        assert.equal(current.building.model.url,'pack/'+sidecar+revision.shell);
+        assert(!current.urls.some(url=>url.endsWith('interior.glb')));
+        assert.equal((await current.building.loadInterior()).url,'pack/'+sidecar+revision.interior);
+        const fallback = await setup({...pair,revision},revision.shell);
+        assert.equal(fallback.building.model.url,'pack/'+sidecar+pair.shell);
+        assert.equal((await fallback.building.loadInterior()).url,'pack/'+sidecar+pair.interior);
+        const invalid = await setup({...pair,revision:{...revision,interior:'../wrong.glb'}});
+        assert.equal(invalid.building.model.url,'pack/'+sidecar+pair.shell);
+    });
+    it('requests approved decor on entry only and skips it when the shell falls back', async () => {
+        const revision = {id:'astra-r1',shell:'EscapeFromLava.astra-r1.shell.glb',
+            interior:'EscapeFromLava.astra-r1.interior.glb',detail:'EscapeFromLava.detail.glb'};
+        const current = await setup({...pair,revision});
+        assert(!current.urls.some(url=>url.endsWith('interior.glb') || url.endsWith('detail.glb')));
+        const interior = await current.building.loadInterior();
+        assert.equal(interior.scene.children.length,1);
+        assert.equal(interior.scene.children[0].name, 'pack/'+sidecar+revision.detail);
+        assert.equal(interior.scene.children[0].userData.cityInteriorDetail,true);
+        const fallback = await setup({...pair,revision},revision.shell);
+        assert.equal((await fallback.building.loadInterior()).scene.children.length,0);
+        const malformed = await setup({...pair,revision:{...revision,detail:'../fake.glb'}});
+        assert.equal((await malformed.building.loadInterior()).scene.children.length,0);
+        const missing = await setup({...pair,revision},revision.detail);
+        assert.equal((await missing.building.loadInterior()).scene.children.length,0);
+    });
+    it('streams the final café without requiring a projects API identifier', async () => {
+        const cafe = {...lava,id:'building.avenue.08',technical_name:null,url:'buildings/FinalContact.glb'};
+        const split = {sha256:sha,shell:'FinalContact.shell.glb',interior:'FinalContact.interior.glb',detail:'FinalContact.detail.glb'};
+        const current = await setup(split,false,cafe);
+        assert.equal(current.building.model.url,'pack/'+sidecar+split.shell);
+        assert(!current.urls.some(url=>url.endsWith('interior.glb') || url.endsWith('detail.glb')));
+        assert.equal((await current.building.loadInterior()).scene.children.length,1);
+        const absent = await setup(undefined,false,cafe);
+        assert.equal(absent.building,undefined);
+    });
+    it('ships the Lava diorama and real screenshots only in its room, without invented reviews', async function () {
+        const catalog = JSON.parse((await fromDisk('building-catalog.json')).toString());
+        const manifest = JSON.parse((await fromDisk(sidecar+'manifest.json')).toString());
+        const row = manifest.models[lava.id];
+        const src = await fromDisk(catalog.models.find(x=>x.id===lava.id).url);
+        if(src.toString('utf8',0,40).startsWith('version https://git-lfs.github.com/spec')) this.skip();
+        const shell = await fromDisk(sidecar+row.revision.shell), room = await fromDisk(sidecar+row.revision.interior);
+        const outside = glb(shell), inside = glb(room);
+        assert(shell.length < (await fromDisk(sidecar+row.shell)).length + 10000);
+        assert(room.length < (await fromDisk(sidecar+row.interior)).length * .5);
+        assert(!outside.images?.length && !outside.nodes.some(n=>n.extras?.media_for || n.name==='EFL_SunGate'));
+        assert(inside.nodes.some(n=>n.name==='EFL_SunGate'));
+        assert.equal(inside.nodes.filter(n=>n.extras?.media_for).length,6);
+        assert.equal(inside.nodes.filter(n=>n.name?.startsWith('walk.03.')).length,3);
+        assert.equal(inside.images.length,2);
+        const image = (raw,json,n) => {
+            const view = json.bufferViews[n.bufferView], start = 28+raw.readUInt32LE(12)+(view.byteOffset??0);
+            return raw.subarray(start,start+view.byteLength);
+        };
+        const before = glb(src);
+        for (const [i,n] of inside.images.entries()) {
+            assert.equal(n.name,'actual_project_screenshot_'+(i+1));
+            const input = before.images.find(entry=>entry.name==='screenshot_'+i+'.webp.002');
+            assert.deepEqual(image(room,inside,n),image(src,before,input));
+        }
+        assert(inside.materials.filter(m=>m.name.startsWith('Display_review_03_')).every(m=>!m.pbrMetallicRoughness.baseColorTexture));
+        assert(outside.meshes.every(m=>!m.name.includes('Sun gate')));
+    });
+    it('keeps every primitive exactly once and parses all eight true export pairs in Three', async function () {
+        const [{GLTFLoader}, three] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three')]);
+        const original = { self:global.self, createImageBitmap:global.createImageBitmap };
+        const split = JSON.parse((await fromDisk(sidecar+'manifest.json')).toString());
+        const catalog = JSON.parse((await fromDisk('building-catalog.json')).toString());
+        assert.equal(Object.keys(split.models).length,8);
+        let fullBytes=0, shellBytes=0;
+        try {
+            global.self=global; global.createImageBitmap=async () => ({width:1,height:1,close(){}});
+            const loader = new GLTFLoader();
+            const parse = bytes => loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+            for (const row of catalog.models) {
+                const marked = split.models[row.id]; assert.equal(marked.sha256,row.sha256);
+                const full = await fromDisk(row.url);
+                if (full.toString('utf8', 0, 40).startsWith('version https://git-lfs.github.com/spec')) this.skip();
+                const shell = await fromDisk(sidecar+marked.shell), room = await fromDisk(sidecar+marked.interior);
+                const a=glb(full), b=glb(shell), c=glb(room);
+                const signature = (doc,p) => [p.extras.sourceNode,doc.materials[p.material].name,
+                    doc.accessors[p.attributes.POSITION].count,doc.accessors[p.indices].count].join('|');
+                const signatures = doc => doc.meshes[0].primitives.map(p=>signature(doc,p));
+                assert.deepEqual([...signatures(b),...signatures(c)].sort(),signatures(a).sort(),row.id);
+                assert(!b.nodes.some(n => n.extras?.city_kind === 'content_surface'));
+                assert(c.nodes.some(n => n.extras?.city_role === 'entrance_in'));
+                const [outside,inside]=await Promise.all([parse(shell),parse(room)]);
+                const bounds=new three.Box3().setFromObject(outside.scene);
+                assert(!bounds.isEmpty() && !new three.Box3().setFromObject(inside.scene).isEmpty(),row.id);
+                assert(!b.images?.some(image => /screen|lava_crust/i.test(image.name ?? '')),row.id+' leaked an interior image');
+                fullBytes+=full.length; shellBytes+=shell.length;
+            }
+        } finally {
+            for(const [key,value] of Object.entries(original)) {
+                if(value === undefined) delete global[key]; else global[key]=value;
+            }
+        }
+        assert(shellBytes < fullBytes*.78);
+    });
+    it('ships eight independent decoration assets with the original project content untouched', async function () {
+        const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+        const manifest = JSON.parse((await fromDisk(sidecar+'manifest.json')).toString());
+        const catalog = JSON.parse((await fromDisk('building-catalog.json')).toString());
+        const loader = new GLTFLoader();
+        for (const [id,row] of Object.entries(manifest.models)) {
+            const stem = catalog.models.find(model=>model.id===id).url.split('/').at(-1).slice(0,-4);
+            const bytes = await fromDisk(sidecar+(row.revision?.detail??row.detail));
+            if (bytes.toString('utf8',0,40).startsWith('version https://git-lfs.github.com/spec')) this.skip();
+            const doc=glb(bytes);
+            assert(!doc.images?.length && !doc.animations?.length,id);
+            assert(doc.meshes.every(m=>m.primitives.every(p=>Number.isInteger(p.attributes.COLOR_0))),id);
+            const asset=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+            const nodes=asset.scene.children.filter(o=>o.userData.web_role==='interior-detail');
+            assert.equal(nodes.length, id.endsWith('.04')||id.endsWith('.06')?2:1, stem);
+            assert(nodes.every(o=>o.userData.building_id===id && o.userData.collision===false &&
+                o.position.lengthSq()===0 && o.scale.x===1 && o.scale.y===1 && o.scale.z===1),stem);
+            asset.scene.traverse(o=>assert(!o.userData.media_for && !o.isLight,stem));
+        }
+    });
+    it('waits outside, cancels cleanly, and keeps content until the return flight ends', async () => {
+        const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);
+        const original=global.window; global.window=new EventTarget();
+        const canvas=Object.assign(new EventTarget(),{style:{}});
+        const back=Object.assign(new EventTarget(),{hidden:true});
+        const cam=new T.PerspectiveCamera();
+        const orbit=Object.assign(new EventTarget(),{target:new T.Vector3(),object:cam.clone(),enabled:true,update(){}});
+        const controller=new CityCameraController(cam,orbit,canvas,back);
+        const waiting=()=>new Promise(resolve=>setImmediate(resolve));
+        const points=[new T.Vector3(0,0,-1),new T.Vector3(0,0,-3),new T.Vector3(0,0,-5)];
+        try {
+            let resolve, released=0;
+            const pending=new Promise(r=>resolve=r);
+            assert(controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
+            assert(!controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
+            controller.update(1);
+            assert.equal(cam.position.z,0);
+            back.dispatchEvent(new Event('click'));
+            assert(controller.isOverview);
+            resolve(()=>released++); await waiting();
+            assert.equal(released,1);
+            assert(controller.enterBuildingWhenReady(...points,async()=>()=>released++,assert.fail,lava.id));
+            await waiting();
+            assert.equal(controller.interiorBuildingId,undefined);
+            controller.update(2);
+            assert.equal(controller.interiorBuildingId,lava.id);
+            back.dispatchEvent(new Event('click'));
+            assert.equal(controller.interiorBuildingId,undefined);
+            assert.equal(released,1);
+            controller.update(2);
+            assert(controller.isOverview);
+            assert.equal(released,2);
+        } finally { if(original===undefined) delete global.window; else global.window=original; }
+    });
+});
+

@@ -17,6 +17,7 @@ type CityAssetLoadOptions = {
     meshopt?: boolean;
     allowFogPack?: boolean;
     astraStage1?: boolean;
+    deferInteriors?: boolean;
 };
 
 // The cropped GLB is an optional web asset, not a replacement for the authored map.
@@ -28,6 +29,35 @@ async function matchesAuditedFogLayout(layout: [unknown, unknown, unknown]): Pro
     return hash === 'd8f8817b30bf4ca7559a526163aa4156c43aa166ebd96ba4f63d6c6b354cff66' && installCityFog();
 }
 
+// The bundle is optional and tied to the exact original building in the catalog.
+type ProjectSplit = { shell: string; interior: string; detail?: string };
+
+function findProjectSplits(raw: unknown, building: BuildingModel): ProjectSplit[] {
+    if (!raw || typeof raw !== 'object') return [];
+    const manifest = raw as {
+        version?: number;
+        models?: Record<string, Partial<ProjectSplit> & {
+            sha256?: string;
+            revision?: Partial<ProjectSplit> & { id?: string };
+        }>;
+    };
+    const pair = manifest.version === 1 && manifest.models?.[building.id];
+    const stem = /^buildings\/([A-Za-z0-9_-]+)\.glb$/.exec(building.url)?.[1];
+    if (!stem || !pair || !/^[0-9a-f]{64}$/.test(building.sha256) || pair.sha256 !== building.sha256 ||
+        pair.shell !== stem + '.shell.glb' || pair.interior !== stem + '.interior.glb') return [];
+    const detailName = stem + '.detail.glb';
+    const result: ProjectSplit[] = [{ shell: pair.shell, interior: pair.interior,
+        detail: pair.detail === detailName ? detailName : undefined }];
+    const revision = pair.revision;
+    if (revision && typeof revision.id === 'string' && /^[a-z0-9-]{1,24}$/.test(revision.id) &&
+        (revision.shell === pair.shell || revision.shell === stem + '.' + revision.id + '.shell.glb') &&
+        revision.interior === stem + '.' + revision.id + '.interior.glb') {
+        result.unshift({ shell: revision.shell, interior: revision.interior,
+            detail: revision.detail === detailName ? detailName : undefined });
+    }
+    return result;
+}
+
 // The ordinary city URL uses the approved stage; retain a deliberate rollback switch.
 export function usesAstraStage1(search: string): boolean {
     return new URLSearchParams(search).get('astra-stage1') !== '0';
@@ -37,7 +67,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
-        allowFogPack = typeof document !== 'undefined', astraStage1 = false }: CityAssetLoadOptions = {},
+        allowFogPack = typeof document !== 'undefined', astraStage1 = false, deferInteriors = false }: CityAssetLoadOptions = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'arrival-v1/arrival.glb','priority-approaches.json']);
@@ -94,10 +124,44 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         return prepareAstraSUV(suv.scene, roof.scene);
     });
 
-    // Only the catalog is needed to start fetching the project buildings.
-    const projects = catalog.then(({ models }) => Promise.all(models
-        .filter(data => data.technical_name)
-        .map(async data => ({ data, model: await loadModel(path(data.url)) }))));
+    const splitDirectory = 'project-interiors-v1/';
+    const splits = deferInteriors ? readJson<unknown>(path(splitDirectory + 'manifest.json')).catch(() => undefined) : undefined;
+    // The light shells still start while the city is loading. Do not fetch any interior here.
+    const projects = catalog.then(async ({ models }) => {
+        const manifest = splits && await splits;
+        const loadProject = async (data: BuildingModel, pairs: ProjectSplit[]): Promise<{
+            data: BuildingModel; model: Model; loadInterior?: () => Promise<Model>;
+        }> => {
+            for (const pair of pairs) {
+                try {
+                    const model = await loadModel(path(splitDirectory + pair.shell));
+                    const loadInterior = async () => {
+                        const room = loadModel(path(splitDirectory + pair.interior));
+                        if (!pair.detail) return room;
+                        const decoration = loadModel(path(splitDirectory + pair.detail)).catch(error => {
+                            console.warn('Optional interior decoration could not load:', error);
+                            return undefined;
+                        });
+                        const [inside, details] = await Promise.all([room, decoration]);
+                        if (details) {
+                            details.scene.traverse(node => { node.userData.cityInteriorDetail = true; });
+                            inside.scene.add(details.scene);
+                        }
+                        return inside;
+                    };
+                    return { data, model, loadInterior };
+                } catch (error) {
+                    console.warn('Project shell unavailable; trying a fallback:', error);
+                }
+            }
+            return { data, model: await loadModel(path(data.url)) };
+        };
+        return Promise.all(models.flatMap(data => {
+            const pairs = findProjectSplits(manifest, data);
+            // FinalContact is a room with an epilogue, not an API project.
+            return data.technical_name || pairs.length ? [loadProject(data, pairs)] : [];
+        }));
+    });
 
     const [vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
         cityModel, vehicleModels, projectModels, maps, gardenModel, vehicleAppearance, arrivalModel, stageProfile] = await Promise.all([

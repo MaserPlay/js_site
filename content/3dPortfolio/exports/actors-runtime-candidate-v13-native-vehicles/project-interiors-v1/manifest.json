@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "models": {
+    "building.avenue.06": {
+      "sha256": "9493c66eb3114efe8d3c6f520c845024702176578d160b2e850eee551f29a296",
+      "shell": "QuickVox.shell.glb",
+      "interior": "QuickVox.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "998384a8efbcbe4711b4d04d1d1ff2c76840cf076ade1b5fc908ca4133f33805",
+        "shell": "QuickVox.shell.glb",
+        "interior": "QuickVox.astra-r1.interior.glb",
+        "detail": "QuickVox.detail.glb"
+      }
+    },
+    "building.avenue.02": {
+      "sha256": "eeb670cb41fd8d1d9717b4c3e1048ec680549c9ec273ce736185a92b360dc826",
+      "shell": "ArcadeGames.shell.glb",
+      "interior": "ArcadeGames.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "2a58743029659d48e46622b3dda064540f24ef024a93a7b9e4ea16238330948e",
+        "shell": "ArcadeGames.astra-r1.shell.glb",
+        "interior": "ArcadeGames.astra-r1.interior.glb",
+        "detail": "ArcadeGames.detail.glb"
+      }
+    },
+    "building.avenue.03": {
+      "sha256": "d3bb0ac3c469b617428cab0d29b44139f4c4b9d0fe678074c49386bb88d1ea29",
+      "shell": "EscapeFromLava.shell.glb",
+      "interior": "EscapeFromLava.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "1fbe2470735f7b4f2657592308f77909b61cd9ae87c24c0458e0e1194cfe8171",
+        "shell": "EscapeFromLava.astra-r1.shell.glb",
+        "interior": "EscapeFromLava.astra-r1.interior.glb",
+        "detail": "EscapeFromLava.detail.glb"
+      }
+    },
+    "building.avenue.01": {
+      "sha256": "6d7bf577dab27ce057cd40ebf7caacf0c25d94d60b84bfdc02496b82a0cba8d8",
+      "shell": "AppAi.shell.glb",
+      "interior": "AppAi.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "593b74ad5e718548a61952e399a5cc40c9c94043353ccba54c2caae6029eee76",
+        "shell": "AppAi.shell.glb",
+        "interior": "AppAi.astra-r1.interior.glb",
+        "detail": "AppAi.detail.glb"
+      }
+    },
+    "building.avenue.05": {
+      "sha256": "d4f26033cb1d221622a531f171674eea98f3e4221f29bd4b589fce3ad9b40ad1",
+      "shell": "GamesM2023.shell.glb",
+      "interior": "GamesM2023.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "c02ac72005667404378d6de3b068668ce5c53e5260c86d9c8437defcd99bda16",
+        "shell": "GamesM2023.shell.glb",
+        "interior": "GamesM2023.astra-r1.interior.glb",
+        "detail": "GamesM2023.detail.glb"
+      }
+    },
+    "building.avenue.07": {
+      "sha256": "5830a5b678ba1f902f0a16780cbd9ad5d26134306ca9767b230aaf5cccedae9f",
+      "shell": "TelegramBot.shell.glb",
+      "interior": "TelegramBot.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "7a3f4f08e502fa86c958ee47ec154db246c66dba366ad876a16412713f1da192",
+        "shell": "TelegramBot.shell.glb",
+        "interior": "TelegramBot.astra-r1.interior.glb",
+        "detail": "TelegramBot.detail.glb"
+      }
+    },
+    "building.avenue.04": {
+      "sha256": "fddf9b1b6587c979ff8088ddaac7bbfc5d9dc1cf061979463e2353d6703fb3ef",
+      "shell": "FenesyyySupport.shell.glb",
+      "interior": "FenesyyySupport.interior.glb",
+      "revision": {
+        "id": "astra-r1",
+        "sourceSha256": "d7197dc40f0358eec6ff8e949659413cf5d8f41da1878c9afbadcfc1590e8fc3",
+        "shell": "FenesyyySupport.shell.glb",
+        "interior": "FenesyyySupport.astra-r1.interior.glb",
+        "detail": "FenesyyySupport.detail.glb"
+      }
+    },
+    "building.avenue.08": {
+      "sha256": "efad5df5b566b730103838f3d26757e625d482ed5797dac1a7499f0556e5e383",
+      "shell": "FinalContact.shell.glb",
+      "interior": "FinalContact.interior.glb",
+      "detail": "FinalContact.detail.glb"
+    }
+  }
+}

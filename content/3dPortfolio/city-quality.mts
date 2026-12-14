@@ -183,6 +183,7 @@ export function installCityGraphics(
 
     let reported: CityFrameStats | undefined;
     return {
+        pauseSampling(): void { governor.resetWindow(); },
         update(now: number): void {
             if (governor.sample(now, !document.hidden, automatic(), target?.value === '30' ? 30 : 60)) apply();
             if (governor.stats && reported !== governor.stats) {

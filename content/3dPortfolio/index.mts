@@ -6,6 +6,7 @@ import { createRenderAssetPreparation, type PrepareRenderAssets } from './render
 import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
 import { installCityGraphics } from './city-quality.mjs';
+import { installPhotoViewSetting } from './project-exhibits.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
@@ -71,6 +72,7 @@ export class Viewer extends EventTarget {
             const controls = new OrbitControls(camera.clone(), renderer.domElement);
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
+            installPhotoViewSetting();
 
             this.context = Object.freeze<RenderContext>({
                 camera,
@@ -149,8 +151,12 @@ export class Viewer extends EventTarget {
             timer.connect(document);
 
             renderer.setAnimationLoop((time: DOMHighResTimeStamp, frame: XRFrame) => {
-                graphics.update(time);
                 timer.update(time);
+                if (cameraController.photoOverlayOpen) {
+                    graphics.pauseSampling();
+                    return;
+                }
+                graphics.update(time);
                 const realDelta = timer.getDelta()
                 const modificatedDelta = setupData.simulationSpeedModificator(realDelta)
 

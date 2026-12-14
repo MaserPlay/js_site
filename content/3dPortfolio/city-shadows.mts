@@ -28,7 +28,7 @@ function canCast(material: THREE.Material): boolean {
 
 export function markCityShadowMeshes(root: THREE.Object3D): void {
     root.traverse(object => {
-        if (!(object instanceof THREE.Mesh)) return;
+        if (!(object instanceof THREE.Mesh) || object.userData.cityInteriorDetail === true) return;
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         if (materials.length === 0 || !materials.every(canCast)) return;
         object.receiveShadow = true;

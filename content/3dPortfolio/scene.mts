@@ -15,7 +15,7 @@ import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
-import { cityOverviewOrbitLimit } from './city-fog.mjs';
+import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
 import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
@@ -68,7 +68,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
         cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
         await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
-            astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search) });
+            astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
+            deferInteriors: typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0',
+        });
 
     SContext = {
         vehiclesModelsPoses: new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
@@ -89,7 +91,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
                 .map((v) => ({ id: v.id, ...vehicleSettings[v.id] ?? {}, ...defaultVehicleSetting }))
         ),
         network: new RoadNetwork(roadNetwork),
-        projectBuildings: projectModels.map(({ data, model }) => new ProjectBuilding(data, model.scene, () => rContext)),
+        projectBuildings: projectModels.map(({ data, model, loadInterior }) =>
+            new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots))),
         projectsManager: new ProjectsManager(buildPlacements, () => SContext)
     }
     const vehicleInstanceStyles = new Map<THREE.InstancedMesh, VehicleInstanceStyle>();
@@ -137,6 +140,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings));
     // Scene-wide render-only fog culling integrated with ChatGPT assistance.
     new StaticCityBatches(gltf.scene);
+    const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
+    const closedRoom = () => indoorLod && rContext.cameraController.interiorBuildingId === 'building.avenue.03'
+        ? rContext.cameraController.interiorBuildingId : undefined;
+    let hiddenFor: string | undefined;
     const fogCulling = new CityFogCulling();
     fogCulling.trackStatic(gltf.scene);
     fogCulling.trackStatic(projectsGroup);
@@ -144,6 +151,16 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     // Boat routes use the same elapsed simulation time as street traffic (ChatGPT-assisted).
     let riverTrafficSeconds = 0;
     viewer.addEventListener("beforeRender", () => {
+        const room = closedRoom();
+        if (room !== hiddenFor) {
+            hiddenFor = room;
+            gltf.scene.visible = vehiclesGroup.visible = crowd.group.visible = !room;
+            if (arrivalOverlay) arrivalOverlay.visible = !room;
+            for (const project of SContext.projectBuildings) project.setClosedRoomVisibility(room);
+        }
+        // The windowless Lava room keeps its own exterior platform as a doorstep.
+        // Retain the city and simulation in memory for an immediate return.
+        if (room) return;
         updateCityRiverWater(gltf.scene, rContext.camera, undefined, riverTrafficSeconds);
         const fog = rContext.scene.fog;
         fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
@@ -182,6 +199,15 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         const isOverview = rContext.cameraController.isOverview;
         lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
         const fog = rContext.scene.fog;
-        crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+        if (fog instanceof THREE.Fog && lighting.usesHorizontalFog) {
+            // Add fog before culling the far exterior through windows; never switch off nearby traffic.
+            const indoors = rContext.cameraController.isInsideBuilding;
+            if (indoorLod) {
+                const blend = 1 - Math.exp(-Math.max(0, Math.min(delta, .15)) * 7);
+                fog.near = THREE.MathUtils.lerp(fog.near, indoors ? 40 : 84, blend);
+                fog.far = THREE.MathUtils.lerp(fog.far, indoors ? 78 : cityFullFogDistance, blend);
+            }
+        }
+        if (!closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
     });
 }

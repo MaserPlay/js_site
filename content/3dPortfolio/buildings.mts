@@ -1,14 +1,48 @@
 import * as THREE from 'three';
+import { warn } from './notification.mjs';
+import { markCityShadowMeshes } from './city-shadows.mjs';
+import { ProjectExhibits } from './project-exhibits.mjs';
+import { projectInteriorFloors } from './project-interior-floors.mjs';
+import { makeProjectWindowPreview } from './project-window-preview.mjs';
+
+// Each deferred GLB owns its GPU data; keep the permanently loaded facade.
+function disposeInterior(root: THREE.Object3D): void {
+    root.removeFromParent();
+    const geometry = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    root.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        geometry.add(node.geometry);
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) materials.add(mat);
+    });
+    for (const mat of materials) {
+        for (const field of Object.values(mat)) if (field instanceof THREE.Texture) textures.add(field);
+        mat.dispose();
+    }
+    for (const item of geometry) item.dispose();
+    for (const texture of textures) texture.dispose();
+}
 
 export class ProjectBuilding implements MouseInteractible {
 
     public readonly boudingBox: THREE.Box3 = new THREE.Box3()
+    private placed = false;
+    private readonly windowPreview?: THREE.Group;
 
     constructor(
         private readonly data: BuildingModel, 
         private readonly model: THREE.Group,
-        private readonly rContext: () => RenderContext
-    ) {}
+        private readonly rContext: () => RenderContext,
+        private readonly loadInterior?: () => Promise<{ scene: THREE.Group }>,
+        private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
+    ) {
+        this.windowPreview = loadInterior ? makeProjectWindowPreview(data.id, model) : undefined;
+        if (this.windowPreview) {
+            this.windowPreview.traverse(object => { object.userData.projectWindowPreview = true; });
+            model.add(this.windowPreview);
+        }
+    }
     // Model-ID lookup for project placement added with ChatGPT assistance.
     get modelId() {
         return this.data.id;
@@ -17,10 +51,13 @@ export class ProjectBuilding implements MouseInteractible {
         return this.data.technical_name === null ? undefined : this.data.technical_name
     }
     hideProject() {
-        this.model.visible = false
+        this.placed = this.model.visible = false;
+    }
+    setClosedRoomVisibility(modelId: string | undefined): void {
+        this.model.visible = this.placed && (modelId === undefined || modelId === this.modelId);
     }
     showProjectAt(placement: BuildingPlacementData) {
-        this.model.visible = true
+        this.placed = this.model.visible = true;
         this.model.position.fromArray(placement.position)
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
@@ -52,9 +89,64 @@ export class ProjectBuilding implements MouseInteractible {
         const toWorld = (point: PossibleVector3) => this.model.localToWorld(
             new THREE.Vector3().fromArray(point)
         );
-        return this.rContext().cameraController.enterBuilding(
-            toWorld(doorway), toWorld(arrival), toWorld(route.lookAt)
-        );
+        const camera = this.rContext().cameraController;
+        const points = [toWorld(doorway), toWorld(arrival), toWorld(route.lookAt)] as const;
+        const load = this.loadInterior;
+        if (!load) return camera.enterBuilding(...points, this.modelId);
+        return camera.enterBuildingWhenReady(...points, async () => {
+            const { scene } = await load();
+            markCityShadowMeshes(scene);
+            const ctx = this.rContext();
+            const project = this.technical_name;
+            const exhibits = project ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId) : undefined;
+            const upperReviews = scene.getObjectsByProperty('type', 'Mesh').some(node =>
+                node.userData.web_role === 'review-surface' && Number(node.userData.city_floor) === 2);
+            const floors = upperReviews ? projectInteriorFloors(this.modelId) : undefined;
+            let stopFloors: (() => void) | undefined;
+            if (floors) {
+                const initial = floors.points.map(toWorld);
+                const lowerLook = toWorld(floors.lowerLookAt);
+                const upperLook = toWorld(floors.upperLookAt);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-dark city-interior-stair';
+                const localRu = document.documentElement.lang.startsWith('ru');
+                let current = 1;
+                const change = () => {
+                    const up = current === 1;
+                    const route = up ? initial : initial.slice().reverse();
+                    if (!camera.moveWithinRoom(route, up ? upperLook : lowerLook, () => {
+                        current = up ? 2 : 1;
+                        button.textContent = current === 1 ? (localRu ? '↑ По лестнице · 2 этаж' : '↑ Stairs · Floor 2')
+                            : (localRu ? '↓ По лестнице · 1 этаж' : '↓ Stairs · Floor 1');
+                        button.disabled = false;
+                        exhibits?.setFloor(current);
+                    })) return false;
+                    button.disabled = true;
+                    return true;
+                };
+                button.textContent = localRu ? '↑ По лестнице · 2 этаж' : '↑ Stairs · Floor 2';
+                button.addEventListener('click', change);
+                const ready = camera.onRoomReady(this.modelId, () => document.body.append(button));
+                const exit = camera.setRoomExit(() => current === 2 && change());
+                stopFloors = () => { button.remove(); ready(); exit(); };
+            }
+            if (this.prepareInterior) {
+                try { await this.prepareInterior([scene]); }
+                catch (error) { console.warn('Interior shader preflight failed:', error); }
+            }
+            this.model.add(scene);
+            if (this.windowPreview) this.windowPreview.visible = false;
+            return () => {
+                if (this.windowPreview) this.windowPreview.visible = true;
+                stopFloors?.();
+                exhibits?.dispose();
+                disposeInterior(scene);
+            };
+        }, error => {
+            console.warn('Could not load the project interior:', error);
+            warn('Не удалось загрузить интерьер. Попробуйте открыть здание ещё раз.');
+        }, this.modelId);
     }
 }
 
