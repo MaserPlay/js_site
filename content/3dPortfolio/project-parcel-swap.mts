@@ -20,6 +20,13 @@ export function parcelLiftPose(seconds: number): { depth: number; travel: number
 
 type Pair<T> = readonly [T, T];
 const opposite = (index: number) => index === 0 ? 1 : 0;
+const apertureMargin = .24;
+const liningDepth = 2.8;
+const tunnelHeadroom = .6;
+
+export type ParcelShaft = {
+    minX: number; maxX: number; minZ: number; maxZ: number; rimY: number; liningBottom: number;
+};
 
 export class ProjectParcelSwap {
     private elapsed: number | undefined;
@@ -44,7 +51,26 @@ export class ProjectParcelSwap {
         return new ProjectParcelSwap([app, arcade], [a, b]);
     }
 
-    private constructor(readonly projects: Pair<ProjectBuilding>, private readonly lots: Pair<BuildingPlacementData>) {}
+    readonly shafts: readonly ParcelShaft[];
+
+    private constructor(readonly projects: Pair<ProjectBuilding>, private readonly lots: Pair<BuildingPlacementData>) {
+        // Both models must fit in both openings, including after the reverse swap.
+        const offsets = projects.map((project,i) => {
+            const box = project.boudingBox;
+            const [x,,z] = lots[i].position;
+            return { minX: box.min.x - x, maxX: box.max.x - x, minZ: box.min.z - z, maxZ: box.max.z - z };
+        });
+        this.shafts = lots.map(({position:[x,y,z]}) => {
+            const rimY = y - .17;
+            return {
+                minX: x + Math.min(...offsets.map(o => o.minX)) - apertureMargin,
+                maxX: x + Math.max(...offsets.map(o => o.maxX)) + apertureMargin,
+                minZ: z + Math.min(...offsets.map(o => o.minZ)) - apertureMargin,
+                maxZ: z + Math.max(...offsets.map(o => o.maxZ)) + apertureMargin,
+                rimY, liningBottom: rimY - liningDepth,
+            };
+        });
+    }
 
     get active(): boolean { return this.elapsed !== undefined; }
 
@@ -64,7 +90,8 @@ export class ProjectParcelSwap {
         const lowest = Math.min(...this.projects.map(p => p.boudingBox.min.y));
         const lotHeights = this.lots.map(slot => slot.position[1]);
         const heightDifference = Math.max(...lotHeights) - Math.min(...lotHeights);
-        const drop = highest - Math.min(...lotHeights) + heightDifference + 2;
+        const lowestSill = Math.min(...this.shafts.map(shaft => shaft.liningBottom));
+        const drop = highest + heightDifference - lowestSill + tunnelHeadroom;
         // Two tunnel levels keep even the collision boxes apart during the pass.
         this.drops = [drop, drop + highest - lowest + heightDifference + 1];
         for (const project of this.projects) project.setParcelInMotion(true);

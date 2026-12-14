@@ -19,10 +19,10 @@ export class ParcelSwapAccess {
         this.shafts.name = 'City parcel lift shafts';
         const steel = new T.MeshBasicMaterial({ color: 0x31343a });
         const edge = new T.MeshBasicMaterial({ color: 0xb28a4c });
-        this.boxes.forEach((b, i) => {
-            const { x, z } = b.getCenter(new T.Vector3());
-            const size = b.getSize(new T.Vector3());
-            const y = swap.projects[i].exteriorRoot.position.y - .17;
+        swap.shafts.forEach(({minX,maxX,minZ,maxZ,rimY,liningBottom}) => {
+            const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+            const width = maxX - minX, length = maxZ - minZ;
+            const depth = rimY - liningBottom;
             const add = (w: number, h: number, d: number, X: number, Y: number, Z: number, mat: T.Material) => {
                 const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
                 mesh.position.set(X,Y,Z);
@@ -30,12 +30,12 @@ export class ParcelSwapAccess {
             };
             for (const sign of [-1, 1]) {
                 // Thin vertical linings; the rectangle has no lid or ground plane.
-                const X = x + sign * (size.x / 2 + .02);
-                const Z = z + sign * (size.z / 2 + .02);
-                add(.03, 2.8, size.z, X, y - 1.4, z, steel);
-                add(size.x, 2.8, .03, x, y - 1.4, Z, steel);
-                add(.034, .065, size.z, X, y - .08, z, edge);
-                add(size.x, .065, .034, x, y - .08, Z, edge);
+                const X = x + sign * (width / 2 + .02);
+                const Z = z + sign * (length / 2 + .02);
+                add(.03, depth, length, X, rimY - depth / 2, z, steel);
+                add(width, depth, .03, x, rimY - depth / 2, Z, steel);
+                add(.034, .065, length, X, rimY - .08, z, edge);
+                add(width, .065, .034, x, rimY - .08, Z, edge);
             }
         });
         this.shafts.visible = false;

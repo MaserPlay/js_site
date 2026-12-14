@@ -169,6 +169,38 @@ describe('Project parcel lift prototype', () => {
         assert.equal(scene.getObjectByName('City parcel lift shafts').visible,false);
     });
 
+    it('clears the fixed shaft edges on both trips, even when the larger shell changes lots', async () => {
+        const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
+        const { projects, entries:[a] } = sample();
+        const larger = new three.Mesh(new three.BoxGeometry(15, 13, 16), new three.MeshBasicMaterial());
+        larger.position.set(.1,6.5,-.35);
+        a.root.add(larger);
+        a.building.showProjectAt(a.slot);
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const scene = new three.Scene();
+        const crowd = { traffic:{agents:[],setParcelGate(){}}, setParcelOffsets(){} };
+        const access = new ParcelSwapAccess(lift,crowd,scene);
+        const walls = scene.getObjectByName('City parcel lift shafts').children.map(wall => new three.Box3().setFromObject(wall));
+        const lowestWall = Math.min(...walls.map(wall => wall.min.y));
+        assert.ok(walls.length > 0);
+        for (const fps of [10, 200]) {
+            assert.ok(access.prepare());
+            assert.ok(lift.start(true));
+            let previous = a.root.position.z;
+            for(let i=0;i<fps*5;i++){
+                lift.advance(1/fps);
+                const now = a.root.position.z;
+                for(const project of lift.projects)
+                    assert.ok(walls.every(wall=>!wall.intersectsBox(project.boudingBox)), 'shell cuts a shaft wall');
+                if (now !== previous) for(const project of lift.projects)
+                    assert.ok(project.boudingBox.max.y <= lowestWall - .59, 'roof does not clear the lining on the trip');
+                previous = now;
+            }
+            assert.equal(lift.active,false);
+            access.finish();
+        }
+    });
+
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
         const { entries: [a], projects } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);
