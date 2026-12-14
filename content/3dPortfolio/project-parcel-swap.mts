@@ -18,6 +18,15 @@ export function parcelLiftPose(seconds: number): { depth: number; travel: number
     return { depth: ease((totalSeconds - t) / dropSeconds), travel: 1, done: false };
 }
 
+// Open the divider after descent has visibly begun and keep it open throughout transit.
+export function parcelGateProgress(seconds: number): number {
+    const begin = .27;
+    if (seconds <= begin || seconds >= totalSeconds) return 0;
+    if (seconds < dropSeconds) return ease((seconds - begin) / (dropSeconds - begin));
+    if (seconds <= riseAt) return 1;
+    return ease(1 - (seconds - riseAt) / dropSeconds);
+}
+
 type Pair<T> = readonly [T, T];
 const opposite = (index: number) => index === 0 ? 1 : 0;
 const apertureMargin = .24;
@@ -33,6 +42,13 @@ export class ProjectParcelSwap {
     private reversed = false;
     private arrived = false;
     private drops: Pair<number> = [0, 0];
+    private gateTravel = 0;
+    private moveGates?: (liftOffset: number) => void;
+
+    setGateMotion(update: (liftOffset: number) => void): void {
+        this.moveGates = update;
+        update(0);
+    }
 
     static create(search: string, projects: readonly ProjectBuilding[],
                   placements: readonly BuildingPlacementData[]): ProjectParcelSwap | undefined {
@@ -94,6 +110,9 @@ export class ProjectParcelSwap {
         const drop = highest + heightDifference - lowestSill + tunnelHeadroom;
         // Two tunnel levels keep even the collision boxes apart during the pass.
         this.drops = [drop, drop + highest - lowest + heightDifference + 1];
+        // The inner doors slide below the lower of the two platforms, not just below its roof.
+        const deepestPlatform = lowest - this.drops[1] - heightDifference;
+        this.gateTravel = Math.max(...this.shafts.map(shaft => shaft.rimY)) - deepestPlatform + tunnelHeadroom;
         for (const project of this.projects) project.setParcelInMotion(true);
         if (!animate) this.advance(totalSeconds);
         return true;
@@ -103,6 +122,7 @@ export class ProjectParcelSwap {
         if (this.elapsed === undefined) return false;
         this.elapsed += Number.isFinite(realSeconds) ? Math.max(0, realSeconds) : 0;
         const pose = parcelLiftPose(this.elapsed);
+        this.moveGates?.(-this.gateTravel * parcelGateProgress(this.elapsed));
         for (const i of [0, 1] as const) {
             const from = this.lots[this.reversed ? opposite(i) : i];
             const to = this.lots[this.reversed ? i : opposite(i)];

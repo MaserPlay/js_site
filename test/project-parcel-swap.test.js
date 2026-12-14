@@ -201,6 +201,38 @@ describe('Project parcel lift prototype', () => {
         }
     });
 
+    it('retracts only the two inner shaft gates before sideways travel and restores them after', async () => {
+        const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
+        const { projects } = sample();
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const scene = new three.Scene();
+        const access = new ParcelSwapAccess(lift, { traffic:{ agents:[], setParcelGate(){} }, setParcelOffsets(){} }, scene);
+        const shaft = scene.getObjectByName('City parcel lift shafts');
+        const gates = shaft.children.filter(node => node.name === 'City parcel divider gate');
+        const walls = shaft.children.filter(node => !gates.includes(node));
+        const getYs = objects => objects.map(node => node.position.y);
+        assert.equal(gates.length,4); // two structures and their matching rims
+        const base = getYs(gates), fixed = getYs(walls);
+        for (const hz of [10, 60, 200]) {
+            assert.ok(access.prepare());
+            assert.ok(lift.start(true));
+            const initial = lift.projects.map(p => p.exteriorRoot.position.z);
+            let sidewaysSteps=0;
+            for (let frame=0; frame<5*hz; frame++) {
+                lift.advance(1/hz);
+                const z = lift.projects[0].exteriorRoot.position.z;
+                if (z <= Math.min(...initial)+.001 || z >= Math.max(...initial)-.001) continue;
+                sidewaysSteps++;
+                const lowestBuilding = Math.min(...lift.projects.map(p => p.boudingBox.min.y));
+                assert.ok(gates.every(g => new three.Box3().setFromObject(g).max.y <= lowestBuilding-.59));
+                assert.deepEqual(getYs(walls), fixed);
+            }
+            assert.ok(sidewaysSteps > hz);
+            assert.deepEqual(getYs(gates),base);
+            access.finish();
+        }
+    });
+
     it('opens only the overhanging promenade and closes it again after a swap', async () => {
         const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
         const { projects } = sample();

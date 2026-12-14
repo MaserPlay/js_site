@@ -22,13 +22,21 @@ export class ParcelSwapAccess {
         this.shafts.name = 'City parcel lift shafts';
         const steel = new T.MeshBasicMaterial({ color: 0x31343a });
         const edge = new T.MeshBasicMaterial({ color: 0xb28a4c });
-        swap.shafts.forEach(({minX,maxX,minZ,maxZ,rimY,liningBottom}) => {
+        const gates: {mesh: T.Mesh; atRest: number}[] = [];
+        swap.shafts.forEach(({minX,maxX,minZ,maxZ,rimY,liningBottom}, index) => {
             const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
             const width = maxX - minX, length = maxZ - minZ;
             const depth = rimY - liningBottom;
-            const add = (w: number, h: number, d: number, X: number, Y: number, Z: number, mat: T.Material) => {
+            const opposite = swap.shafts[1 - index]!;
+            const towardsOther = Math.sign((opposite.minZ + opposite.maxZ) / 2 - z);
+            const add = (w: number, h: number, d: number, X: number, Y: number, Z: number,
+                mat: T.Material, movable = false) => {
                 const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
                 mesh.position.set(X,Y,Z);
+                if (movable) {
+                    mesh.name = 'City parcel divider gate';
+                    gates.push({mesh, atRest: Y});
+                }
                 this.shafts.add(mesh);
             };
             for (const sign of [-1, 1]) {
@@ -36,12 +44,16 @@ export class ParcelSwapAccess {
                 const X = x + sign * (width / 2 + .02);
                 const Z = z + sign * (length / 2 + .02);
                 add(.03, depth, length, X, rimY - depth / 2, z, steel);
-                add(width, depth, .03, x, rimY - depth / 2, Z, steel);
+                const movable = sign === towardsOther;
+                add(width, depth, .03, x, rimY - depth / 2, Z, steel, movable);
                 add(.034, .065, length, X, rimY - .08, z, edge);
-                add(width, .065, .034, x, rimY - .08, Z, edge);
+                add(width, .065, .034, x, rimY - .08, Z, edge, movable);
             }
         });
         this.shafts.visible = false;
+        swap.setGateMotion(offset => {
+            for (const {mesh, atRest} of gates) mesh.position.y = atRest + offset;
+        });
         scene.add(this.shafts);
     }
 
