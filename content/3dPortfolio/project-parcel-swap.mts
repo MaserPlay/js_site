@@ -172,7 +172,8 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
             button.textContent = label;
         }
         dispatch();
-        if (swap.advance(realDelta)) onSettled();
+        // A cold GPU shader or a resumed tab must not skip the visible travel phase.
+        if (swap.advance(Math.min(realDelta, .15))) onSettled();
         const blocked = pending || swap.active || !cameraController.canInteractOverview;
         if (button.disabled !== blocked) button.disabled = blocked;
     });

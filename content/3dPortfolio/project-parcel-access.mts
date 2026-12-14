@@ -19,6 +19,7 @@ export class ParcelSwapAccess {
 
     constructor(private readonly swap: ProjectParcelSwap, private readonly crowd: StreetCrowd, scene: T.Scene) {
         this.shadeDepth = createParcelDepthShading(swap.shafts);
+        for (const project of swap.projects) this.shadeDepth(project.exteriorRoot);
         this.boxes = swap.projects.map(project => project.boudingBox.clone());
         this.setPromenadeOpen = installParcelPromenadeOpenings(scene, swap.shafts);
         this.shafts.name = 'City parcel lift shafts';
