@@ -48,6 +48,14 @@ export class ProjectParcelSwap {
 
     get active(): boolean { return this.elapsed !== undefined; }
 
+    receivePositions(projectIndex: 0 | 1) {
+        return {
+            origin: this.lots[this.reversed ? opposite(projectIndex) : projectIndex].position,
+            destination: this.lots[this.reversed ? projectIndex : opposite(projectIndex)].position,
+            target: this.reversed ? (projectIndex === 0 ? '01' : '02') : (projectIndex === 0 ? '02' : '01'),
+        };
+    }
+
     start(animate: boolean): boolean {
         if (this.active) return false;
         this.elapsed = 0;
@@ -90,20 +98,35 @@ export class ProjectParcelSwap {
 }
 
 export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap,
-                                         onSettled: () => void): void {
+                                         onSettled: () => void, preflight?: () => boolean): void {
     const button = document.querySelector<HTMLButtonElement>('#city-project-swap');
     if (!button) return;
     const { cameraController } = viewer.getContext();
     button.hidden = false;
-    button.addEventListener('click', () => {
-        if (!cameraController.canInteractOverview || swap.active) return;
+    const label = button.textContent;
+    let pending = false;
+    const dispatch = () => {
+        if (!pending || preflight?.() === false) return;
+        pending = false;
+        button.textContent = label;
         const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (swap.start(animate) && !swap.active) onSettled();
-        button.disabled = swap.active;
+    };
+    button.addEventListener('click', () => {
+        if (!cameraController.canInteractOverview || swap.active || pending) return;
+        pending = true;
+        dispatch();
+        if (pending) button.textContent = button.dataset.waiting || 'Waiting for the walkway';
+        button.disabled = pending || swap.active;
     });
     viewer.addEventListener('loop', ({ realDelta }) => {
+        if (!cameraController.canInteractOverview && pending) {
+            pending = false;
+            button.textContent = label;
+        }
+        dispatch();
         if (swap.advance(realDelta)) onSettled();
-        const blocked = swap.active || !cameraController.canInteractOverview;
+        const blocked = pending || swap.active || !cameraController.canInteractOverview;
         if (button.disabled !== blocked) button.disabled = blocked;
     });
 }

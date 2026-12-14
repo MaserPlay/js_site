@@ -127,6 +127,48 @@ describe('Project parcel lift prototype', () => {
         assert.ok(Math.abs(parcelLiftPose(2.25).travel - .5) < 1e-8);
     });
 
+    it('carries a walking visitor and transfers them to the counterpart door route', async () => {
+        const { StreetCrowd } = await import('../node_modules/.city-tests/content/3dPortfolio/street-crowd.mjs');
+        const { SidewalkTraffic } = await import('../node_modules/.city-tests/content/3dPortfolio/sidewalk-traffic.mjs');
+        const { ParcelSwapAccess } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-access.mjs');
+        const { entries: [a, b], projects } = sample();
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const net = read('road-network.json');
+        const traffic = new SidewalkTraffic(net, () => true);
+        let offsets;
+        const crowd = { traffic, setParcelOffsets(fn) { offsets=fn; } };
+        for (const [i,entry] of [a,b].entries()) {
+            const z=entry.slot.position[2], y=entry.slot.position[1]+.3;
+            const edge={id:'trip:visit:test:target.0'+(i+1)+'.goal:out'+i,from:'in'+i,to:'out'+i,
+                points:[[7,y,z],[16,y,z],[7,y,z]],widthMetres:0,mode:'pedestrian',kind:'sidewalk'};
+            assert.ok(traffic.addPortalTrip(edge, [], 9));
+        }
+        assert.ok(StreetCrowd);
+        const board=traffic.spawn('trip:visit:test:target.01.goal:out0',.41,'walk',.4);
+        const waiting=traffic.spawn('trip:visit:test:target.01.goal:out0',.12,'walk',.4);
+        assert.ok(board && waiting);
+        const before=traffic.pose(board), scene=new three.Scene();
+        const access=new ParcelSwapAccess(lift,crowd,scene);
+        assert.ok(access.prepare());
+        assert.ok(lift.start(true));
+        const oldDistance = board.distance;
+        lift.advance(2.25);
+        for(let i=0;i<80;i++) traffic.update(.05);
+        assert.equal(board.distance,oldDistance);
+        assert.ok(traffic.pose(waiting).x<a.building.boudingBox.min.x+.2);
+        assert.ok(offsets(board).y < -5);
+        assert.ok(Math.abs(offsets(board).z) > 2);
+        assert.equal(offsets(waiting),undefined);
+        assert.ok(lift.advance(3));
+        access.finish();
+        assert.equal(offsets,undefined);
+        const arrival=traffic.pose(board);
+        assert.ok(board.edgeId.includes('target.02.goal'));
+        assert.ok(Math.abs(arrival.z - b.slot.position[2]) < .2);
+        assert.ok(Math.abs(arrival.x - before.x) < .15);
+        assert.equal(scene.getObjectByName('City parcel lift shafts').visible,false);
+    });
+
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
         const { entries: [a], projects } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);

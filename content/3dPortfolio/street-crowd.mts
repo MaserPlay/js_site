@@ -429,6 +429,11 @@ export class StreetCrowd {
     }
 
     private readonly frameTravel = new Map<StreetAgent, number>();
+    private parcelOffsets?: (agent: StreetAgent) => { x: number; y: number; z: number } | undefined;
+
+    setParcelOffsets(offsets?: (agent: StreetAgent) => { x: number; y: number; z: number } | undefined): void {
+        this.parcelOffsets = offsets;
+    }
 
     advanceTraffic(delta: number): void {
         this.traffic.update(delta);
@@ -483,10 +488,11 @@ export class StreetCrowd {
 
     private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
         const pose = this.traffic.renderPose(agent);
-        root.position.set(pose.x, pose.y, pose.z);
+        const shift = this.parcelOffsets?.(agent);
+        root.position.set(pose.x + (shift?.x ?? 0), pose.y + (shift?.y ?? 0), pose.z + (shift?.z ?? 0));
         // Finish the same smooth turn toward the zebra even after the feet stop.
         const angle = pose.yaw - root.rotation.y;
         root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-delta * 9));
-        root.visible = fogFar === undefined || Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) <= fogFar + 2;
+        root.visible = fogFar === undefined || Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) <= fogFar + 2;
     }
 }

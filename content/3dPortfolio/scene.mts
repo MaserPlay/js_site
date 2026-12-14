@@ -16,6 +16,7 @@ import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
+import { ParcelSwapAccess } from './project-parcel-access.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
@@ -141,7 +142,6 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
 
     const swap = typeof location === 'undefined' ? undefined
         : ProjectParcelSwap.create(location.search, SContext.projectBuildings, buildPlacements.buildings);
-    if (swap) installProjectParcelSwap(viewer, swap, () => lighting.refreshRoomLocations());
     rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, swap?.projects));
     // Scene-wide render-only fog culling integrated with ChatGPT assistance.
     new StaticCityBatches(gltf.scene);
@@ -210,6 +210,13 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const crowd = StreetCrowd.create(SContext.network.data, gltf.scene,
         edgeId => SContext.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1);
     rContext.scene.add(crowd.group);
+    if (swap) {
+        const access = new ParcelSwapAccess(swap, crowd, rContext.scene);
+        installProjectParcelSwap(viewer, swap, () => {
+            access.finish();
+            lighting.refreshRoomLocations();
+        }, () => access.prepare());
+    }
     SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
         crowd.traffic.readyPriorityCrosswalks);
     attachSceneDiagnostics(viewer, { render: rContext, setup, network: SContext.network.data, crowd,
