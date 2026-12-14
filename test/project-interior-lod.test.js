@@ -212,7 +212,15 @@ describe('Project interior streaming', function () {
             if (bytes.toString('utf8',0,40).startsWith('version https://git-lfs.github.com/spec')) this.skip();
             const doc=glb(bytes);
             assert(!doc.images?.length && !doc.animations?.length,id);
-            assert(doc.meshes.every(m=>m.primitives.every(p=>Number.isInteger(p.attributes.COLOR_0))),id);
+            for (const mesh of doc.meshes) for (const primitive of mesh.primitives) {
+                if (id === "building.avenue.08" && mesh.name === "CafeCaseGlass") {
+                    assert.equal(doc.materials[primitive.material].alphaMode, "BLEND");
+                } else if (id === "building.avenue.08" && doc.nodes.some(node =>
+                    node.extras?.web_role === "final-contact-links" && doc.nodes.some(surface =>
+                        surface.name === node.extras.surface_name && doc.meshes[surface.mesh] === mesh))) {
+                    assert(Number.isInteger(primitive.attributes.TEXCOORD_0), "Live contact panel needs its own UVs");
+                } else assert(Number.isInteger(primitive.attributes.COLOR_0), id + " " + mesh.name);
+            }
             const asset=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
             const nodes=asset.scene.children.filter(o=>o.userData.web_role==='interior-detail');
             assert.equal(nodes.length, id.endsWith('.04')||id.endsWith('.06')?2:1, stem);
