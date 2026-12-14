@@ -43,11 +43,14 @@ const catalog = json('vehicle-catalog').models;
 const instances = new Map(catalog.map(model => {
     const { halfWidthMetres: w, halfLengthMetres: l, heightMetres: h, centerOffset = [0,0,0] } = model.footprint;
     const [x,y,z] = centerOffset;
-    return [model.id, [{geometry: {boundingBox: new Box3(new Vector3(x-w,y-h/2,z-l),new Vector3(x+w,y+h/2,z+l))}}, []]];
+    return [model.id, [{name: model.id.replaceAll('.', ''), geometry: {boundingBox: new Box3(new Vector3(x-w,y-h/2,z-l),new Vector3(x+w,y+h/2,z+l))}}, []]];
 }));
 const network = new RoadNetwork(roads);
 const actors = [];
-const scene = { network, actors, findVehicaleInstanceByName: id => instances.get(id) };
+const state = { network, actors, vehiclesModelsPoses: new Map(instances.values()),
+    findVehicaleInstanceByName: id => instances.get(id) };
+// Match the same callable fixture as north-parking: both snapshots share the underlying poses.
+const scene = Object.assign(() => state, state);
 const vehicles = catalog.map(({id}) => ({id, speed: 15, rotatingSpeed: 8}));
 const manager = new RoadSimulationManager(json('simulation-zones', useStage ? stage : pack), scene, {}, () => vehicles);
 const random = Math.random;
