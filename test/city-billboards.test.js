@@ -38,7 +38,10 @@ describe('City billboards', () => {
         }
         for(const site of banner.billboardSites){
             const [x,,z]=site.at;
-            for(const shift of [-2.08,-1.4,0,1.4,2.08]){
+            assert.equal(banner.billboardPanel.width, 5.2);
+            const halfWidth = banner.billboardFrameWidth / 2;
+            for(let sample = 0; sample <= 32; sample++){
+                const shift = halfWidth * (sample / 16 - 1);
                 const a=x+Math.cos(site.yaw)*shift,b=z-Math.sin(site.yaw)*shift;
                 for(const edge of edges) {
                     const half=(edge.widthMetres||0)*.5;

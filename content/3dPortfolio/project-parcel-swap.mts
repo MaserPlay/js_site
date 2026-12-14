@@ -3,17 +3,19 @@ import type { ProjectBuilding } from './buildings.mjs';
 import type { Viewer } from './index.mjs';
 
 const dropSeconds = 1.15;
-const coveredSeconds = 0.18;
-const liftSeconds = dropSeconds * 2 + coveredSeconds;
-const switchAt = dropSeconds + coveredSeconds / 2;
+const travelSeconds = 2.2;
+const riseAt = dropSeconds + travelSeconds;
+const totalSeconds = riseAt + dropSeconds;
 const ease = (x: number) => x * x * (3 - 2 * x);
+const lerp = (a: number, b: number, progress: number) =>
+    progress === 0 ? a : progress === 1 ? b : a + (b - a) * progress;
 
-export function parcelLiftPose(seconds: number): { depth: number; swapped: boolean; done: boolean } {
-    if (seconds >= liftSeconds) return { depth: 0, swapped: true, done: true };
+export function parcelLiftPose(seconds: number): { depth: number; travel: number; done: boolean } {
+    if (seconds >= totalSeconds) return { depth: 0, travel: 1, done: true };
     const t = Math.max(0, seconds);
-    const depth = t < dropSeconds ? ease(t / dropSeconds)
-        : t > dropSeconds + coveredSeconds ? ease((liftSeconds - t) / dropSeconds) : 1;
-    return { depth, swapped: t >= switchAt, done: false };
+    if (t < dropSeconds) return { depth: ease(t / dropSeconds), travel: 0, done: false };
+    if (t < riseAt) return { depth: 1, travel: ease((t - dropSeconds) / travelSeconds), done: false };
+    return { depth: ease((totalSeconds - t) / dropSeconds), travel: 1, done: false };
 }
 
 type Pair<T> = readonly [T, T];
@@ -22,8 +24,8 @@ const opposite = (index: number) => index === 0 ? 1 : 0;
 export class ProjectParcelSwap {
     private elapsed: number | undefined;
     private reversed = false;
-    private exchanged = false;
-    private drop = 0;
+    private arrived = false;
+    private drops: Pair<number> = [0, 0];
 
     static create(search: string, projects: readonly ProjectBuilding[],
                   placements: readonly BuildingPlacementData[]): ProjectParcelSwap | undefined {
@@ -49,12 +51,16 @@ export class ProjectParcelSwap {
     start(animate: boolean): boolean {
         if (this.active) return false;
         this.elapsed = 0;
-        this.exchanged = false;
-        // The entire shell must clear the lower deck before switching x/z.
-        this.drop = Math.max(...this.projects.map(p => p.boudingBox.max.y)) -
-            Math.min(...this.lots.map(slot => slot.position[1])) + 2;
+        this.arrived = false;
+        const highest = Math.max(...this.projects.map(p => p.boudingBox.max.y));
+        const lowest = Math.min(...this.projects.map(p => p.boudingBox.min.y));
+        const lotHeights = this.lots.map(slot => slot.position[1]);
+        const heightDifference = Math.max(...lotHeights) - Math.min(...lotHeights);
+        const drop = highest - Math.min(...lotHeights) + heightDifference + 2;
+        // Two tunnel levels keep even the collision boxes apart during the pass.
+        this.drops = [drop, drop + highest - lowest + heightDifference + 1];
         for (const project of this.projects) project.setParcelInMotion(true);
-        if (!animate) this.advance(liftSeconds);
+        if (!animate) this.advance(totalSeconds);
         return true;
     }
 
@@ -62,14 +68,19 @@ export class ProjectParcelSwap {
         if (this.elapsed === undefined) return false;
         this.elapsed += Number.isFinite(realSeconds) ? Math.max(0, realSeconds) : 0;
         const pose = parcelLiftPose(this.elapsed);
-        if (pose.swapped && !this.exchanged) {
-            // Both transforms change below grade, never mid-rise.
-            for (const i of [0, 1] as const) {
-                this.projects[i].showProjectAt(this.lots[this.reversed ? i : opposite(i)], -this.drop);
-            }
-            this.exchanged = true;
+        for (const i of [0, 1] as const) {
+            const from = this.lots[this.reversed ? opposite(i) : i];
+            const to = this.lots[this.reversed ? i : opposite(i)];
+            const project = this.projects[i];
+            const offset = -this.drops[i] * pose.depth;
+            if (pose.travel === 1 && !this.arrived) project.showProjectAt(to, offset);
+            project.setParcelMotionPosition(
+                lerp(from.position[0], to.position[0], pose.travel),
+                lerp(from.position[1], to.position[1], pose.travel) + offset,
+                lerp(from.position[2], to.position[2], pose.travel),
+            );
         }
-        for (const project of this.projects) project.setParcelLiftOffset(-this.drop * pose.depth);
+        if (pose.travel === 1) this.arrived = true;
         if (!pose.done) return false;
         for (const project of this.projects) project.setParcelInMotion(false);
         this.reversed = !this.reversed;

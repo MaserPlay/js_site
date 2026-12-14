@@ -28,7 +28,6 @@ export class ProjectBuilding implements MouseInteractible {
 
     public readonly boudingBox: THREE.Box3 = new THREE.Box3()
     private placed = false;
-    private parcelY = 0;
     private closedRoom: string | undefined;
     private parcelInMotion = false;
     private facadeStarted = false;
@@ -67,7 +66,6 @@ export class ProjectBuilding implements MouseInteractible {
         this.placed = true;
         this.setClosedRoomVisibility(this.closedRoom);
         this.model.position.fromArray(placement.position)
-        this.parcelY = placement.position[1];
         this.model.position.y += liftOffset;
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
@@ -77,12 +75,13 @@ export class ProjectBuilding implements MouseInteractible {
     }
     get exteriorRoot(): THREE.Object3D { return this.model; }
     setParcelInMotion(moving: boolean): void { this.parcelInMotion = moving; }
-    setParcelLiftOffset(offset: number): void {
-        const height = this.parcelY + offset;
-        const change = height - this.model.position.y;
-        this.model.position.y = height;
-        this.boudingBox.min.y += change;
-        this.boudingBox.max.y += change;
+    setParcelMotionPosition(x: number, y: number, z: number): void {
+        const position = this.model.position;
+        const dx = x - position.x, dy = y - position.y, dz = z - position.z;
+        position.set(x, y, z);
+        const { min, max } = this.boudingBox;
+        min.set(min.x + dx, min.y + dy, min.z + dz);
+        max.set(max.x + dx, max.y + dy, max.z + dz);
     }
     get canLoadFacade(): boolean { return !!this.loadFacade && !this.facadeStarted; }
     async addFacadeArtwork(track: (root: THREE.Object3D) => void): Promise<void> {

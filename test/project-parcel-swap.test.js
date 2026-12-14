@@ -48,7 +48,7 @@ describe('Project parcel lift prototype', () => {
         assert.ok(ProjectParcelSwap.create(flag, projects, placements));
     });
 
-    it('lowers both buildings before switching lots; keeps project links and entry paths with the building', () => {
+    it('carries both buildings along separate underground levels and keeps their routes', () => {
         const { entries: [a, b, lava], projects, entered } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);
         const ray = new three.Ray(new three.Vector3(30, 2, a.slot.position[2]), new three.Vector3(-1, 0, 0));
@@ -60,13 +60,16 @@ describe('Project parcel lift prototype', () => {
         lift.advance(.3);
         assert.equal(a.root.position.z, a.slot.position[2]);
         assert.ok(a.root.position.y < a.slot.position[1]);
-        lift.advance(.95);
-        assert.equal(a.root.position.z, b.slot.position[2]);
+        const middleZ = (a.slot.position[2] + b.slot.position[2]) / 2;
+        lift.advance(1.95);
+        assert.ok(Math.abs(a.root.position.z - middleZ) < 1e-8);
+        assert.ok(Math.abs(b.root.position.z - middleZ) < 1e-8);
         assert.ok(a.building.boudingBox.max.y < 0);
-        assert.ok(b.building.boudingBox.max.y < 0);
-        lift.advance(.55);
+        assert.ok(b.building.boudingBox.max.y < a.building.boudingBox.min.y - .9);
+        assert.ok(!a.building.boudingBox.intersectsBox(b.building.boudingBox));
+        lift.advance(1.2);
         assert.equal(a.root.position.z,b.slot.position[2]);
-        assert.ok(lift.advance(1));
+        assert.ok(lift.advance(2));
         assert.equal(lift.active,false);
         assert.deepEqual(a.root.position.toArray(), b.slot.position);
         assert.deepEqual(b.root.position.toArray(), a.slot.position);
@@ -89,7 +92,7 @@ describe('Project parcel lift prototype', () => {
         lift.start(true); lift.advance(.5);
         for (const project of projects) project.setClosedRoomVisibility(lava.building.modelId);
         assert.equal(a.root.visible,false);
-        lift.advance(2);
+        lift.advance(4);
         assert.deepEqual(a.root.position.toArray(),b.slot.position);
         assert.equal(a.root.visible,false);
         assert.equal(b.root.visible,false);
@@ -104,12 +107,24 @@ describe('Project parcel lift prototype', () => {
             const { entries: [a, b], projects } = sample();
             const lift = ProjectParcelSwap.create(flag, projects, placements);
             lift.start(true);
-            for(let n=0; n<3*fps; n++) lift.advance(1/fps);
+            const gap = Math.abs(b.slot.position[2] - a.slot.position[2]);
+            let current = a.slot.position[2], steps = 0;
+            for(let n=0; n<5*fps; n++) {
+                lift.advance(1/fps);
+                const next = a.root.position.z;
+                if (next === current) continue;
+                assert.ok(Math.abs(next - current) <= gap * .69 / fps + 1e-8, 'horizontal jump');
+                assert.ok(a.building.boudingBox.max.y < 0, 'travel above grade');
+                steps++;
+                current = next;
+            }
+            assert.ok(steps >= 2*fps);
             assert.equal(lift.active,false);
             assert.deepEqual(a.root.position.toArray(),b.slot.position);
+            assert.deepEqual(b.root.position.toArray(),a.slot.position);
         }
-        assert.deepEqual(parcelLiftPose(1.16),{depth:1,swapped:false,done:false});
-        assert.deepEqual(parcelLiftPose(1.29),{depth:1,swapped:true,done:false});
+        assert.deepEqual(parcelLiftPose(1.15),{depth:1,travel:0,done:false});
+        assert.ok(Math.abs(parcelLiftPose(2.25).travel - .5) < 1e-8);
     });
 
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
@@ -124,7 +139,7 @@ describe('Project parcel lift prototype', () => {
         lift.start(true); lift.advance(1.25);
         collision.resolve(center,target,result);
         assert.deepEqual(result.toArray(),center.toArray());
-        lift.advance(2);
+        lift.advance(4);
         collision.resolve(center,target,result);
         assert.ok(center.distanceTo(result) > 1);
     });

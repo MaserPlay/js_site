@@ -7,9 +7,11 @@ export const billboardSites = [
     { id: 'avenue-east', at: [9.5, .18, -62] as const, yaw: -.75 },
 ] as const;
 const origin = 'https://maserplay.ru';
-const faceWidth = 4;
-const faceHeight = 2.14;
-const centreY = 2.65;
+const framePadding = .16;
+export const billboardPanel = { width: 5.2, height: 2.782, bottom: 1.58 } as const;
+const { width: faceWidth, height: faceHeight, bottom } = billboardPanel;
+const centreY = bottom + faceHeight / 2;
+export const billboardFrameWidth = faceWidth + framePadding;
 const pitchMs = 18000;
 const artDistanceSquared = 34 * 34;
 
@@ -118,12 +120,11 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
     texture.anisotropy = 4;
 
     const metal = new T.MeshStandardMaterial({ color:0x303a44, roughness:.74, metalness:.26 });
-    const backing = new T.Mesh(new T.BoxGeometry(faceWidth+.16, faceHeight+.16,.135),metal);
+    const backing = new T.Mesh(new T.BoxGeometry(billboardFrameWidth, faceHeight + framePadding, .135),metal);
     backing.position.y = centreY;
     frame.add(backing);
-    const bottom = centreY - faceHeight/2;
-    const pole = new T.BoxGeometry(.115,bottom,.145);
-    for (const x of [-1.4,1.4]) {
+    const pole = new T.BoxGeometry(.115, bottom, .145);
+    for (const x of [-.35 * faceWidth, .35 * faceWidth]) {
         const foot = new T.Mesh(pole,metal);
         foot.position.set(x,bottom/2,0);
         frame.add(foot);
