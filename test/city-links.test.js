@@ -23,6 +23,22 @@ describe('Final café public links', () => {
         ]);
     });
 
+    it('fits all four contacts on one board and gives each a direct click target', async () => {
+        const {layoutCafeCards,cafeBoardAction}=await import('../node_modules/.city-tests/content/3dPortfolio/final-contact-links.mjs');
+        const {cards,pages}=layoutCafeCards(4,0);
+        assert.equal(pages,1);
+        assert.equal(cards.length,4);
+        for(const [i,tile] of cards.entries()){
+            const center=(tile.left+tile.right)/2;
+            assert.deepEqual(cafeBoardAction(4,0,center,.5),{card:i});
+            assert.equal(cafeBoardAction(4,0,center,.02),undefined);
+        }
+        assert.equal(cafeBoardAction(4,0,.02,.5),undefined);
+        assert.deepEqual(cafeBoardAction(5,0,.95,.5),{turn:1});
+        assert.deepEqual(cafeBoardAction(5,1,.05,.5),{turn:-1});
+        assert.deepEqual(cafeBoardAction(5,1,.5,.5),{card:4});
+    });
+
     it('serves the fixed public directory without passing user credentials upstream', async () => {
         const app=express().use('/api',createCityLinksRouter(async (url,opts)=>{
             assert.equal(url,'https://maserplay.ru/api/links.json');

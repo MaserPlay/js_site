@@ -3,6 +3,32 @@ import type { CityCameraController } from './camera.mjs';
 
 type Link = { type: string; href: string };
 const buildingId = 'building.avenue.08';
+const cardsPerPage = 4;
+const cardTop = .14, cardBottom = .86;
+
+type Tile = { left: number; right: number; index: number };
+export function layoutCafeCards(count: number, page: number) {
+    const pages = Math.ceil(count / cardsPerPage);
+    const start = page * cardsPerPage;
+    const visible = Math.max(0, Math.min(cardsPerPage, count - start));
+    const area = pages > 1 ? .81 : .96;
+    const step = visible ? Math.min(.25, area / visible) : 0;
+    const cards: Tile[] = Array.from({length:visible},(_,i) => {
+        const left = .5 - visible * step / 2 + i * step;
+        return {left:left+.006, right:left+step-.006, index:start+i};
+    });
+    return {pages,cards};
+}
+
+export function cafeBoardAction(count: number, page: number, u: number, v: number):
+    { card: number } | { turn: -1 | 1 } | undefined {
+    if (v < cardTop || v > cardBottom) return;
+    const {pages,cards} = layoutCafeCards(count,page);
+    const tile = cards.find(({left,right}) => u >= left && u <= right);
+    if (tile) return { card: tile.index };
+    if (pages > 1 && u >= .02 && u <= .08) return { turn: -1 };
+    if (pages > 1 && u >= .92 && u <= .98) return { turn: 1 };
+}
 const kinds: Readonly<Record<string, string>> = { TELEGRAM:'Telegram', GITHUB:'GitHub', YOUTUBE:'YouTube', VK:'VK' };
 
 export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCamera,
@@ -36,7 +62,6 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
     const raycaster = new T.Raycaster();
     const pointer = new T.Vector2();
     let links: Link[] = [], page = 0;
-    const featuredLinks = () => links.filter(link => link.type !== 'DOCS');
     let dialog: HTMLDialogElement | undefined;
     let down: { x:number; y:number } | undefined;
 
@@ -51,22 +76,22 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
         ctx.fillStyle = '#192c28'; ctx.fillRect(0,0,w,h);
         ctx.strokeStyle = '#cfb17d'; ctx.lineWidth = 2; ctx.strokeRect(10,10,w-20,h-20);
         ctx.fillStyle = '#ffeed5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const contacts = featuredLinks();
-        const active = (contacts.length ? contacts : links).slice(page * 3, page * 3 + 3);
-        if (!active.length) {
+        const {pages,cards} = layoutCafeCards(links.length,page);
+        if (!cards.length) {
             ctx.font = '650 54px system-ui'; ctx.fillText(status || label.links || 'Links',w/2,h/2,w*.9);
         } else {
-            const step = Math.min(570, (w - 120) / active.length);
-            active.forEach((link,i) => {
-                const x = w/2 + (i-(active.length-1)/2)*step;
-                ctx.fillStyle = '#dec795'; ctx.fillRect(x-step/2+12,32,step-24,124);
-                ctx.fillStyle = '#20302d'; ctx.font = '650 58px system-ui';
-                ctx.fillText(nameFor(link.type),x,94,step-54);
+            cards.forEach(({left,right,index}) => {
+                const width = (right-left)*w, x = left*w;
+                ctx.fillStyle = '#dec795';
+                ctx.fillRect(x,h*cardTop,width,h*(cardBottom-cardTop));
+                ctx.fillStyle = '#20302d'; ctx.font = '650 54px system-ui';
+                ctx.fillText(nameFor(links[index].type),x+width/2,h/2,width-28);
             });
-            ctx.fillStyle = '#ffeed5'; ctx.font = '520 34px system-ui';
-            const pages = Math.ceil(contacts.length / 3);
-            const hint = label.open ?? 'View all links';
-            ctx.fillText(pages > 1 ? hint + '  ·  ' + (page + 1) + ' / ' + pages : hint,w/2,200,w*.86);
+            if (pages > 1) {
+                ctx.fillStyle = '#ffeed5'; ctx.font = '650 72px system-ui';
+                ctx.fillText('‹', w*.05, h/2);
+                ctx.fillText('›', w*.95, h/2);
+            }
         }
         texture.needsUpdate = true;
     }
@@ -102,12 +127,11 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
                 anchor.rel = 'noopener noreferrer';
                 return anchor;
             };
-            const cards = featuredLinks();
-            const pages = Math.ceil(cards.length / 3);
+            const pages = Math.ceil(links.length / cardsPerPage);
             const pageNumber = document.createElement('span');
             pageNumber.setAttribute('aria-live','polite');
             const drawPage = () => {
-                row.replaceChildren(...cards.slice(page * 3, page * 3 + 3).map(anchorFor));
+                row.replaceChildren(...links.slice(page * cardsPerPage, (page + 1) * cardsPerPage).map(anchorFor));
                 pageNumber.textContent = (page + 1) + ' / ' + pages;
                 paint('');
             };
@@ -127,13 +151,6 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
                 }
                 section.append(pager);
             }
-            const docs = links.filter(link => link.type === 'DOCS');
-            if (docs.length) {
-                const extras = document.createElement('nav');
-                extras.className = 'city-project-info-links';
-                extras.append(...docs.map(anchorFor));
-                section.append(extras);
-            }
             section.append(row);
         }
         modal.append(section);
@@ -150,13 +167,40 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
     }
     list.addEventListener('click',openLinks,{signal:stop.signal});
     canvas.addEventListener('pointerdown', event => { down = {x:event.clientX,y:event.clientY}; }, {signal:stop.signal});
-    canvas.addEventListener('click', event => {
-        if (!down || controller.interiorBuildingId !== buildingId || controller.walkingInside ||
-            Math.hypot(event.clientX-down.x,event.clientY-down.y) > 6) return;
+    function hitAction(event: MouseEvent) {
+        if (!canvas || !surface || controller.interiorBuildingId !== buildingId || controller.walkingInside || dialog) return;
         const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         pointer.set((event.clientX - rect.x)/rect.width*2-1, 1-(event.clientY-rect.y)/rect.height*2);
         raycaster.setFromCamera(pointer,camera);
-        if (raycaster.intersectObject(surface).length) openLinks();
+        const uv = raycaster.intersectObject(surface)[0]?.uv;
+        if (uv) return cafeBoardAction(links.length,page,uv.x,uv.y);
+    }
+    canvas.addEventListener('mousemove', event => {
+        if (!event.buttons && controller.interiorBuildingId === buildingId && !controller.walkingInside)
+            canvas.style.cursor = hitAction(event) ? 'pointer' : 'grab';
+    }, {signal:stop.signal});
+    canvas.addEventListener('click', event => {
+        const pressed = down;
+        down = undefined;
+        if (!pressed || Math.hypot(event.clientX-pressed.x,event.clientY-pressed.y) > 6) return;
+        const action = hitAction(event);
+        if (!action) return;
+        if ('turn' in action) {
+            const pages = Math.ceil(links.length / cardsPerPage);
+            page = (page + action.turn + pages) % pages;
+            paint('');
+            return;
+        }
+        const {href} = links[action.card];
+        if (href.startsWith('mailto:')) {
+            const anchor = document.createElement('a');
+            anchor.href = href;
+            anchor.hidden = true;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+        } else window.open(href, '_blank', 'noopener,noreferrer');
     }, {signal:stop.signal});
     paint('');
     const offReady = controller.onRoomReady(buildingId, () => {
