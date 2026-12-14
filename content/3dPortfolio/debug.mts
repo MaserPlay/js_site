@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { VehicleActor } from "./vehicle.mjs";
 import { bindDebugControls, readSimulationSpeed, readPedestrianCount, cityDebugEnabled, DEFAULT_STARTING_VEHICLES, DEFAULT_PEDESTRIAN_COUNT } from "./debug-controls.mjs";
 
-const enabled = cityDebugEnabled(location.search);
-const panel = document.getElementById("debug");
+const browser = typeof document !== "undefined" && typeof location !== "undefined";
+const enabled = browser && cityDebugEnabled(location.search);
+const panel = browser ? document.getElementById("debug") : null;
 if (enabled && panel) {
     panel.hidden = false;
     document.getElementById("city-settings")?.remove();
@@ -14,16 +15,16 @@ if (enabled && panel) {
     panel?.remove();
 }
 
-const elements = {
-    simulation_speed: $<HTMLInputElement>("#simulation-speed")[0]!,
-    simulation_speed_out: $<HTMLOutputElement>('output[for="simulation-speed"]')[0]!,
-    starting_vehicles_count: $<HTMLInputElement>("#starting-vehicles-count")[0]!,
-    starting_vehicles_count_out: $<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")[0]!,
-    pedestrian_count: $<HTMLInputElement>("#pedestrian-count")[0]!,
-    pedestrian_count_out: $<HTMLOutputElement>('output[for="pedestrian-count"]')[0]!,
-    simulation_pause: $<HTMLButtonElement>("#simulation-pause")[0]!,
-    debug_markers: $<HTMLInputElement>("#debug-labels")[0]!
-}
+const elements = browser ? {
+    simulation_speed: document.querySelector<HTMLInputElement>("#simulation-speed")!,
+    simulation_speed_out: document.querySelector<HTMLOutputElement>('output[for="simulation-speed"]')!,
+    starting_vehicles_count: document.querySelector<HTMLInputElement>("#starting-vehicles-count")!,
+    starting_vehicles_count_out: document.querySelector<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")!,
+    pedestrian_count: document.querySelector<HTMLInputElement>("#pedestrian-count")!,
+    pedestrian_count_out: document.querySelector<HTMLOutputElement>('output[for="pedestrian-count"]')!,
+    simulation_pause: document.querySelector<HTMLButtonElement>("#simulation-pause")!,
+    debug_markers: document.querySelector<HTMLInputElement>("#debug-labels")!
+} : undefined;
 
 const debugContext = {
     starting_vehicles_count: DEFAULT_STARTING_VEHICLES,
@@ -33,11 +34,11 @@ const debugContext = {
 }
 
 export function modificateDelta(delta:DeltaTime) {
-    return elements.simulation_speed ? readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled) : delta;
+    return elements?.simulation_speed ? readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled) : delta;
 }
 
 export function getPedestrianCount(): number {
-    return elements.pedestrian_count ? readPedestrianCount(elements.pedestrian_count) : DEFAULT_PEDESTRIAN_COUNT;
+    return elements?.pedestrian_count ? readPedestrianCount(elements.pedestrian_count) : DEFAULT_PEDESTRIAN_COUNT;
 }
 
 export function getStartingVehiclesCount() {
@@ -45,7 +46,7 @@ export function getStartingVehiclesCount() {
 }
 
 export function setup(viewer:Viewer) {
-    if (!enabled || !elements.starting_vehicles_count) return;
+    if (!enabled || !elements?.starting_vehicles_count) return;
     const debugRenderer = debugContext.debugRenderer = new CSS2DRenderer();
     elements.starting_vehicles_count.addEventListener("input", () => {
         localStorage.setItem("starting_vehicles_count", elements.starting_vehicles_count.value)

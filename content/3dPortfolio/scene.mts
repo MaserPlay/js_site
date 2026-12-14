@@ -149,7 +149,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     fogCulling.trackStatic(projectsGroup);
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
     // The audited signs are a visual layer. Leave the initial city frame and collision setup alone.
-    if (new URLSearchParams(location.search).get("project-signs") !== "0") {
+    if (typeof location !== "undefined" && new URLSearchParams(location.search).get("project-signs") !== "0") {
         viewer.addEventListener("beforeRender", async () => {
             for (const project of SContext.projectBuildings) {
                 if (!project.canLoadFacade) continue;

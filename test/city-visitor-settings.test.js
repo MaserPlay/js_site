@@ -10,6 +10,12 @@ describe('City visitor settings', () => {
         graphics = await import('../node_modules/.city-tests/content/3dPortfolio/city-quality.mjs');
     });
 
+    it('can be imported by the Node traffic simulation without browser globals', async () => {
+        const runtime = await import('../node_modules/.city-tests/content/3dPortfolio/debug.mjs');
+        assert.equal(runtime.modificateDelta(.25), .25);
+        assert.equal(runtime.getPedestrianCount(),6);
+    });
+
     it('requires an explicit debug=1 link', () => {
         for (const search of ['', '?debug', '?debug=0', '?debugging=1', '?nomini', '?debug=1&debug=0']) {
             assert.equal(debug.cityDebugEnabled(search), false, search);
