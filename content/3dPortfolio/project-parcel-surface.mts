@@ -5,12 +5,14 @@ type Mask = {
     key: string;
     uniforms: Record<string, {value: boolean | number | Vector4}>;
     declarations: string;
-    discardIf: string;
+    discardIf?: string;
+    shadeDepth?: boolean;
 };
 
-function maskStaticMeshes(scene: Object3D, names: RegExp, mask: Mask): void {
+function maskStaticMeshes(scene: Object3D, names: RegExp, mask: Mask, applied = new WeakSet<Material>()): void {
     const replacements = new Map<Material, Material>();
     const clip = (source: Material): Material => {
+        if (applied.has(source)) return source;
         const previous = replacements.get(source);
         if (previous) return previous;
         const material = source.clone();
@@ -26,18 +28,23 @@ bool insideParcelHatch(vec4 rect) {
     return all(greaterThan(vCityParcelWorld.xz, rect.xy)) && all(lessThan(vCityParcelWorld.xz, rect.zw));
 }
 ${mask.declarations}
-` + shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+` + shader.fragmentShader;
+            if (mask.discardIf) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
                 '#include <clipping_planes_fragment>\nif (' + mask.discardIf + ') discard;');
+            // Apply after the city's regular fog so the deep shaft stays dark, not gray.
+            if (mask.shadeDepth) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
+                '#include <fog_fragment>'+ "\n    gl_FragColor.rgb = mix(vec3(0.009, 0.012, 0.018), gl_FragColor.rgb, smoothstep(cityParcelShadeRim - 3.6, cityParcelShadeRim - 0.20, vCityParcelWorld.y));");
         };
         material.customProgramCacheKey = () => source.customProgramCacheKey() + '|' + mask.key;
         replacements.set(source, material);
+        applied.add(material);
         return material;
     };
     scene.traverse(object => {
         if (!(object instanceof Mesh) || !names.test(object.name)) return;
         object.material = Array.isArray(object.material) ? object.material.map(clip) : clip(object.material);
         // Keep the new opening free of a matching cast shadow, if the slab casts one.
-        if (object.castShadow) object.customDepthMaterial = clip(object.customDepthMaterial ??
+        if (mask.discardIf && object.castShadow) object.customDepthMaterial = clip(object.customDepthMaterial ??
             new MeshDepthMaterial({ depthPacking: RGBADepthPacking }));
     });
 }
@@ -72,14 +79,27 @@ export function installBakedDividerOpening(scene: Object3D, shafts: readonly Par
     const gateEdge = { value: upperEdge };
     const open = { value: false };
     maskStaticMeshes(scene, /(?:Static_shaft_and_guide_frames|Retractable_perimeter_guard)(?:_\d+)?$/, {
-        key: 'city-parcel-baked-divider-v1',
+        key: 'city-parcel-baked-divider-depth-v2',
+        shadeDepth: true,
         uniforms: { cityParcelDividerOpen: open, cityParcelDividerPassage: {value: passage},
-            cityParcelDividerGateEdge: gateEdge },
-        declarations: 'uniform bool cityParcelDividerOpen;\nuniform vec4 cityParcelDividerPassage;\nuniform float cityParcelDividerGateEdge;',
+            cityParcelDividerGateEdge: gateEdge, cityParcelShadeRim: {value: upperEdge} },
+        declarations: 'uniform bool cityParcelDividerOpen;\nuniform vec4 cityParcelDividerPassage;\nuniform float cityParcelDividerGateEdge;\nuniform float cityParcelShadeRim;',
         discardIf: 'cityParcelDividerOpen && insideParcelHatch(cityParcelDividerPassage) && vCityParcelWorld.y > cityParcelDividerGateEdge',
     });
     return offset => {
         open.value = offset < -.001;
         gateEdge.value = upperEdge + offset;
     };
+}
+
+/** A local depth gradient, with no plane or light added inside the opening. */
+export function createParcelDepthShading(shafts: readonly ParcelShaft[]): (root: Object3D) => void {
+    const rim = Math.min(...shafts.map(shaft => shaft.rimY));
+    const applied = new WeakSet<Material>();
+    return root => maskStaticMeshes(root, /.*/, {
+        key: 'city-parcel-moving-depth-v1',
+        uniforms: { cityParcelShadeRim: {value: rim} },
+        declarations: 'uniform float cityParcelShadeRim;',
+        shadeDepth: true,
+    }, applied);
 }

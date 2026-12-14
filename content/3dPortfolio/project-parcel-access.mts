@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { ProjectParcelSwap } from './project-parcel-swap.mjs';
-import { installBakedDividerOpening, installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
+import { createParcelDepthShading, installBakedDividerOpening, installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
 import type { ParcelArrival, StreetAgent, StreetPose } from './sidewalk-traffic.mjs';
 import type { StreetCrowd } from './street-crowd.mjs';
 
@@ -14,9 +14,11 @@ export class ParcelSwapAccess {
     private readonly riders = new Map<StreetAgent, Rider>();
     private readonly shafts = new T.Group();
     private readonly boxes: readonly T.Box3[];
+    private readonly shadeDepth: ReturnType<typeof createParcelDepthShading>;
     private readonly setPromenadeOpen: (open: boolean) => void;
 
     constructor(private readonly swap: ProjectParcelSwap, private readonly crowd: StreetCrowd, scene: T.Scene) {
+        this.shadeDepth = createParcelDepthShading(swap.shafts);
         this.boxes = swap.projects.map(project => project.boudingBox.clone());
         this.setPromenadeOpen = installParcelPromenadeOpenings(scene, swap.shafts);
         this.shafts.name = 'City parcel lift shafts';
@@ -85,6 +87,7 @@ export class ParcelSwapAccess {
             const ride = this.riders.get(agent);
             return ride?.offset.subVectors(this.swap.projects[ride.project].exteriorRoot.position, ride.from);
         });
+        for (const project of this.swap.projects) this.shadeDepth(project.exteriorRoot);
         this.setPromenadeOpen(true);
         this.shafts.visible = true;
         return true;

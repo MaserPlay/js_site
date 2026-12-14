@@ -293,6 +293,26 @@ describe('Project parcel lift prototype', () => {
         assert.equal(open.value,false);
     });
 
+
+    it('adds a depth gradient after fog only to moving project materials and does not add a clipping plane', async () => {
+        const { createParcelDepthShading } = await import('../node_modules/.city-tests/content/3dPortfolio/project-parcel-surface.mjs');
+        const { projects, entries } = sample();
+        const lift = ProjectParcelSwap.create(flag, projects, placements);
+        const mesh = entries[0].root.children[0];
+        const unaffected = entries[2].root.children[0].material;
+        const shade = createParcelDepthShading(lift.shafts);
+        shade(entries[0].root);
+        const material = mesh.material;
+        shade(entries[0].root);
+        assert.equal(mesh.material,material);
+        assert.equal(entries[2].root.children[0].material,unaffected);
+        const shader = {uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <fog_fragment>'};
+        material.onBeforeCompile(shader);
+        assert.match(shader.fragmentShader, /#include <fog_fragment>\s+gl_FragColor.rgb/);
+        assert.match(shader.fragmentShader, /smoothstep\(cityParcelShadeRim - 3.6/);
+        assert.ok(!shader.fragmentShader.includes('discard;'));
+    });
+
     it('resolves the camera against moving world bounds instead of the original lot box', () => {
         const { entries: [a], projects } = sample();
         const lift = ProjectParcelSwap.create(flag, projects, placements);
