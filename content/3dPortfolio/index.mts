@@ -119,8 +119,15 @@ export class Viewer extends EventTarget {
             canvas.addEventListener('click', (e) => {
                 if (!cameraController.isOverview) return;
                 const ray = createRay(e)
-                this.mouseInteractibles.find(v => v.isHovered(ray))
-                    ?.onClicked(ray)
+                let selected: MouseInteractible | undefined;
+                let nearest = Infinity;
+                for (const candidate of this.mouseInteractibles) {
+                    if (candidate.pickDistance) {
+                        const distance = candidate.pickDistance(ray);
+                        if (distance !== undefined && distance < nearest) { selected = candidate; nearest = distance; }
+                    } else if (!selected && candidate.isHovered(ray)) selected = candidate;
+                }
+                selected?.onClicked(ray);
             })
 
             // Loading the exported pan bounds added with ChatGPT assistance.

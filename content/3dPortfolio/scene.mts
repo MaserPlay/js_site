@@ -152,8 +152,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     if (astraStage1 && typeof location !== "undefined" && new URLSearchParams(location.search).get("city-banners") !== "0") {
         viewer.addEventListener("beforeRender", () => {
             setTimeout(() => void installCityBillboards(gltf.scene, item => viewer.addMouseInteractible(item),
-                group => fogCulling.trackStatic(group), rotate => viewer.addEventListener("beforeRender", () => {
-                    if (rContext.cameraController.isOverview) rotate();
+                group => fogCulling.trackStatic(group), update => viewer.addEventListener("beforeRender", () => {
+                    if (rContext.cameraController.isOverview) update(rContext.camera.position);
                 })).catch(error => console.warn("Optional city billboards could not load:", error)), 650);
         }, {once:true});
     }

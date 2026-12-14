@@ -43,7 +43,8 @@ declare global {
     }
 
     interface MouseInteractible {
-        isHovered(ray: THREE.Ray): boolean;
+        isHovered(ray: THREE.Ray): boolean
+        pickDistance?(ray: THREE.Ray): number | undefined;
         onClicked(ray: THREE.Ray): boolean;
     }
     

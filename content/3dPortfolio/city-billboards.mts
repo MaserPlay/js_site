@@ -11,6 +11,7 @@ const faceWidth = 4;
 const faceHeight = 2.14;
 const centreY = 2.65;
 const pitchMs = 18000;
+const artDistanceSquared = 34 * 34;
 
 type BoardFeed = {
     order: number;
@@ -100,7 +101,7 @@ function overlay(ctx: CanvasRenderingContext2D, image: HTMLImageElement,
     ctx.drawImage(image, x+(width-w)/2, y+(height-h)/2, w, h);
 }
 
-type Board = { set(card: BoardFeed): void; interaction: MouseInteractible };
+type Board = { set(card: BoardFeed): void; visit(eye: T.Vector3): void; interaction: MouseInteractible };
 function makeBoard(site: typeof billboardSites[number], group: T.Group,
     picture: (url: string) => Promise<HTMLImageElement | undefined>): Board | undefined {
     const frame = new T.Group();
@@ -139,11 +140,21 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
     let active: BoardFeed;
     let version = 0;
     const raycaster = new T.Raycaster();
-    function hit(ray: T.Ray): boolean {
-        if (!active?.link || !group.visible) return false;
-        for (let parent = group.parent; parent; parent = parent.parent) if (!parent.visible) return false;
+    let artworkArmed = false;
+    let requestArtwork: (() => void) | undefined;
+    const worldCenter = new T.Vector3();
+    function pickDistance(ray: T.Ray): number | undefined {
+        if (!active?.link || !group.visible) return;
+        for (let parent = group.parent; parent; parent = parent.parent) if (!parent.visible) return;
         raycaster.ray.copy(ray);
-        return raycaster.intersectObjects([front,back],false).length !== 0;
+        return raycaster.intersectObjects([front,back],false)[0]?.distance;
+    }
+    function visit(eye: T.Vector3): void {
+        if (artworkArmed) return;
+        backing.getWorldPosition(worldCenter);
+        if (worldCenter.distanceToSquared(eye) > artDistanceSquared) return;
+        artworkArmed = true;
+        requestArtwork?.();
     }
     function set(card: BoardFeed): void {
         active = card;
@@ -181,24 +192,29 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group,
             texture.needsUpdate = true;
         }
         paint();
-        if (card.image) void picture(card.image).then(img => { art=img; paint(); });
-        if (card.background) void picture(card.background).then(img => { bg=img; paint(); });
+        requestArtwork = () => {
+            requestArtwork = undefined;
+            if (card.image) void picture(card.image).then(img => { art=img; paint(); });
+            if (card.background) void picture(card.background).then(img => { bg=img; paint(); });
+        };
+        if (artworkArmed) requestArtwork();
     }
     const interaction = {
-        isHovered:hit,
+        isHovered: (ray:T.Ray) => pickDistance(ray) !== undefined,
+        pickDistance,
         onClicked(ray:T.Ray) {
-            if (!hit(ray) || !active.link) return false;
+            if (pickDistance(ray) === undefined || !active.link) return false;
             window.open(active.link,'_blank','noopener,noreferrer');
             return true;
         },
     };
-    return {set,interaction};
+    return {set,visit,interaction};
 }
 
 export async function installCityBillboards(city: T.Object3D,
     addInteractible: (item: MouseInteractible) => void,
     track: (root: T.Object3D) => void,
-    bindRotation: (rotate: () => void) => void): Promise<void> {
+    bindFrame: (update: (eye: T.Vector3) => void) => void): Promise<void> {
     const locale = typeof getLocale === 'function' ? getLocale() : document.documentElement.lang;
     const cards = cityBannerFeed(await fetch('/api/city/banners?' + new URLSearchParams({lang:locale}), {
         signal: AbortSignal.timeout(7000), credentials:'omit',
@@ -241,13 +257,13 @@ export async function installCityBillboards(city: T.Object3D,
     }
     if (links.childElementCount) document.body.append(links);
 
-    if (cards.length > boards.length) {
-        let next = performance.now() + pitchMs;
-        bindRotation(() => {
-            if (document.hidden || performance.now() < next) return;
-            next = performance.now() + pitchMs;
-            offset = (offset+boards.length)%cards.length;
-            replace();
-        });
-    }
+    let next = performance.now() + pitchMs;
+    bindFrame(eye => {
+        if (document.hidden) return;
+        for (const board of boards) board.visit(eye);
+        if (cards.length <= boards.length || performance.now() < next) return;
+        next = performance.now() + pitchMs;
+        offset = (offset+boards.length)%cards.length;
+        replace();
+    });
 }

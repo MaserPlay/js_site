@@ -89,6 +89,10 @@ export class ProjectBuilding implements MouseInteractible {
     isHovered(ray: THREE.Ray): boolean {
         return this.model.visible && ray.intersectsBox(this.boudingBox)
     }
+    pickDistance(ray: THREE.Ray): number | undefined {
+        if (!this.model.visible) return;
+        return ray.intersectBox(this.boudingBox,new THREE.Vector3())?.distanceTo(ray.origin);
+    }
     getInteriorLighting(): { positions: THREE.Vector3[]; distance: number } | undefined {
         const lights = this.data.interaction.point.interiorLighting;
         if (!this.model.visible || !lights || !(lights.distance > 0)) return undefined;
