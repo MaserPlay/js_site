@@ -3,7 +3,16 @@ import type { Viewer } from "./index.mjs";
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as THREE from 'three';
 import { VehicleActor } from "./vehicle.mjs";
-import { bindDebugControls, readSimulationSpeed, readPedestrianCount } from "./debug-controls.mjs";
+import { bindDebugControls, readSimulationSpeed, readPedestrianCount, cityDebugEnabled, DEFAULT_STARTING_VEHICLES, DEFAULT_PEDESTRIAN_COUNT } from "./debug-controls.mjs";
+
+const enabled = cityDebugEnabled(location.search);
+const panel = document.getElementById("debug");
+if (enabled && panel) {
+    panel.hidden = false;
+    document.getElementById("city-settings")?.remove();
+} else {
+    panel?.remove();
+}
 
 const elements = {
     simulation_speed: $<HTMLInputElement>("#simulation-speed")[0]!,
@@ -17,18 +26,18 @@ const elements = {
 }
 
 const debugContext = {
-    starting_vehicles_count: 1,
+    starting_vehicles_count: DEFAULT_STARTING_VEHICLES,
     simulationEnabled: true,
-    debugRenderer: new CSS2DRenderer(),
+    debugRenderer: undefined as CSS2DRenderer | undefined,
     textMarkPool: Array<CSS2DObject>(0) 
 }
 
 export function modificateDelta(delta:DeltaTime) {
-    return readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled)
+    return elements.simulation_speed ? readSimulationSpeed(elements.simulation_speed) * delta * Number(debugContext.simulationEnabled) : delta;
 }
 
 export function getPedestrianCount(): number {
-    return readPedestrianCount(elements.pedestrian_count);
+    return elements.pedestrian_count ? readPedestrianCount(elements.pedestrian_count) : DEFAULT_PEDESTRIAN_COUNT;
 }
 
 export function getStartingVehiclesCount() {
@@ -36,6 +45,8 @@ export function getStartingVehiclesCount() {
 }
 
 export function setup(viewer:Viewer) {
+    if (!enabled || !elements.starting_vehicles_count) return;
+    const debugRenderer = debugContext.debugRenderer = new CSS2DRenderer();
     elements.starting_vehicles_count.addEventListener("input", () => {
         localStorage.setItem("starting_vehicles_count", elements.starting_vehicles_count.value)
         location.reload()
@@ -70,14 +81,14 @@ export function setup(viewer:Viewer) {
     const labelsScene = new THREE.Scene();
     labelsScene.add(debugMarkGroup);
 
-    Object.assign(debugContext.debugRenderer.domElement.style, {
+    Object.assign(debugRenderer.domElement.style, {
         position: 'fixed',
         inset: '0',
         pointerEvents: 'none',
     });
 
     // The form is the source of truth for startup and restored values (ChatGPT-assisted).
-    const overlay = debugContext.debugRenderer.domElement;
+    const overlay = debugRenderer.domElement;
     overlay.id = "city-debug-overlay";
     bindDebugControls({
         speed: elements.simulation_speed,
@@ -89,15 +100,15 @@ export function setup(viewer:Viewer) {
     document.body.append(overlay);
 
     viewer.addRenderer({
-        setSize: (width, height) => debugContext.debugRenderer.setSize(width, height),
+        setSize: (width, height) => debugRenderer.setSize(width, height),
         render: (_scene, camera) => {
-            if (!overlay.hidden) debugContext.debugRenderer.render(labelsScene, camera);
+            if (!overlay.hidden) debugRenderer.render(labelsScene, camera);
         },
     });
 }
 
 export function loop(_delta: DeltaTime, sContext: SceneContext): void {
-    if (debugContext.debugRenderer.domElement.hidden) return;
+    if (!debugContext.debugRenderer || debugContext.debugRenderer.domElement.hidden) return;
     const { textMarkPool } = debugContext;
 
     for (let i = 0; i < textMarkPool.length; i++) {

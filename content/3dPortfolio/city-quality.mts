@@ -151,9 +151,17 @@ export function installCityGraphics(
     const state = new CityGraphicsState(settings);
     cities.set(scene, state);
 
-    const automatic = () => mode?.value === 'auto';
+    const visitorMode = document.querySelector<HTMLSelectElement>("#city-public-quality");
+    const storageKey = "city-visitor-quality";
+    if (visitorMode) {
+        try { if (localStorage.getItem(storageKey) === "economy") visitorMode.value = "economy"; }
+        catch { /* a private window can still change this session */ }
+    }
+    const automatic = () => mode ? mode.value === "auto" : visitorMode?.value !== "economy";
     const apply = () => {
-        const effective = automatic() ? cityGraphicsForTier(settings, governor.tier) : { ...settings };
+        const effective = visitorMode?.value === "economy"
+            ? cityGraphicsForTier(settings, cityQualityTiers.length - 1)
+            : automatic() ? cityGraphicsForTier(settings, governor.tier) : { ...settings };
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         state.apply(effective);
         if (manual) manual.disabled = automatic();
@@ -176,6 +184,10 @@ export function installCityGraphics(
         governor.restart();
         apply();
     };
+    visitorMode?.addEventListener("change", () => {
+        try { localStorage.setItem(storageKey, visitorMode.value); } catch { /* current session still applies */ }
+        changeMode();
+    });
     mode?.addEventListener('change', changeMode);
     target?.addEventListener('change', changeMode);
     document.addEventListener('visibilitychange', () => governor.resetWindow());

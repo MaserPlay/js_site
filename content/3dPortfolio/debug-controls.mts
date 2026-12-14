@@ -7,6 +7,12 @@ type DebugControls = {
     crowd?: { count: HTMLInputElement; output: HTMLOutputElement };
 };
 
+export function cityDebugEnabled(search: string): boolean {
+    return new URLSearchParams(search).getAll("debug").join(",") === "1";
+}
+
+export const DEFAULT_STARTING_VEHICLES = 10;
+export const DEFAULT_PEDESTRIAN_COUNT = 6;
 const DEFAULT_SIMULATION_SPEED = 1;
 
 export function readSimulationSpeed(speed: Pick<HTMLInputElement, 'valueAsNumber'>): number {
@@ -20,7 +26,7 @@ export function normalizePedestrianCount(count: number, fallback: number): numbe
 }
 
 export function readPedestrianCount(crowd: Pick<HTMLInputElement, "valueAsNumber">): number {
-    return normalizePedestrianCount(crowd.valueAsNumber, 6);
+    return normalizePedestrianCount(crowd.valueAsNumber, DEFAULT_PEDESTRIAN_COUNT);
 }
 
 export function bindDebugControls({ speed, speedOutput, markers, overlay, crowd }: DebugControls, page: EventTarget): void {

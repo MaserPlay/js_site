@@ -1,7 +1,8 @@
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <style>
-  #debug {
+  #debug[hidden], #city-settings[hidden] { display: none !important; }
+  #debug, #city-settings {
     position: fixed;
     top: 5rem;
     right: 1rem;
@@ -10,7 +11,7 @@
     z-index: 100;
   }
 
-  #debug>summary {
+  #debug>summary, #city-settings>summary {
     cursor: pointer;
     user-select: none;
   }
@@ -52,24 +53,35 @@
   .city-exhibit-form textarea { width: 100%; box-sizing: border-box; }
 </style>
 
-<canvas id="canvas" aria-label="<%= __(" City: 3D city") %>"></canvas>
+<canvas id="canvas" aria-label="<%= __("City: 3D city") %>"></canvas>
 
 <%# Back to city control added with ChatGPT assistance. %>
 <button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
-        id="leave-building" hidden><%= getLocale() === 'ru' ? 'К виду города' : 'Back to city' %></button>
+        id="leave-building" hidden><%= __("Back to city") %></button>
 
-<details id="debug" class="card shadow" open>
+<details id="city-settings" class="card shadow">
+  <summary class="card-header fw-semibold"><%= __("Settings") %></summary>
+  <label class="card-body d-grid gap-2" for="city-public-quality">
+    <%= __("City graphics quality") %>
+    <select id="city-public-quality" class="form-select form-select-sm">
+      <option value="auto"><%= __("City automatic quality") %></option>
+      <option value="economy"><%= __("City economy quality") %></option>
+    </select>
+  </label>
+</details>
+
+<details id="debug" class="card shadow" hidden open>
   <summary class="card-header fw-semibold">
-    Debugging
+    <%= __("City debug panel") %>
   </summary>
 
   <div class="card-body d-grid gap-3">
     <label class="d-grid gap-1">
-      <span><%= getLocale() === 'ru' ? 'Просмотр скриншотов и отзывов' : 'Screenshots and reviews' %></span>
+      <span><%= __("City screenshots and reviews") %></span>
       <select id="city-photo-view" class="form-select form-select-sm">
-        <option value="auto" selected><%= getLocale() === 'ru' ? 'Авто' : 'Auto' %></option>
-        <option value="scene"><%= getLocale() === 'ru' ? 'Приближение камеры' : 'Camera approach' %></option>
-        <option value="fullscreen"><%= getLocale() === 'ru' ? 'На весь экран' : 'Fullscreen' %></option>
+        <option value="auto" selected><%= __("City automatic quality") %></option>
+        <option value="scene"><%= __("City camera approach") %></option>
+        <option value="fullscreen"><%= __("City fullscreen view") %></option>
       </select>
     </label>
     <section>
@@ -80,7 +92,7 @@
     </section>
     <section>
       <dl class="row small mb-0">
-        <dt class="col-7">Скорость симуляции</dt>
+        <dt class="col-7"><%= __("City simulation speed") %></dt>
         <dd class="col-5 text-end">
           <input id="simulation-speed" class="form-range flex-grow-1" type="range" min="0.5" max="3" step="0.1"
             value="1">
@@ -91,7 +103,7 @@
     </section>
     <section>
       <dl class="row small mb-0">
-        <dt class="col-7">Starting vehicles count</dt>
+        <dt class="col-7"><%= __("City starting vehicles") %></dt>
         <dd class="col-5 text-end">
           <input id="starting-vehicles-count" class="form-range flex-grow-1" type="range" min="2" max="90" step="1"
             value="10">
@@ -103,7 +115,7 @@
     <section>
       <dl class="row small mb-0">
         <%# Live crowd density control developed with ChatGPT assistance. %>
-        <dt class="col-7"><label for="pedestrian-count">Плотность толпы</label></dt>
+        <dt class="col-7"><label for="pedestrian-count"><%= __("City pedestrian density") %></label></dt>
         <dd class="col-5 text-end">
           <input id="pedestrian-count" class="form-range flex-grow-1" type="range" min="0" max="36" step="1" value="6">
           <output for="pedestrian-count" class="text-nowrap" style="min-width: 3rem">6</output>
@@ -112,7 +124,7 @@
     </section>
     <section>
       <dl class="row small mb-0">
-        <dt class="col-7">Debug markers</dt>
+        <dt class="col-7"><%= __("City debug markers") %></dt>
         <dd class="col-5 text-end">
           <%# Debug labels are opt-in with ChatGPT assistance. %>
           <input id="debug-labels" class="form-check-input"
@@ -122,52 +134,52 @@
     </section>
     <%# Live graphics controls and frame timing developed with ChatGPT assistance. %>
     <details id="city-graphics" class="border rounded p-2 small">
-      <summary class="fw-semibold"><%= getLocale() === 'ru' ? 'Графика, свет и тени' : 'Graphics, light and shadows' %></summary>
+      <summary class="fw-semibold"><%= __("City graphics lighting and shadows") %></summary>
       <div class="d-grid gap-2 mt-2">
-        <label class="d-flex justify-content-between align-items-center gap-2"><%= getLocale() === 'ru' ? 'Качество' : 'Quality' %>
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= __("City quality") %>
           <select data-city-auto class="form-select form-select-sm w-auto">
-            <option value="auto"><%= getLocale() === 'ru' ? 'Авто' : 'Auto' %></option>
-            <option value="manual"><%= getLocale() === 'ru' ? 'Вручную' : 'Manual' %></option>
+            <option value="auto"><%= __("City automatic quality") %></option>
+            <option value="manual"><%= __("City manual quality") %></option>
           </select>
         </label>
-        <label class="d-flex justify-content-between align-items-center gap-2"><%= getLocale() === 'ru' ? 'Целевой FPS' : 'Target FPS' %>
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= __("City target FPS") %>
           <select data-city-target class="form-select form-select-sm w-auto">
             <option value="60">60</option><option value="30">30</option>
           </select>
         </label>
-        <div class="text-secondary"><%= getLocale() === 'ru' ? 'Уровень · кадр p90 / пик' : 'Tier · frame p90 / max' %>:
+        <div class="text-secondary"><%= __("City tier and frame time") %>:
           <output data-city-frame-stats>—</output>
         </div>
-        <label><%= getLocale() === 'ru' ? 'Рассеянный свет' : 'Ambient light' %> <input data-city-setting="ambient" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
-        <label><%= getLocale() === 'ru' ? 'Луна' : 'Moon light' %> <input data-city-setting="moon" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
-        <label><%= getLocale() === 'ru' ? 'Уличные фонари' : 'Street lights' %> <input data-city-setting="street" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
-        <label><%= getLocale() === 'ru' ? 'Свет внутри зданий' : 'Interior lights' %> <input data-city-setting="rooms" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
-        <label><%= getLocale() === 'ru' ? 'Глубина теней' : 'Shadow strength' %> <input data-city-setting="shadowStrength" type="range" min="0" max="1" step="0.05" value="0.85" class="form-range"></label>
+        <label><%= __("City ambient light") %> <input data-city-setting="ambient" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City moon light") %> <input data-city-setting="moon" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City street lights") %> <input data-city-setting="street" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City interior lights") %> <input data-city-setting="rooms" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City shadow strength") %> <input data-city-setting="shadowStrength" type="range" min="0" max="1" step="0.05" value="0.85" class="form-range"></label>
         <fieldset data-city-manual class="border-top pt-2 d-grid gap-2" disabled>
-          <legend class="visually-hidden"><%= getLocale() === 'ru' ? 'Ручные параметры' : 'Manual settings' %></legend>
-          <label><input data-city-setting="shadows" type="checkbox" class="form-check-input" checked> <%= getLocale() === 'ru' ? 'Тени' : 'Shadows' %></label>
-          <label><%= getLocale() === 'ru' ? 'Разрешение сцены' : 'Render resolution' %>
+          <legend class="visually-hidden"><%= __("City manual graphics") %></legend>
+          <label><input data-city-setting="shadows" type="checkbox" class="form-check-input" checked> <%= __("City shadows") %></label>
+          <label><%= __("City render resolution") %>
             <select data-city-setting="scale" class="form-select form-select-sm"><option value="1">100%</option><option value="0.85">85%</option><option value="0.7">70%</option><option value="0.55">55%</option></select>
           </label>
-          <label><%= getLocale() === 'ru' ? 'Карта теней' : 'Shadow map' %>
+          <label><%= __("City shadow map") %>
             <select data-city-setting="shadowSize" class="form-select form-select-sm"><option value="256">256</option><option value="512">512</option><option value="1024" selected>1024</option><option value="2048">2048</option></select>
           </label>
-          <label><%= getLocale() === 'ru' ? 'Обновление теней' : 'Shadow updates' %>
+          <label><%= __("City shadow updates") %>
             <select data-city-setting="shadowHz" class="form-select form-select-sm"><option value="5">5 Hz</option><option value="12">12 Hz</option><option value="30" selected>30 Hz</option><option value="60">60 Hz</option></select>
           </label>
-          <label><%= getLocale() === 'ru' ? 'Радиус теней' : 'Shadow range' %>
+          <label><%= __("City shadow range") %>
             <select data-city-setting="shadowRange" class="form-select form-select-sm"><option value="24">24 m</option><option value="38" selected>38 m</option><option value="55">55 m</option></select>
           </label>
         </fieldset>
       </div>
     </details>
     <button id="simulation-pause" type="button" class="btn btn-outline-secondary btn-sm">
-      Пауза симуляции
+      <%= __("City pause simulation") %>
     </button>
     <%# Local diagnostic snapshot and movement history developed with ChatGPT assistance. %>
     <button id="download-city-diagnostics" type="button" class="btn btn-outline-secondary btn-sm" disabled
-            title="Состояние города и последние 8 секунд движения. Ничего не отправляется автоматически.">
-      Скачать диагностику
+            title="<%= __("City diagnostics hint") %>">
+      <%= __("City download diagnostics") %>
     </button>
   </div>
 </details>
