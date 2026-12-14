@@ -6,15 +6,60 @@
     position: fixed;
     top: 5rem;
     right: 1rem;
-    width: 290px;
     max-width: calc(100vw - 2rem);
     z-index: 100;
   }
 
-  #debug>summary, #city-settings>summary {
-    cursor: pointer;
-    user-select: none;
+  #debug { width: 290px; }
+  #debug>summary { cursor: pointer; user-select: none; }
+
+  :is(#city-settings > summary, #leave-building, .city-interior-stair,
+      .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
+      .city-billboard-links button) {
+    --city-button-bg: #232734;
+    min-height: 2.65rem; padding: .48rem .85rem;
+    border: 1px solid #e7bf7c55; border-radius: .65rem;
+    background: var(--city-button-bg); color: #fff3da;
+    box-shadow: 0 2px 9px #080b1570;
+    font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25;
   }
+  :is(#city-settings > summary, #leave-building, .city-interior-stair,
+      .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
+      .city-billboard-links button):hover {
+    --city-button-bg: #343643; background: var(--city-button-bg); color: #fff3da; border-color: #e7bf7caa;
+  }
+  :is(#city-settings > summary, #leave-building, .city-interior-stair, .city-contact-access,
+      .city-exhibit-controls button, .city-billboard-links button):focus-visible {
+    outline: 2px solid #ffe1a1; outline-offset: 3px;
+  }
+
+  #city-settings { display: flex; flex-direction: column; align-items: flex-end; width: max-content; }
+  #city-settings > summary {
+    display: flex; align-items: center; gap: .55rem;
+    width: max-content; cursor: pointer; user-select: none; list-style: none;
+  }
+  #city-settings > summary::-webkit-details-marker { display: none; }
+  #city-settings > summary svg { width: 1rem; height: 1rem; color: #ebc786; }
+  #city-settings > summary::after {
+    content: ''; width: .38rem; height: .38rem; margin-left: .1rem;
+    border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px);
+  }
+  #city-settings[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  .city-settings-panel {
+    box-sizing: border-box; width: min(19rem, calc(100vw - 2rem)); margin-top: .55rem;
+    display: grid; gap: .52rem;
+    padding: .95rem 1rem; border: 1px solid #e7bf7c55; border-radius: .85rem;
+    background: #171d29; color: #fff3da; box-shadow: 0 5px 18px #080b1580;
+    font-family: system-ui, sans-serif;
+  }
+  #city-settings:not([open]) .city-settings-panel { display: none; }
+  .city-settings-panel label { font-weight: 650; color: #ffe1a1; }
+  .city-settings-panel p { margin: 0; color: #cbd2df; font-size: .82rem; line-height: 1.45; }
+  .city-settings-panel select {
+    min-height: 2.65rem; border: 1px solid #e7bf7c66; border-radius: .55rem;
+    padding: .35rem .65rem; background: #252b39; color: #fff3da; color-scheme: dark;
+  }
+  .city-settings-panel select:focus-visible { outline: 2px solid #ffe1a1; outline-offset: 2px; }
 
   #debug>.card-body {
     max-height: calc(100dvh - 10rem);
@@ -27,10 +72,7 @@
   .city-exhibit-controls[hidden] { display: none; }
   .city-exhibit-focus { flex-wrap: wrap; justify-content: center; width: max-content; max-width: 90vw; }
   .city-exhibit-focus span { padding: .3rem .55rem; background: #23202a; color: #fff3da; border-radius: .3rem; }
-  .city-exhibit-controls button, .city-interior-stair {
-    background: #23202a; color: #fff3da; box-shadow: 0 2px 12px #0007;
-  }
-  .city-interior-stair { bottom: 4.15rem; white-space: nowrap; border: 1px solid #fff3da88; }
+  .city-interior-stair { bottom: 4.15rem; white-space: nowrap; }
   .city-exhibit-dialog {
     box-sizing: border-box; width: min(94vw, 75rem); max-height: 92dvh; margin: auto;
     border: 1px solid #ac8d6270; border-radius: .85rem; padding: 1rem; background: #161924; color: #fff3da;
@@ -100,15 +142,21 @@
 <button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
         id="leave-building" hidden><%= __("Back to city") %></button>
 
-<details id="city-settings" class="card shadow">
-  <summary class="card-header fw-semibold"><%= __("Settings") %></summary>
-  <label class="card-body d-grid gap-2" for="city-public-quality">
-    <%= __("City graphics quality") %>
-    <select id="city-public-quality" class="form-select form-select-sm">
+<details id="city-settings">
+  <summary>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6"/>
+    </svg>
+    <span><%= __("Settings") %></span>
+  </summary>
+  <div class="city-settings-panel">
+    <label for="city-public-quality"><%= __("City graphics quality") %></label>
+    <select id="city-public-quality" aria-describedby="city-quality-help">
       <option value="auto"><%= __("City automatic quality") %></option>
       <option value="economy"><%= __("City economy quality") %></option>
     </select>
-  </label>
+    <p id="city-quality-help"><%= __("City quality help") %></p>
+  </div>
 </details>
 
 <details id="debug" class="card shadow" hidden open>

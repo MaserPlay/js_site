@@ -238,6 +238,7 @@
 	"City graphics quality": "Качество графики",
 	"City automatic quality": "Автоматически",
 	"City economy quality": "Экономия",
+	"City quality help": "Автоматический режим подстраивается под устройство. Экономный снижает разрешение и отключает тени.",
 	"City debug panel": "Отладка",
 	"City screenshots and reviews": "Скриншоты, отзывы и баннеры",
 	"City camera approach": "Приближение камеры",

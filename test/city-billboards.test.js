@@ -38,6 +38,12 @@ describe('City billboards', () => {
         assert.deepEqual(banner.cityBannerFeed(null),[]);
     });
 
+    it('keeps the larger panel proportional to its artwork', () => {
+        const { width, height } = banner.billboardPanel;
+        assert.equal(width, 6.8);
+        assert.ok(Math.abs(width / height - 672 / 360) < 1e-10);
+    });
+
     it('keeps the posts and panel edges separated from both roads and marked walking paths', () => {
         const file='content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/road-network.json';
         const edges=JSON.parse(fs.readFileSync(file,'utf8')).edges;
@@ -49,16 +55,16 @@ describe('City billboards', () => {
         }
         for(const site of banner.billboardSites){
             const [x,,z]=site.at;
-            assert.equal(banner.billboardPanel.width, 5.2);
             const halfWidth = banner.billboardFrameWidth / 2;
             for(let sample = 0; sample <= 32; sample++){
                 const shift = halfWidth * (sample / 16 - 1);
                 const a=x+Math.cos(site.yaw)*shift,b=z-Math.sin(site.yaw)*shift;
-                for(const edge of edges) {
+                for (const thickness of [-.069, 0, .069]) for(const edge of edges) {
                     const half=(edge.widthMetres||0)*.5;
                     const clearance=edge.mode==='vehicle'?Math.max(1.45,half):Math.max(.7,half);
                     for(let i=1;i<edge.points.length;i++)
-                        assert.ok(dist(a,b,edge.points[i-1],edge.points[i])>clearance+.12,
+                        assert.ok(dist(a+Math.sin(site.yaw)*thickness,b+Math.cos(site.yaw)*thickness,
+                            edge.points[i-1],edge.points[i])>clearance+.2,
                             site.id+' interferes with '+edge.id);
                 }
             }

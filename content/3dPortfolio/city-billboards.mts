@@ -12,7 +12,9 @@ export const billboardSites = [
 ] as const;
 const origin = 'https://maserplay.ru';
 const framePadding = .16;
-export const billboardPanel = { width: 5.2, height: 2.782, bottom: 1.58 } as const;
+const canvasWidth = 672, canvasHeight = 360;
+const billboardWidth = 6.8; // Largest round size with room at all four surveyed setbacks.
+export const billboardPanel = { width: billboardWidth, height: billboardWidth * canvasHeight / canvasWidth, bottom: 1.58 } as const;
 const { width: faceWidth, height: faceHeight, bottom } = billboardPanel;
 const centreY = bottom + faceHeight / 2;
 export const billboardFrameWidth = faceWidth + framePadding;
@@ -113,7 +115,7 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: r
     frame.rotation.y = site.yaw;
 
     const canvas = document.createElement('canvas');
-    canvas.width = 672; canvas.height = 360;
+    canvas.width = canvasWidth; canvas.height = canvasHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const texture = new T.CanvasTexture(canvas);

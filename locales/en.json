@@ -239,6 +239,7 @@
 	"City graphics quality": "City graphics quality",
 	"City automatic quality": "Automatic",
 	"City economy quality": "Economy",
+	"City quality help": "Automatic adjusts to your device. Economy lowers resolution and turns off shadows.",
 	"City debug panel": "Debugging",
 	"City screenshots and reviews": "Screenshots, reviews and banners",
 	"City camera approach": "Camera approach",

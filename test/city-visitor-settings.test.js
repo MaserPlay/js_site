@@ -37,6 +37,8 @@ describe('City visitor settings', () => {
             });
             assert.match(html, /id="debug"[^>]+hidden/);
             assert.match(html, /id="city-settings"/);
+            assert.match(html, /id="city-public-quality" aria-describedby="city-quality-help"/);
+            assert.ok(html.includes(dict['City quality help']));
             assert.ok(html.includes(dict['City economy quality']));
             assert.deepEqual(missing, [], lang);
         }
