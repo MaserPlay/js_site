@@ -3,8 +3,11 @@ import { getVisibleContent } from './content-registry';
 
 import { createCityReviewsRouter } from './city-reviews';
 
+
+import { createCityBannersRouter } from './city-banners';
+
 export const apiRouter = Router();
-apiRouter.use(createCityReviewsRouter());
+apiRouter.use(createCityReviewsRouter(), createCityBannersRouter());
 
 apiRouter.get('/locale', (req, res, next) => {
     const { code, lang } = req.query;

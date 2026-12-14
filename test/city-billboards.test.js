@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const express = require('express');
+const http = require('supertest');
+const { createCityBannersRouter } = require('../node_modules/.city-tests/server/city-banners.js');
+
+const cards = [
+    { type:'YouTube', order:8, title:'Watch', description:'<p>New videos.</p>',
+        button:'Open', linkUrl:'https://youtube.com/@maserplaych',
+        image:'http://maserplay.ru/upload/cover.webp', backgroundImage:'https://other.invalid/image.jpg' },
+    { type:'Announcement', order:1, title:'Welcome', linkUrl:'/Project/maserplay_ru' },
+    { type:'Announcement', order:5, title:'Unsafe URL', linkUrl:'javascript:alert(1)' },
+];
+
+describe('City billboards', () => {
+    let banner;
+    before(async () => { banner = await import('../node_modules/.city-tests/content/3dPortfolio/city-billboards.mjs'); });
+
+    it('reuses ordered catalog content and allows only safe links and official artwork', () => {
+        const feed = banner.cityBannerFeed([...cards, { title:'    ' }, null]);
+        assert.deepEqual(feed.map(card => card.title),['Welcome','Unsafe URL','Watch']);
+        assert.equal(feed[0].link,'https://maserplay.ru/Project/maserplay_ru');
+        assert.equal(feed[1].link,undefined);
+        assert.equal(feed[2].description,'New videos.');
+        assert.equal(feed[2].image,'https://maserplay.ru/upload/cover.webp');
+        assert.equal(feed[2].background,undefined);
+        assert.deepEqual(banner.cityBannerFeed(null),[]);
+    });
+
+    it('keeps the posts and panel edges separated from both roads and marked walking paths', () => {
+        const file='content/3dPortfolio/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/road-network.json';
+        const edges=JSON.parse(fs.readFileSync(file,'utf8')).edges;
+        function dist(x,z,a,b){
+            const dx=b[0]-a[0],dz=b[2]-a[2];
+            const ratio=((x-a[0])*dx+(z-a[2])*dz)/(dx*dx+dz*dz||1);
+            const t=Math.max(0,Math.min(1,ratio));
+            return Math.hypot(x-a[0]-t*dx,z-a[2]-t*dz);
+        }
+        for(const site of banner.billboardSites){
+            const [x,,z]=site.at;
+            for(const shift of [-2.08,-1.4,0,1.4,2.08]){
+                const a=x+Math.cos(site.yaw)*shift,b=z-Math.sin(site.yaw)*shift;
+                for(const edge of edges) {
+                    const half=(edge.widthMetres||0)*.5;
+                    const clearance=edge.mode==='vehicle'?Math.max(1.45,half):Math.max(.7,half);
+                    for(let i=1;i<edge.points.length;i++)
+                        assert.ok(dist(a,b,edge.points[i-1],edge.points[i])>clearance+.12,
+                            site.id+' interferes with '+edge.id);
+                }
+            }
+        }
+    });
+
+    it('loads the official public catalog through our origin with explicit language and caching', async () => {
+        const calls=[];
+        const app=express().use('/api',createCityBannersRouter(async (url,options)=>{
+            calls.push([url,options.headers['Accept-Language'],options.redirect]);
+            return Response.json(cards);
+        }));
+        const response=await http(app).get('/api/city/banners?lang=en-US').expect(200);
+        assert.match(response.headers['cache-control'],/max-age=60/);
+        assert.equal(response.body[0].title,'Watch');
+        await http(app).get('/api/city/banners?lang=ru-RU').expect(200);
+        assert.deepEqual(calls,[
+            ['https://maserplay.ru/api/banners','en','error'],
+            ['https://maserplay.ru/api/banners','ru','error'],
+        ]);
+    });
+
+    it('does not present malformed or failed upstream data as active announcements', async () => {
+        for(const response of [new Response('',{status:500}),Response.json({error:'not an array'})]){
+            const app=express().use(createCityBannersRouter(async ()=>response));
+            await http(app).get('/city/banners').expect(502);
+        }
+    });
+});

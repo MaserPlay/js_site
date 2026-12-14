@@ -19,6 +19,7 @@ import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
 import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
+import { installCityBillboards } from './city-billboards.mjs';
 import { astraSUVId, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 let SContext : SceneContext
@@ -148,6 +149,14 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     fogCulling.trackStatic(gltf.scene);
     fogCulling.trackStatic(projectsGroup);
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+    if (astraStage1 && typeof location !== "undefined" && new URLSearchParams(location.search).get("city-banners") !== "0") {
+        viewer.addEventListener("beforeRender", () => {
+            setTimeout(() => void installCityBillboards(gltf.scene, item => viewer.addMouseInteractible(item),
+                group => fogCulling.trackStatic(group), rotate => viewer.addEventListener("beforeRender", () => {
+                    if (rContext.cameraController.isOverview) rotate();
+                })).catch(error => console.warn("Optional city billboards could not load:", error)), 650);
+        }, {once:true});
+    }
     // The audited signs are a visual layer. Leave the initial city frame and collision setup alone.
     if (typeof location !== "undefined" && new URLSearchParams(location.search).get("project-signs") !== "0") {
         viewer.addEventListener("beforeRender", async () => {
