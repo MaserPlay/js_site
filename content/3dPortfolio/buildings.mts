@@ -28,6 +28,8 @@ export class ProjectBuilding implements MouseInteractible {
 
     public readonly boudingBox: THREE.Box3 = new THREE.Box3()
     private placed = false;
+    private facadeStarted = false;
+    private facadeArt?: THREE.Object3D;
     private readonly windowPreview?: THREE.Group;
 
     constructor(
@@ -36,6 +38,7 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly rContext: () => RenderContext,
         private readonly loadInterior?: () => Promise<{ scene: THREE.Group }>,
         private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
+        private readonly loadFacade?: () => Promise<{ scene: THREE.Group }>,
     ) {
         this.windowPreview = loadInterior ? makeProjectWindowPreview(data.id, model) : undefined;
         if (this.windowPreview) {
@@ -61,7 +64,23 @@ export class ProjectBuilding implements MouseInteractible {
         this.model.position.fromArray(placement.position)
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
-        this.boudingBox.setFromObject(this.model)
+        this.facadeArt?.removeFromParent();
+        this.boudingBox.setFromObject(this.model);
+        if (this.facadeArt) this.model.add(this.facadeArt);
+    }
+    get canLoadFacade(): boolean { return !!this.loadFacade && !this.facadeStarted; }
+    async addFacadeArtwork(track: (root: THREE.Object3D) => void): Promise<void> {
+        if (!this.loadFacade || this.facadeStarted) return;
+        this.facadeStarted = true;
+        try {
+            const { scene } = await this.loadFacade();
+            scene.traverse(node => { node.castShadow = node.receiveShadow = false; });
+            this.facadeArt = scene;
+            this.model.add(scene);
+            track(scene);
+        } catch (error) {
+            console.warn("Optional facade sign could not load:", error);
+        }
     }
     addTo(to: THREE.Group) {
         to.add(this.model)

@@ -91,5 +91,37 @@
       "interior": "FinalContact.interior.glb",
       "detail": "FinalContact.detail.glb"
     }
+  },
+  "facades": {
+    "building.avenue.02": {
+      "shell": "ArcadeGames.astra-r1.shell.glb",
+      "shellSha256": "35363c7f5b6d97435a3c45c47fc0ed3b15c7946dfb5953ec82a048563bf68f07",
+      "file": "ArcadeGames.sign.glb"
+    },
+    "building.avenue.03": {
+      "shell": "EscapeFromLava.astra-r1.shell.glb",
+      "shellSha256": "2f66cc6ba173a366387182cb166594ae13206969126e380da153d8dae24f5f7a",
+      "file": "EscapeFromLava.sign.glb"
+    },
+    "building.avenue.04": {
+      "shell": "FenesyyySupport.shell.glb",
+      "shellSha256": "42e2f67112f24a95176107dcb532ec99ff4e31bddbfef55e8f99850a1fd500a5",
+      "file": "FenesyyySupport.sign.glb"
+    },
+    "building.avenue.05": {
+      "shell": "GamesM2023.shell.glb",
+      "shellSha256": "5f3711de047f68abe748c473a34e59bb8cbbfc5143d43b13e410dd9d3ce10c42",
+      "file": "GamesM2023.sign.glb"
+    },
+    "building.avenue.06": {
+      "shell": "QuickVox.shell.glb",
+      "shellSha256": "184d9f2a1086feb7ccfa3dbe40c0427deb47b1e88acf3395304d5d9335bc8a29",
+      "file": "QuickVox.sign.glb"
+    },
+    "building.avenue.07": {
+      "shell": "TelegramBot.shell.glb",
+      "shellSha256": "e1a89c592c2ab9d998386537f2e887461f4c88aa0c472545f356b5a1c82d5949",
+      "file": "TelegramBot.sign.glb"
+    }
   }
 }

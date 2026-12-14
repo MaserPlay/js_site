@@ -19,7 +19,7 @@ describe('Project interior streaming', function () {
     const sha = 'a'.repeat(64);
     const lava = {id:'building.avenue.03', technical_name:'lava', url:'buildings/EscapeFromLava.glb', sha256:sha};
     const pair = {sha256:sha, shell:'EscapeFromLava.shell.glb', interior:'EscapeFromLava.interior.glb'};
-    async function setup(testPair, throwOnShell = false, model = lava) {
+    async function setup(testPair, throwOnShell = false, model = lava, facade) {
         const { loadCityAssets } = await import(area + 'city-assets.mjs');
         const urls = [];
         const loaded = await loadCityAssets('pack', async url => {
@@ -31,7 +31,7 @@ describe('Project interior streaming', function () {
             scene.name = url;
             return {url,scene};
         }, { deferInteriors:true, readJson: async url => url.endsWith('building-catalog.json')
-            ? {models:[model]} : url.endsWith('manifest.json') ? {version:1,models:{[model.id]:testPair}} : {} });
+            ? {models:[model]} : url.endsWith('manifest.json') ? {version:1,models:{[model.id]:testPair},facades:{[model.id]:facade}} : {} });
         return {building:loaded.projectModels[0], urls};
     }
     it('does not fetch an interior until it is explicitly requested', async () => {
@@ -76,6 +76,56 @@ describe('Project interior streaming', function () {
         assert.equal((await malformed.building.loadInterior()).scene.children.length,0);
         const missing = await setup({...pair,revision},revision.detail);
         assert.equal((await missing.building.loadInterior()).scene.children.length,0);
+    });
+
+    it('defers signs and only gives their loader to the matching shell', async () => {
+        const revision = {id:'astra-r1',shell:'EscapeFromLava.astra-r1.shell.glb',interior:'EscapeFromLava.astra-r1.interior.glb'};
+        const facade = {shell:revision.shell,shellSha256:'c'.repeat(64),file:'EscapeFromLava.sign.glb'};
+        const current = await setup({...pair,revision},false,lava,facade);
+        assert.equal(current.urls.filter(url=>url.endsWith('.sign.glb')).length,0);
+        const sign = await current.building.loadFacade();
+        assert.equal(sign.url,'pack/'+sidecar+facade.file);
+        assert.equal((await setup({...pair,revision},revision.shell,lava,facade)).building.loadFacade,undefined);
+        for (const bad of [{...facade,file:'../bad.glb'},{...facade,shellSha256:'wrong'},{...facade,shell:'some-other.glb'}]) {
+            assert.equal((await setup({...pair,revision},false,lava,bad)).building.loadFacade,undefined);
+        }
+    });
+    it('ships six audited overlays without introducing lights or replacing the shells', async function () {
+        const { createHash } = require('node:crypto');
+        const manifest = JSON.parse((await fromDisk(sidecar+'manifest.json')).toString());
+        assert.equal(Object.keys(manifest.facades).length,6);
+        for (const [id,sign] of Object.entries(manifest.facades)) {
+            assert.equal(sign.shell,manifest.models[id].revision.shell);
+            const shell = await fromDisk(sidecar+sign.shell);
+            if (shell.toString('utf8',0,40).startsWith('version https://git-lfs.github.com/spec')) this.skip();
+            assert.equal(createHash('sha256').update(shell).digest('hex'),sign.shellSha256);
+            const data = glb(await fromDisk(sidecar+sign.file));
+            assert.ok(data.nodes.some(node=>node.extras?.stream_layer === 'facade-sign'));
+            assert.ok(!data.extensions?.KHR_lights_punctual);
+        }
+    });
+    it('never expands the picking and camera bounds when an overlay is mounted or repositioned', async () => {
+        const [{ ProjectBuilding },T]=await Promise.all([import(area+'buildings.mjs'),import('three')]);
+        const model=new T.Group();
+        model.add(new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial()));
+        const art=new T.Group();
+        const mesh=new T.Mesh(new T.BoxGeometry(4,4,4),new T.MeshBasicMaterial());
+        mesh.position.z=20;
+        mesh.castShadow=mesh.receiveShadow=true;
+        art.add(mesh);
+        let loads=0;
+        const b=new ProjectBuilding(lava, model,()=>undefined,undefined,undefined,async()=>{loads++;return {scene:art};});
+        const placement={position:[0,0,0],quaternion:[0,0,0,1],scale:[1,1,1]};
+        b.showProjectAt(placement);
+        assert.deepEqual(b.boudingBox.max.toArray(),[1,1,1]);
+        await b.addFacadeArtwork(()=>{});
+        assert.equal(art.parent,model);
+        assert.equal(mesh.castShadow,false);
+        assert.equal(mesh.receiveShadow,false);
+        b.showProjectAt({...placement,position:[4,0,1]});
+        assert.deepEqual(b.boudingBox.max.toArray(),[5,1,2]);
+        await b.addFacadeArtwork(()=>{});
+        assert.equal(loads,1);
     });
     it('streams the final café without requiring a projects API identifier', async () => {
         const cafe = {...lava,id:'building.avenue.08',technical_name:null,url:'buildings/FinalContact.glb'};
@@ -206,4 +256,3 @@ describe('Project interior streaming', function () {
         } finally { if(original===undefined) delete global.window; else global.window=original; }
     });
 });
-

@@ -91,8 +91,8 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
                 .map((v) => ({ id: v.id, ...vehicleSettings[v.id] ?? {}, ...defaultVehicleSetting }))
         ),
         network: new RoadNetwork(roadNetwork),
-        projectBuildings: projectModels.map(({ data, model, loadInterior }) =>
-            new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots))),
+        projectBuildings: projectModels.map(({ data, model, loadInterior, loadFacade }) =>
+            new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots), loadFacade)),
         projectsManager: new ProjectsManager(buildPlacements, () => SContext)
     }
     const vehicleInstanceStyles = new Map<THREE.InstancedMesh, VehicleInstanceStyle>();
@@ -148,6 +148,19 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     fogCulling.trackStatic(gltf.scene);
     fogCulling.trackStatic(projectsGroup);
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+    // The audited signs are a visual layer. Leave the initial city frame and collision setup alone.
+    if (new URLSearchParams(location.search).get("project-signs") !== "0") {
+        viewer.addEventListener("beforeRender", async () => {
+            for (const project of SContext.projectBuildings) {
+                if (!project.canLoadFacade) continue;
+                await new Promise<void>(resolve => {
+                    if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), {timeout:1400});
+                    else setTimeout(resolve,80);
+                });
+                await project.addFacadeArtwork(root => fogCulling.trackStatic(root));
+            }
+        }, {once:true});
+    }
     // Boat routes use the same elapsed simulation time as street traffic (ChatGPT-assisted).
     let riverTrafficSeconds = 0;
     viewer.addEventListener("beforeRender", () => {

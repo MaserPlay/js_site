@@ -353,7 +353,18 @@ def main():
             revision = existing_approved_room(model['id'], stem, sha, old, directory)
             if revision is not None:
                 row['revision'] = revision
-    manifest.write_text(json.dumps({'version':1, 'models':result},indent=2)+'\n','utf-8')
+    kept = {}
+    for model_id, row in result.items():
+        sign = previous.get('facades', {}).get(model_id, {})
+        shell = row.get('revision', {}).get('shell', row['shell'])
+        name = shell.split('.')[0] + '.sign.glb'
+        if (sign.get('shell') == shell and sign.get('file') == name and (directory/name).is_file()
+                and hashlib.sha256((directory/shell).read_bytes()).hexdigest() == sign.get('shellSha256')):
+            kept[model_id] = sign
+    combined = {'version': 1, 'models': result}
+    if kept:
+        combined['facades'] = kept
+    manifest.write_text(json.dumps(combined,indent=2)+'\n','utf-8')
 
 if __name__ == '__main__':
     main()

@@ -30,12 +30,13 @@ async function matchesAuditedFogLayout(layout: [unknown, unknown, unknown]): Pro
 }
 
 // The bundle is optional and tied to the exact original building in the catalog.
-type ProjectSplit = { shell: string; interior: string; detail?: string };
+type ProjectSplit = { shell: string; interior: string; detail?: string; facade?: string };
 
 function findProjectSplits(raw: unknown, building: BuildingModel): ProjectSplit[] {
     if (!raw || typeof raw !== 'object') return [];
     const manifest = raw as {
         version?: number;
+        facades?: Record<string, { shell?: string; shellSha256?: string; file?: string }>;
         models?: Record<string, Partial<ProjectSplit> & {
             sha256?: string;
             revision?: Partial<ProjectSplit> & { id?: string };
@@ -46,14 +47,17 @@ function findProjectSplits(raw: unknown, building: BuildingModel): ProjectSplit[
     if (!stem || !pair || !/^[0-9a-f]{64}$/.test(building.sha256) || pair.sha256 !== building.sha256 ||
         pair.shell !== stem + '.shell.glb' || pair.interior !== stem + '.interior.glb') return [];
     const detailName = stem + '.detail.glb';
+    const sign = manifest.facades?.[building.id];
+    const facade = (shell: string) => sign && sign.shell === shell && /^[0-9a-f]{64}$/.test(sign.shellSha256 ?? '') &&
+        sign.file === stem + '.sign.glb' ? sign.file : undefined;
     const result: ProjectSplit[] = [{ shell: pair.shell, interior: pair.interior,
-        detail: pair.detail === detailName ? detailName : undefined }];
+        detail: pair.detail === detailName ? detailName : undefined, facade: facade(pair.shell) }];
     const revision = pair.revision;
     if (revision && typeof revision.id === 'string' && /^[a-z0-9-]{1,24}$/.test(revision.id) &&
         (revision.shell === pair.shell || revision.shell === stem + '.' + revision.id + '.shell.glb') &&
         revision.interior === stem + '.' + revision.id + '.interior.glb') {
         result.unshift({ shell: revision.shell, interior: revision.interior,
-            detail: revision.detail === detailName ? detailName : undefined });
+            detail: revision.detail === detailName ? detailName : undefined, facade: facade(revision.shell) });
     }
     return result;
 }
@@ -130,7 +134,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const projects = catalog.then(async ({ models }) => {
         const manifest = splits && await splits;
         const loadProject = async (data: BuildingModel, pairs: ProjectSplit[]): Promise<{
-            data: BuildingModel; model: Model; loadInterior?: () => Promise<Model>;
+            data: BuildingModel; model: Model; loadInterior?: () => Promise<Model>; loadFacade?: () => Promise<Model>;
         }> => {
             for (const pair of pairs) {
                 try {
@@ -149,7 +153,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
                         }
                         return inside;
                     };
-                    return { data, model, loadInterior };
+                    const sign = pair.facade;
+                    const loadFacade = sign ? () => loadModel(path(splitDirectory + sign)) : undefined;
+                    return { data, model, loadInterior, loadFacade };
                 } catch (error) {
                     console.warn('Project shell unavailable; trying a fallback:', error);
                 }
