@@ -34,8 +34,13 @@ const kinds: Readonly<Record<string, string>> = { TELEGRAM:'Telegram', GITHUB:'G
 export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCamera,
     controller: CityCameraController): (() => void) | undefined {
     let name: string | undefined;
+    let aspect = 8.4;
     room.traverse(node => {
-        if (node.userData.web_role === 'final-contact-links') name = node.userData.surface_name;
+        if (node.userData.web_role !== 'final-contact-links') return;
+        const { surface_name, width_m, height_m } = node.userData;
+        if (typeof surface_name === 'string') name = surface_name;
+        if (Number.isFinite(width_m) && Number.isFinite(height_m) && width_m > 0 && height_m > 0)
+            aspect = Math.min(16, Math.max(2, width_m / height_m));
     });
     const surface = name ? room.getObjectByName(name) : undefined;
     const canvas = document.querySelector<HTMLCanvasElement>('#canvas');
@@ -43,7 +48,8 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
     if (!(surface instanceof T.Mesh) || !canvas || !template) return;
     const label = template.dataset;
     const canvasText = document.createElement('canvas');
-    canvasText.width = 2016; canvasText.height = 240;
+    canvasText.width = 2016;
+    canvasText.height = Math.round(canvasText.width / aspect);
     const ctx = canvasText.getContext('2d');
     if (!ctx) return;
     const texture = new T.CanvasTexture(canvasText);
@@ -78,17 +84,17 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
         ctx.fillStyle = '#ffeed5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const {pages,cards} = layoutCafeCards(links.length,page);
         if (!cards.length) {
-            ctx.font = '650 54px system-ui'; ctx.fillText(status || label.links || 'Links',w/2,h/2,w*.9);
+            ctx.font = '650 ' + Math.round(h*.23) + 'px system-ui'; ctx.fillText(status || label.links || 'Links',w/2,h/2,w*.9);
         } else {
             cards.forEach(({left,right,index}) => {
                 const width = (right-left)*w, x = left*w;
                 ctx.fillStyle = '#dec795';
                 ctx.fillRect(x,h*cardTop,width,h*(cardBottom-cardTop));
-                ctx.fillStyle = '#20302d'; ctx.font = '650 54px system-ui';
+                ctx.fillStyle = '#20302d'; ctx.font = '650 ' + Math.round(h*.23) + 'px system-ui';
                 ctx.fillText(nameFor(links[index].type),x+width/2,h/2,width-28);
             });
             if (pages > 1) {
-                ctx.fillStyle = '#ffeed5'; ctx.font = '650 72px system-ui';
+                ctx.fillStyle = '#ffeed5'; ctx.font = '650 ' + Math.round(h*.30) + 'px system-ui';
                 ctx.fillText('‹', w*.05, h/2);
                 ctx.fillText('›', w*.95, h/2);
             }
