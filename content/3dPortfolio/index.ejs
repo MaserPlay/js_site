@@ -60,6 +60,8 @@
   .city-project-archive { border: 1px solid #e7bf7c; color: #ffe1a1; padding: .2rem .55rem; border-radius: .3rem; }
   .city-project-info-links { display: flex; gap: .4rem; flex-wrap: wrap; }
   .city-billboard-links { position: fixed; top: 50%; left: .75rem; z-index: 101; background: #192431; padding: .5rem .75rem; border-radius: .3rem; }
+  .city-contact-access { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 99; }
+  .city-contact-access[hidden] { display: none; }
   .city-billboard-dialog { padding: clamp(1rem, 3vw, 2rem); }
   .city-billboard-dialog::backdrop { background: #080b14e6; }
   .city-billboard-body { display: grid; justify-items: start; gap: .75rem; }
@@ -72,6 +74,11 @@
     .city-interior-stair { bottom: 8.5rem; }
   }
 </style>
+
+<template id="city-contact-labels" data-links="<%= __("City cafe links") %>"
+    data-close="<%= __("Close") %>" data-email="<%= __("City cafe email") %>" data-docs="<%= __("City cafe docs") %>"
+    data-previous="<%= __("City previous banner") %>" data-next="<%= __("City next banner") %>"
+    data-open="<%= __("City cafe all links") %>" data-unavailable="<%= __("City cafe unavailable") %>"></template>
 
 <template id="city-billboard-labels"
     data-close="<%= __("Close") %>" data-banners="<%= __("City banners") %>"

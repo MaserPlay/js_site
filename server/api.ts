@@ -6,8 +6,10 @@ import { createCityReviewsRouter } from './city-reviews';
 
 import { createCityBannersRouter } from './city-banners';
 
+import { createCityLinksRouter } from './city-links';
+
 export const apiRouter = Router();
-apiRouter.use(createCityReviewsRouter(), createCityBannersRouter());
+apiRouter.use(createCityReviewsRouter(), createCityBannersRouter(), createCityLinksRouter());
 
 apiRouter.get('/locale', (req, res, next) => {
     const { code, lang } = req.query;

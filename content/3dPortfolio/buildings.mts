@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { warn } from './notification.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
 import { ProjectExhibits } from './project-exhibits.mjs';
+import { addFinalContactLinks } from './final-contact-links.mjs';
 import { projectInteriorFloors } from './project-interior-floors.mjs';
 import { makeProjectWindowPreview } from './project-window-preview.mjs';
 
@@ -138,6 +139,7 @@ export class ProjectBuilding implements MouseInteractible {
             const ctx = this.rContext();
             const project = this.technical_name;
             const exhibits = project ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId) : undefined;
+            const stopLinks = this.modelId === 'building.avenue.08' ? addFinalContactLinks(scene, ctx.camera, camera) : undefined;
             const upperReviews = scene.getObjectsByProperty('type', 'Mesh').some(node =>
                 node.userData.web_role === 'review-surface' && Number(node.userData.city_floor) === 2);
             const floors = upperReviews ? projectInteriorFloors(this.modelId) : undefined;
@@ -180,6 +182,7 @@ export class ProjectBuilding implements MouseInteractible {
                 if (this.windowPreview) this.windowPreview.visible = true;
                 stopFloors?.();
                 exhibits?.dispose();
+                stopLinks?.();
                 disposeInterior(scene);
             };
         }, error => {

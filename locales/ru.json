@@ -278,5 +278,10 @@
 	"City previous banner": "Предыдущий баннер",
 	"City next banner": "Следующий баннер",
 	"City open banner link": "Узнать больше",
-	"City clearing lift": "Ждём, пока освободятся входы"
+	"City clearing lift": "Ждём, пока освободятся входы",
+	"City cafe links": "Ссылки",
+	"City cafe email": "Почта",
+	"City cafe docs": "Документация API",
+	"City cafe all links": "Посмотреть все ссылки",
+	"City cafe unavailable": "Ссылки сейчас недоступны"
 }
