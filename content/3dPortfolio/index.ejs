@@ -98,6 +98,10 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example [data-look="roofline"] { display: block; }
   body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example > summary,
   .city-button-sample[data-look="roofline"] {
+    --city-look-bg: #102a4b91; --city-look-hover: #173659a8; --city-look-border: transparent;
+    --city-look-outline: 1px solid; --city-look-radius: .2rem; --city-look-shadow: none;
+    --city-look-text: #f0f7ff; --city-look-font: "Bahnschrift", "Arial Narrow", sans-serif;
+    --city-look-weight: 700; --city-look-tracking: .06em; --city-look-case: uppercase;
     position: relative; isolation: isolate;
     margin-top: .55rem;
     background: #102a4b91; border: 1px solid transparent; border-radius: .2rem;
