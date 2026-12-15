@@ -18,7 +18,7 @@
   #debug { width: 290px; }
   #debug>summary { cursor: pointer; user-select: none; }
 
-  :is(#city-settings > summary, #leave-building, .city-interior-stair,
+  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button, .city-button-sample) {
     min-height: 2.65rem; padding: .48rem .85rem;
@@ -27,30 +27,30 @@
     box-shadow: var(--city-look-shadow, 0 2px 9px #080b1570);
     font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25;
   }
-  :is(#city-settings > summary, #leave-building, .city-interior-stair,
+  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button):hover {
     background: var(--city-look-hover, #303a47); color: #eef2f8; border-color: var(--city-look-border, #a0b0c1a8);
   }
-  :is(#city-settings > summary, #leave-building, .city-interior-stair, .city-contact-access,
+  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair, .city-contact-access,
       .city-exhibit-controls button, .city-billboard-links button):focus-visible {
     outline: 2px solid #a6cafe; outline-offset: 3px;
   }
 
   #city-settings { display: flex; flex-direction: column; align-items: flex-end; width: max-content; }
-  #city-settings > summary {
+  :is(#city-settings, #city-debug-button-example) > summary {
     display: flex; align-items: center; gap: .55rem;
     width: max-content; cursor: pointer; user-select: none; list-style: none;
   }
-  #city-settings > summary::-webkit-details-marker { display: none; }
-  #city-settings > summary svg, .city-button-sample svg {
+  :is(#city-settings, #city-debug-button-example) > summary::-webkit-details-marker { display: none; }
+  :is(#city-settings, #city-debug-button-example) > summary svg, .city-button-sample svg {
     width: 1rem; height: 1rem; flex: none; color: var(--city-look-icon, #b8c5d5);
   }
-  #city-settings .city-look-icon:not([data-look="console"]) { display: none; }
-  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-settings .city-look-icon { display: none; }
-  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-settings [data-look="plate"] { display: block; }
-  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-settings .city-look-icon { display: none; }
-  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-settings [data-look="skyline"] { display: block; }
+  :is(#city-settings, #city-debug-button-example) .city-look-icon:not([data-look="console"]) { display: none; }
+  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example .city-look-icon { display: none; }
+  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example [data-look="plate"] { display: block; }
+  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example .city-look-icon { display: none; }
+  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example [data-look="skyline"] { display: block; }
   body:has(#debug:not([hidden]) #city-look-plate:checked), .city-button-sample[data-look="plate"] {
     --city-look-bg: #183557; --city-look-hover: #23486f; --city-look-border: #8cb4e0;
     --city-look-icon: #c1e0ff; --city-look-radius: .24rem; --city-look-shadow: 0 2px 0 #09203e, 0 5px 13px #050c1b80;
@@ -70,11 +70,11 @@
   .city-button-sample {
     display: inline-flex; gap: .5rem; align-items: center; white-space: nowrap;
   }
-  #city-settings > summary::after {
+  :is(#city-settings, #city-debug-button-example) > summary::after {
     content: ''; width: .38rem; height: .38rem; margin-left: .1rem;
     border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px);
   }
-  #city-settings[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  :is(#city-settings, #city-debug-button-example)[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
   .city-settings-panel {
     box-sizing: border-box; width: min(19rem, calc(100vw - 2rem)); margin-top: .55rem;
     display: grid; gap: .52rem;
@@ -213,6 +213,16 @@
           </span>
         </label>
       <% } %>
+      <details id="city-debug-button-example">
+        <summary>
+          <% for (const look of cityButtonLooks) { %>
+            <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
+          <% } %>
+          <span><%= __("Settings") %></span>
+        </summary>
+        <p class="small mt-2 mb-0"><%= __("City button comparison note") %></p>
+      </details>
     </fieldset>
     <label class="d-grid gap-1">
       <span><%= __("City screenshots and reviews") %></span>

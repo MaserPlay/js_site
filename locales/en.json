@@ -242,6 +242,7 @@
 	"City maximum quality": "Maximum",
 	"City quality help": "Automatic adjusts to your device. Economy lowers resolution and disables shadows. Maximum keeps full resolution and sharper shadows, even if FPS drops.",
 	"City button comparison": "Compare button styles",
+	"City button comparison note": "These styles are only for comparison in debug mode.",
 	"City button current": "Current style",
 	"City button plate": "Street sign",
 	"City button console": "Control panel",
