@@ -180,7 +180,15 @@ describe('Project parcel lift prototype', () => {
         const scene = new three.Scene();
         const crowd = { traffic:{agents:[],setParcelGate(){}}, setParcelOffsets(){} };
         const access = new ParcelSwapAccess(lift,crowd,scene);
-        const walls = scene.getObjectByName('City parcel lift shafts').children.map(wall => new three.Box3().setFromObject(wall));
+        const shaft = scene.getObjectByName('City parcel lift shafts');
+        const backing = shaft.getObjectByName('City parcel tunnel backing');
+        assert.ok(backing);
+        const walls = shaft.children.filter(wall => wall !== backing).map(wall => new three.Box3().setFromObject(wall));
+        const tunnel = new three.Box3().setFromObject(backing);
+        const topView = tunnel.getCenter(new three.Vector3());
+        topView.y = tunnel.max.y + 1;
+        const hits = new three.Raycaster(topView, new three.Vector3(0, -1, 0)).intersectObject(backing);
+        assert.ok(hits.length && Math.abs(hits[0].point.y - tunnel.min.y) < 1e-5, 'no roof or horizontal divider above the floor');
         const lowestWall = Math.min(...walls.map(wall => wall.min.y));
         assert.ok(walls.length > 0);
         for (const fps of [10, 200]) {
@@ -190,8 +198,13 @@ describe('Project parcel lift prototype', () => {
             for(let i=0;i<fps*5;i++){
                 lift.advance(1/fps);
                 const now = a.root.position.z;
-                for(const project of lift.projects)
-                    assert.ok(walls.every(wall=>!wall.intersectsBox(project.boudingBox)), 'shell cuts a shaft wall');
+                for(const project of lift.projects) {
+                    const box = project.boudingBox;
+                    assert.ok(walls.every(wall=>!wall.intersectsBox(box)), 'shell cuts a shaft wall');
+                    assert.ok(box.min.y > tunnel.min.y + .5, 'clearance above tunnel floor');
+                    assert.ok(box.min.x > tunnel.min.x && box.max.x < tunnel.max.x &&
+                        box.min.z > tunnel.min.z && box.max.z < tunnel.max.z, 'inside the tunnel perimeter');
+                }
                 if (now !== previous) for(const project of lift.projects)
                     assert.ok(project.boudingBox.max.y <= lowestWall - .59, 'roof does not clear the lining on the trip');
                 previous = now;

@@ -68,6 +68,7 @@ export class ProjectParcelSwap {
     }
 
     readonly shafts: readonly ParcelShaft[];
+    readonly tunnelFloorY: number;
 
     private constructor(readonly projects: Pair<ProjectBuilding>, private readonly lots: Pair<BuildingPlacementData>) {
         // Both models must fit in both openings, including after the reverse swap.
@@ -86,6 +87,11 @@ export class ProjectParcelSwap {
                 rimY, liningBottom: rimY - liningDepth,
             };
         });
+        const highest = Math.max(...projects.map(p => p.boudingBox.max.y));
+        const lowest = Math.min(...projects.map(p => p.boudingBox.min.y));
+        const lowestSill = Math.min(...this.shafts.map(s => s.liningBottom));
+        // Both levels fit below the lining, including the reversed height offset and headroom.
+        this.tunnelFloorY = lowestSill - 2 * (highest - lowest) - 4;
     }
 
     get active(): boolean { return this.elapsed !== undefined; }

@@ -53,6 +53,23 @@ export class ParcelSwapAccess {
                 add(width, .065, .034, x, rimY - .08, Z, edge, movable);
             }
         });
+        // A dark visual backing below/outside both swept volumes; nothing crosses the passage.
+        const tunnelMaterial = new T.MeshBasicMaterial({ color: 0x141d24, fog: false, toneMapped: false, side: T.BackSide });
+        const minX = Math.min(...swap.shafts.map(s => s.minX)) - .3;
+        const maxX = Math.max(...swap.shafts.map(s => s.maxX)) + .3;
+        const minZ = Math.min(...swap.shafts.map(s => s.minZ)) - .3;
+        const maxZ = Math.max(...swap.shafts.map(s => s.maxZ)) + .3;
+        const top = Math.min(...swap.shafts.map(s => s.liningBottom)) + .25;
+        const bottom = swap.tunnelFloorY;
+        const geometry = new T.BoxGeometry(maxX - minX, top - bottom, maxZ - minZ);
+        // Keep only the interior side walls and floor, with no roof across the lift path.
+        geometry.clearGroups();
+        geometry.addGroup(0, 12, 0); // ±X
+        geometry.addGroup(18, 18, 0); // -Y, ±Z; omit +Y
+        const backing = new T.Mesh(geometry, [tunnelMaterial]);
+        backing.name = 'City parcel tunnel backing';
+        backing.position.set((minX + maxX) / 2, (top + bottom) / 2, (minZ + maxZ) / 2);
+        this.shafts.add(backing);
         this.shafts.visible = false;
         const setBakedGateOffset = installBakedDividerOpening(scene, swap.shafts);
         swap.setGateMotion(offset => {
