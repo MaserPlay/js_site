@@ -37,6 +37,12 @@ describe('City visitor settings', () => {
             });
             assert.match(html, /id="debug"[^>]+hidden/);
             assert.match(html, /id="city-settings"/);
+            assert.match(html, /id="city-button-look"/);
+            assert.match(html, /id="city-look-default"[^>]+checked/);
+            for (const look of ['plate', 'console', 'skyline']) {
+                assert.match(html, new RegExp('id="city-look-' + look + '"'));
+                assert.match(html, new RegExp('class="city-button-sample" data-look="' + look + '"'));
+            }
             assert.match(html, /id="city-public-quality" aria-describedby="city-quality-help"/);
             assert.ok(html.includes(dict['City quality help']));
             assert.ok(html.includes(dict['City economy quality']));

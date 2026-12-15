@@ -1,3 +1,8 @@
+<% const cityButtonLooks = [
+    { id: 'plate', name: 'City button plate', icon: 'M3 5h18v14H3z M7 9h10m-10 5h6' },
+    { id: 'console', name: 'City button console', icon: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6' },
+    { id: 'skyline', name: 'City button skyline', icon: 'M3 19V9h5m0 10V4h7v15m0-10h6v10M2 19h20M11 8v1m0 3v1m7 0v1' },
+]; %>
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <style>
@@ -15,18 +20,17 @@
 
   :is(#city-settings > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
-      .city-billboard-links button) {
-    --city-button-bg: #232932;
+      .city-billboard-links button, .city-button-sample) {
     min-height: 2.65rem; padding: .48rem .85rem;
-    border: 1px solid #8496ae60; border-radius: .65rem;
-    background: var(--city-button-bg); color: #eef2f8;
-    box-shadow: 0 2px 9px #080b1570;
+    border: 1px solid var(--city-look-border, #8496ae60); border-radius: var(--city-look-radius, .65rem);
+    background: var(--city-look-bg, #232932); color: #eef2f8;
+    box-shadow: var(--city-look-shadow, 0 2px 9px #080b1570);
     font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25;
   }
   :is(#city-settings > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button):hover {
-    --city-button-bg: #303a47; background: var(--city-button-bg); color: #eef2f8; border-color: #a0b0c1a8;
+    background: var(--city-look-hover, #303a47); color: #eef2f8; border-color: var(--city-look-border, #a0b0c1a8);
   }
   :is(#city-settings > summary, #leave-building, .city-interior-stair, .city-contact-access,
       .city-exhibit-controls button, .city-billboard-links button):focus-visible {
@@ -39,7 +43,33 @@
     width: max-content; cursor: pointer; user-select: none; list-style: none;
   }
   #city-settings > summary::-webkit-details-marker { display: none; }
-  #city-settings > summary svg { width: 1rem; height: 1rem; color: #b8c5d5; }
+  #city-settings > summary svg, .city-button-sample svg {
+    width: 1rem; height: 1rem; flex: none; color: var(--city-look-icon, #b8c5d5);
+  }
+  #city-settings .city-look-icon:not([data-look="console"]) { display: none; }
+  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-settings .city-look-icon { display: none; }
+  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-settings [data-look="plate"] { display: block; }
+  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-settings .city-look-icon { display: none; }
+  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-settings [data-look="skyline"] { display: block; }
+  body:has(#debug:not([hidden]) #city-look-plate:checked), .city-button-sample[data-look="plate"] {
+    --city-look-bg: #183557; --city-look-hover: #23486f; --city-look-border: #8cb4e0;
+    --city-look-icon: #c1e0ff; --city-look-radius: .24rem; --city-look-shadow: 0 2px 0 #09203e, 0 5px 13px #050c1b80;
+  }
+  body:has(#debug:not([hidden]) #city-look-console:checked), .city-button-sample[data-look="console"] {
+    --city-look-bg: #282e39; --city-look-hover: #363e4b; --city-look-border: #778393;
+    --city-look-icon: #cfd7e3; --city-look-radius: .62rem; --city-look-shadow: inset 0 1px 0 #ffffff28, 0 4px 12px #070d18a0;
+  }
+  body:has(#debug:not([hidden]) #city-look-skyline:checked), .city-button-sample[data-look="skyline"] {
+    --city-look-bg: #142f36; --city-look-hover: #21444d; --city-look-border: #6bb5b4;
+    --city-look-icon: #96e5db; --city-look-radius: 1.25rem; --city-look-shadow: inset 0 -2px 0 #58a09d55, 0 4px 12px #071315aa;
+  }
+  #city-button-look { display: grid; min-width: 0; gap: .45rem; }
+  #city-button-look legend { font: 650 .85rem/1.3 system-ui, sans-serif; margin-bottom: .35rem; }
+  .city-button-choice { display: flex; align-items: center; gap: .55rem; cursor: pointer; }
+  .city-button-choice input { accent-color: #93c9ef; flex: none; }
+  .city-button-sample {
+    display: inline-flex; gap: .5rem; align-items: center; white-space: nowrap;
+  }
   #city-settings > summary::after {
     content: ''; width: .38rem; height: .38rem; margin-left: .1rem;
     border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px);
@@ -144,9 +174,10 @@
 
 <details id="city-settings">
   <summary>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-      <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6"/>
-    </svg>
+    <% for (const look of cityButtonLooks) { %>
+      <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
+    <% } %>
     <span><%= __("Settings") %></span>
   </summary>
   <div class="city-settings-panel">
@@ -166,6 +197,23 @@
   </summary>
 
   <div class="card-body d-grid gap-3">
+    <fieldset id="city-button-look">
+      <legend><%= __("City button comparison") %></legend>
+      <label class="city-button-choice">
+        <input id="city-look-default" type="radio" name="city-button-look" value="default" checked>
+        <span><%= __("City button current") %></span>
+      </label>
+      <% for (const look of cityButtonLooks) { %>
+        <label class="city-button-choice">
+          <input id="city-look-<%= look.id %>" type="radio" name="city-button-look" value="<%= look.id %>">
+          <span class="city-button-sample" data-look="<%= look.id %>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
+            <span class="city-button-sample-text"><%= __(look.name) %></span>
+          </span>
+        </label>
+      <% } %>
+    </fieldset>
     <label class="d-grid gap-1">
       <span><%= __("City screenshots and reviews") %></span>
       <select id="city-photo-view" class="form-select form-select-sm">
