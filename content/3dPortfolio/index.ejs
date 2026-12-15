@@ -22,15 +22,21 @@
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button, .city-button-sample) {
     min-height: 2.65rem; padding: .48rem .85rem;
-    border: 1px solid var(--city-look-border, #8496ae60); border-radius: var(--city-look-radius, .65rem);
-    background: var(--city-look-bg, #232932); color: #eef2f8;
+    border: var(--city-look-outline, 1px solid) var(--city-look-border, #8496ae60);
+    border-radius: var(--city-look-radius, .65rem);
+    background: var(--city-look-bg, #232932);
+    background-image: var(--city-look-surface, none);
+    color: var(--city-look-text, #eef2f8);
     box-shadow: var(--city-look-shadow, 0 2px 9px #080b1570);
-    font-family: system-ui, sans-serif; font-weight: 600; line-height: 1.25;
+    font-family: var(--city-look-font, system-ui, sans-serif);
+    font-weight: var(--city-look-weight, 600); line-height: 1.25;
+    letter-spacing: var(--city-look-tracking, normal); text-transform: var(--city-look-case, none);
   }
   :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button):hover {
-    background: var(--city-look-hover, #303a47); color: #eef2f8; border-color: var(--city-look-border, #a0b0c1a8);
+    background-color: var(--city-look-hover, #303a47);
+    color: var(--city-look-text, #eef2f8); border-color: var(--city-look-border, #a0b0c1a8);
   }
   :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair, .city-contact-access,
       .city-exhibit-controls button, .city-billboard-links button):focus-visible {
@@ -52,16 +58,31 @@
   body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example .city-look-icon { display: none; }
   body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example [data-look="skyline"] { display: block; }
   body:has(#debug:not([hidden]) #city-look-plate:checked), .city-button-sample[data-look="plate"] {
-    --city-look-bg: #183557; --city-look-hover: #23486f; --city-look-border: #8cb4e0;
-    --city-look-icon: #c1e0ff; --city-look-radius: .24rem; --city-look-shadow: 0 2px 0 #09203e, 0 5px 13px #050c1b80;
+    /* Enamel street plaque: a real double rule, crisp corners, and sign lettering. */
+    --city-look-bg: #12355f; --city-look-hover: #204875; --city-look-border: #d3e7fb;
+    --city-look-outline: 3px double; --city-look-radius: .15rem; --city-look-icon: #d3e7fb;
+    --city-look-surface: linear-gradient(180deg, #a5cdff30, #10244100 58%);
+    --city-look-shadow: 0 3px 0 #091d37, 0 5px 13px #050c1b90;
+    --city-look-font: "Bahnschrift", "Arial Narrow", sans-serif;
+    --city-look-weight: 700; --city-look-tracking: .065em; --city-look-case: uppercase;
   }
   body:has(#debug:not([hidden]) #city-look-console:checked), .city-button-sample[data-look="console"] {
-    --city-look-bg: #282e39; --city-look-hover: #363e4b; --city-look-border: #778393;
-    --city-look-icon: #cfd7e3; --city-look-radius: .62rem; --city-look-shadow: inset 0 1px 0 #ffffff28, 0 4px 12px #070d18a0;
+    /* Equipment key: light face, cut inset, dark mono label, and a visible key bed. */
+    --city-look-bg: #dee4e9; --city-look-hover: #fafcff; --city-look-border: #939fae;
+    --city-look-outline: 2px solid; --city-look-radius: .42rem; --city-look-icon: #2f4d65;
+    --city-look-surface: linear-gradient(155deg, #ffffff9e, #8b9db943);
+    --city-look-shadow: inset 0 2px 0 #ffffffca, inset 0 -2px 0 #63748b56, 0 4px 0 #455366, 0 7px 12px #081626ad;
+    --city-look-text: #10233a; --city-look-font: "Cascadia Mono", Consolas, monospace;
+    --city-look-weight: 700; --city-look-tracking: -.025em;
   }
   body:has(#debug:not([hidden]) #city-look-skyline:checked), .city-button-sample[data-look="skyline"] {
-    --city-look-bg: #142f36; --city-look-hover: #21444d; --city-look-border: #6bb5b4;
-    --city-look-icon: #96e5db; --city-look-radius: 1.25rem; --city-look-shadow: inset 0 -2px 0 #58a09d55, 0 4px 12px #071315aa;
+    /* Night skyline: a hairline, rounded glass, and softer editorial type. */
+    --city-look-bg: #093638; --city-look-hover: #194c4a; --city-look-border: #80c4b8;
+    --city-look-outline: 1px solid; --city-look-radius: 100vmax; --city-look-icon: #acf4e1;
+    --city-look-surface: radial-gradient(ellipse at 18% 0%, #82c8bc62, #103f4200 64%), linear-gradient(180deg, #d6fffc12, #070a1229);
+    --city-look-shadow: inset 0 1px 1px #d4ffef5c, 0 0 13px #75dec146, 0 4px 12px #071315aa;
+    --city-look-font: Georgia, "Times New Roman", serif;
+    --city-look-text: #f0fff9; --city-look-weight: 700;
   }
   #city-button-look { display: grid; min-width: 0; gap: .45rem; }
   #city-button-look legend { font: 650 .85rem/1.3 system-ui, sans-serif; margin-bottom: .35rem; }
