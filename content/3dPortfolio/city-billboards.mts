@@ -147,11 +147,11 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: r
     let artworkArmed = false;
     let requestArtwork: (() => void) | undefined;
     const worldCenter = new T.Vector3();
-    function pickDistance(ray: T.Ray): number | undefined {
+    function pickFace(ray: T.Ray): T.Intersection | undefined {
         if (reader.opened || !group.visible) return;
         for (let parent = group.parent; parent; parent = parent.parent) if (!parent.visible) return;
         raycaster.ray.copy(ray);
-        return raycaster.intersectObjects([front,back],false)[0]?.distance;
+        return raycaster.intersectObjects([front,back],false)[0];
     }
     function visit(eye: T.Vector3): void {
         if (artworkArmed) return;
@@ -210,13 +210,16 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: r
     select(0);
     frame.userData.cityBannerPages = cards.length;
     const interaction = {
-        isHovered: (ray:T.Ray) => pickDistance(ray) !== undefined,
-        pickDistance,
+        isHovered: (ray:T.Ray) => pickFace(ray) !== undefined,
+        pickDistance: (ray: T.Ray) => pickFace(ray)?.distance,
         onClicked(ray:T.Ray) {
-            if (pickDistance(ray) === undefined) return false;
-            backing.getWorldPosition(worldCenter);
+            const hit = pickFace(ray);
+            if (!hit) return false;
+            const face = hit.object;
             return reader.open(cards, page, select, {
-                center: worldCenter.clone(), width: faceWidth, height: faceHeight,
+                center: face.getWorldPosition(new T.Vector3()),
+                normal: face.getWorldDirection(new T.Vector3()),
+                width: faceWidth, height: faceHeight,
             });
         },
     };

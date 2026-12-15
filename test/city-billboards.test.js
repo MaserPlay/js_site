@@ -38,6 +38,32 @@ describe('City billboards', () => {
         assert.deepEqual(banner.cityBannerFeed(null),[]);
     });
 
+    it('frames both faces front-on and uses a dialog on narrow screens', async () => {
+        const { frameBillboard } = await import('../node_modules/.city-tests/content/3dPortfolio/city-billboard-view.mjs');
+        const { Vector3, PerspectiveCamera } = await import('three');
+        for (const sign of [-1, 1]) for (const aspect of [1, 16 / 9, 2.4]) {
+            const normal = new Vector3(.65, 0, .76).normalize().multiplyScalar(sign);
+            const center = new Vector3(9.5, 3.5, -62);
+            const { width, height } = banner.billboardPanel;
+            const panel = {center, normal, width, height};
+            const { position, fov } = frameBillboard(panel, aspect);
+            const offset = position.clone().sub(center);
+            assert.ok(offset.y > 0 && offset.normalize().dot(normal) > .85);
+            const camera = new PerspectiveCamera(fov, aspect, .1, 100);
+            camera.position.copy(position);
+            camera.lookAt(center);
+            camera.updateMatrixWorld();
+            const horizontal = new Vector3(normal.z, 0, -normal.x);
+            for (const x of [-1, 1]) for (const y of [-1, 1]) {
+                const corner = center.clone().addScaledVector(horizontal, width * x / 2);
+                corner.y += height * y / 2;
+                corner.project(camera);
+                assert.ok(Math.abs(corner.x) <= .78001 && Math.abs(corner.y) <= .64001);
+            }
+            assert.equal(frameBillboard(panel, 9 / 16), undefined);
+        }
+    });
+
     it('keeps the larger panel proportional to its artwork', () => {
         const { width, height } = banner.billboardPanel;
         assert.equal(width, 6.8);

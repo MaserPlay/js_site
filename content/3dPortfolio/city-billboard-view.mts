@@ -3,7 +3,18 @@ import type { CityCameraController } from './camera.mjs';
 import { photoMode } from './project-exhibits.mjs';
 
 export type BannerCard = { title: string; description: string; button: string; link?: string; image?: string; background?: string };
-type Panel = { center: Vector3; width: number; height: number };
+type Panel = { center: Vector3; normal: Vector3; width: number; height: number };
+
+export function frameBillboard(panel: Panel, aspect: number) {
+    if (!Number.isFinite(aspect) || aspect < .85) return;
+    const fov = 42;
+    const halfHeight = Math.max(panel.height / .64, panel.width / (.78 * aspect)) / 2;
+    const distance = halfHeight / Math.tan(fov * Math.PI / 360);
+    const position = panel.center.clone().addScaledVector(panel.normal, distance * 1.08);
+    // Stay above traffic signals at roadside sites without making the artwork edge-on.
+    position.y += distance * .64;
+    return { position, fov };
+}
 
 function button(text: string, click: () => void, label = text): HTMLButtonElement {
     const node = document.createElement('button');
@@ -75,16 +86,14 @@ export class CityBillboardReader {
             turn(event.key === 'ArrowLeft' ? -1 : 1);
         };
         if (panel && photoMode() === 'scene' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            const distance = this.camera.position.distanceTo(panel.center);
-            const halfSize = Math.max(panel.height * .76, panel.width * .76 / this.camera.aspect);
-            const fov = Math.max(4, Math.min(this.camera.fov, 2 * Math.atan(halfSize / distance) * 180 / Math.PI));
+            const framing = frameBillboard(panel, this.camera.aspect);
             const clear = () => {
                 content.remove();
                 window.removeEventListener('keydown', onKey);
                 this.active = false;
                 restoreFocus?.focus();
             };
-            if (this.controller.focusCitySign(panel.center, fov, clear)) {
+            if (framing && this.controller.focusCitySign(framing.position, panel.center, framing.fov, clear)) {
                 this.active = true;
                 close = () => this.controller.closeExhibitFocus();
                 content.className = 'city-exhibit-controls city-exhibit-focus city-billboard-focus';

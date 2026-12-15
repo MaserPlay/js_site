@@ -55,6 +55,17 @@ export class OverviewCollision {
         }
     }
 
+    isClearRoute(from: THREE.Vector3, to: THREE.Vector3): boolean {
+        const requested = new THREE.Vector3(), resolved = new THREE.Vector3();
+        const steps = Math.max(1, Math.ceil(from.distanceTo(to) / .3));
+        for (let i = 1; i <= steps; i++) {
+            requested.lerpVectors(from, to, i / steps);
+            this.resolve(requested, from, resolved);
+            if (resolved.distanceToSquared(requested) > 1e-6) return false;
+        }
+        return true;
+    }
+
     resolve(wanted: THREE.Vector3, orbitTarget: THREE.Vector3, position: THREE.Vector3): void {
         for (const { source, expanded } of this.moving) expanded.copy(source).expandByScalar(clearance);
         position.copy(wanted);

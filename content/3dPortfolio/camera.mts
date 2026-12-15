@@ -178,11 +178,11 @@ export class CityCameraController {
         return this.beginExhibitFocus(position, center, fov, closed, waypoints);
     }
 
-    focusCitySign(center: THREE.Vector3, fov: number, closed: () => void): boolean {
-        if (!this.canInteractOverview || this.camera.position.distanceToSquared(center) < 1e-8 ||
-            !Number.isFinite(fov)) return false;
+    focusCitySign(position: THREE.Vector3, center: THREE.Vector3, fov: number, closed: () => void): boolean {
+        if (!this.canInteractOverview || position.distanceToSquared(center) < 1e-8 ||
+            !Number.isFinite(fov) || !this.overviewCollision?.isClearRoute(this.camera.position, position)) return false;
         this.orbit.enabled = false;
-        return this.beginExhibitFocus(this.camera.position.clone(), center, fov, closed, []);
+        return this.beginExhibitFocus(position, center, fov, closed, []);
     }
 
     private beginExhibitFocus(position: THREE.Vector3, center: THREE.Vector3, fov: number,
