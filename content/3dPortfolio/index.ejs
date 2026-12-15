@@ -1,8 +1,17 @@
 <% const cityButtonLooks = [
     { id: 'plate', name: 'City button plate', icon: 'M3 5h18v14H3z M7 9h10m-10 5h6' },
+    { id: 'roofline', name: 'City button roofline', icon: 'M4 19V9h5m0 10V4h7v15m0-7h4v7M3 19h18' },
     { id: 'console', name: 'City button console', icon: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6' },
     { id: 'skyline', name: 'City button skyline', icon: 'M3 19V9h5m0 10V4h7v15m0-10h6v10M2 19h20M11 8v1m0 3v1m7 0v1' },
-]; %>
+];
+const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <path class="city-roof-rim" d="M5 64V37H2V25H7V17H20V11H28V17H38V8H51V14H61V17H166V12H176V6H188V13H197V17H211V27H217V43H212V64Z"/>
+  <path class="city-roof-inset" d="M10 59V39M10 20H207M207 39V59H10"/>
+  <path class="city-roof-distance" d="M12 58V42H22V37H32V44H44V34H53V39H66V45H78V36H93V45H111V39H127V46H141V36H157V42H169V32H181V39H192V35H207V58Z"/>
+  <path class="city-roof-near" d="M12 59V49H24V44H37V51H55V45H73V53H91V47H106V51H128V45H143V52H156V44H172V48H187V42H202V48H207V59Z"/>
+  <path class="city-roof-windows" d="M18 53h3m8-3h3m27 0h3m4 0h3m28 0h3m32 0h3m24-1h3m4 0h3m21-2h3m5 5h3"/>
+</svg>`;
+%>
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <style>
@@ -84,6 +93,32 @@
     --city-look-font: Georgia, "Times New Roman", serif;
     --city-look-text: #f0fff9; --city-look-weight: 700;
   }
+  .city-roof-frame { display: none; }
+  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example .city-look-icon { display: none; }
+  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example [data-look="roofline"] { display: block; }
+  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example > summary,
+  .city-button-sample[data-look="roofline"] {
+    position: relative; isolation: isolate;
+    margin-top: .55rem;
+    background: #102a4b91; border: 1px solid transparent; border-radius: .2rem;
+    color: #f0f7ff; box-shadow: none; text-shadow: 0 1px 5px #071625, 0 1px 2px #071625;
+    font-family: "Bahnschrift", "Arial Narrow", sans-serif;
+    font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  }
+  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example > summary .city-roof-frame,
+  .city-button-sample[data-look="roofline"] .city-roof-frame {
+    display: block; position: absolute; z-index: -1; pointer-events: none;
+    left: -.22rem; top: -.78rem; width: calc(100% + .44rem); height: calc(100% + .95rem);
+    filter: drop-shadow(0 3px 1px #050f23ca);
+  }
+  :is(#city-debug-button-example, .city-button-sample[data-look="roofline"]) .city-roof-frame path {
+    stroke-linejoin: round; vector-effect: non-scaling-stroke;
+  }
+  .city-roof-rim { fill: #142e50ab; stroke: #bddef5; stroke-width: 1.65px; }
+  .city-roof-inset { fill: none; stroke: #9dc5e481; stroke-width: .8px; }
+  .city-roof-distance { fill: #81b9de39; }
+  .city-roof-near { fill: #659fce53; }
+  .city-roof-windows { fill: none; stroke: #adddffad; stroke-width: .75px; }
   #city-button-look { display: grid; min-width: 0; gap: .45rem; }
   #city-button-look legend { font: 650 .85rem/1.3 system-ui, sans-serif; margin-bottom: .35rem; }
   .city-button-choice { display: flex; align-items: center; gap: .55rem; cursor: pointer; }
@@ -228,6 +263,7 @@
         <label class="city-button-choice">
           <input id="city-look-<%= look.id %>" type="radio" name="city-button-look" value="<%= look.id %>">
           <span class="city-button-sample" data-look="<%= look.id %>">
+            <% if (look.id === 'roofline') { %><%- cityRoofFrame %><% } %>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
                  stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
             <span class="city-button-sample-text"><%= __(look.name) %></span>
@@ -236,6 +272,7 @@
       <% } %>
       <details id="city-debug-button-example">
         <summary>
+          <%- cityRoofFrame %>
           <% for (const look of cityButtonLooks) { %>
             <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
