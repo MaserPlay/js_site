@@ -18,6 +18,7 @@ type CityAssetLoadOptions = {
     allowFogPack?: boolean;
     astraStage1?: boolean;
     deferInteriors?: boolean;
+    onBuildingCatalog?: (catalog: BuildingsCatalog) => void;
 };
 
 // The cropped GLB is an optional web asset, not a replacement for the authored map.
@@ -71,7 +72,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
-        allowFogPack = typeof document !== 'undefined', astraStage1 = false, deferInteriors = false }: CityAssetLoadOptions = {},
+        allowFogPack = typeof document !== 'undefined', astraStage1 = false, deferInteriors = false, onBuildingCatalog }: CityAssetLoadOptions = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'arrival-v1/arrival.glb','priority-approaches.json']);
@@ -131,7 +132,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const splitDirectory = 'project-interiors-v1/';
     const splits = deferInteriors ? readJson<unknown>(path(splitDirectory + 'manifest.json')).catch(() => undefined) : undefined;
     // The light shells still start while the city is loading. Do not fetch any interior here.
-    const projects = catalog.then(async ({ models }) => {
+    const projects = catalog.then(async buildingCatalog => {
+        onBuildingCatalog?.(buildingCatalog);
+        const { models } = buildingCatalog;
         const manifest = splits && await splits;
         const loadProject = async (data: BuildingModel, pairs: ProjectSplit[]): Promise<{
             data: BuildingModel; model: Model; loadInterior?: () => Promise<Model>; loadFacade?: () => Promise<Model>;

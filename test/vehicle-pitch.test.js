@@ -24,6 +24,19 @@ describe('Vehicle alignment on grades', () => {
             removeVehicle: () => { throw new Error('Ran past test road'); },
         });
 
+    it('blocks footsteps and yields to a visitor on the same lane without blocking another level', () => {
+        const car = make(eastbound('street walker',[[0,0,0],[55,0,0]]));
+        const visitor = new THREE.Vector3(12,0,0);
+        assert(car.blocksStreetFoot(.8,0,0));
+        assert(!car.blocksStreetFoot(.8,0,3));
+        assert(!car.blocksStreetFoot(.8,4,0));
+        for(let i=0;i<300;i++) car.update(1/60,visitor);
+        assert(car.position.x > 9 && car.position.x < 9.5);
+        assert.equal(car.speed,0);
+        for(let i=0;i<120;i++) car.update(1/60,new THREE.Vector3(12,4,0));
+        assert(car.position.x > 12);
+    });
+
     it('starts aligned downhill, uphill and on flat asphalt, with local -Z still forward', () => {
         for (const end of [[10, -2, 5], [-10, 2, -5], [0, 0, 10]]) {
             const edge = eastbound('incline', [[0, 0, 0], end]);

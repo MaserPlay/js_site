@@ -13,6 +13,7 @@ type Fixture = {
 };
 
 type Room = {
+    id: string;
     center: THREE.Vector3;
     fixtures: Fixture[];
 };
@@ -128,11 +129,11 @@ export class NightLighting {
             }));
             const center = fixtures.reduce((sum, fixture) => sum.add(fixture.position), new THREE.Vector3())
                 .multiplyScalar(1 / fixtures.length);
-            return [{ center, fixtures }];
+            return [{ id: building.modelId, center, fixtures }];
         });
     }
 
-    update(focus: THREE.Vector3, inOverview: boolean): void {
+    update(focus: THREE.Vector3, inOverview: boolean, activeRoom?: { id: string; strength: number }): void {
         this.shadows.update(focus);
         if (this.lastFocus.distanceToSquared(focus) > 4) {
             this.lastFocus.copy(focus);
@@ -150,7 +151,9 @@ export class NightLighting {
 
         // Only light the room being viewed; the point lights do not cast shadows.
         let room: Room | undefined;
-        if (!inOverview) {
+        if (activeRoom) {
+            room = this.rooms.find(candidate => candidate.id === activeRoom.id);
+        } else if (!inOverview) {
             let nearest = 20 ** 2;
             for (const candidate of this.rooms) {
                 const distance = focus.distanceToSquared(candidate.center);
@@ -163,7 +166,7 @@ export class NightLighting {
         for (let i = 0; i < this.roomLights.length; i++) {
             const light = this.roomLights[i];
             const fixture = room?.fixtures[i];
-            if (fixture) this.configureLight(light, fixture, this.graphics.rooms);
+            if (fixture) this.configureLight(light, fixture, this.graphics.rooms * (activeRoom?.strength ?? 1));
             else light.intensity = 0;
         }
     }

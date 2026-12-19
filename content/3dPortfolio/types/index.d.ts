@@ -43,6 +43,9 @@ declare global {
     }
 
     interface MouseInteractible {
+        readonly opensOnPress?: boolean;
+        readonly streetSign?: boolean;
+        streetEntranceDistance?(eye: THREE.Vector3): number | undefined;
         isHovered(ray: THREE.Ray): boolean
         pickDistance?(ray: THREE.Ray): number | undefined;
         onClicked(ray: THREE.Ray): boolean;

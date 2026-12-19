@@ -18,7 +18,9 @@ import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { ParcelSwapAccess } from './project-parcel-access.mjs';
 import { CityParcelLift } from './city-parcel-lift.mjs';
-import { fetchParcelOrder } from './project-parcel-sort.mjs';
+import { parcelOrderFromCatalog } from './project-parcel-sort.mjs';
+import { loadCityProjectCatalog, warmProjectExhibits } from './project-exhibits.mjs';
+import { prepareCafeLinks } from './final-contact-links.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
@@ -55,10 +57,10 @@ export function findVehicaleInstanceByName(sContext: SceneContext, name: string)
     return undefined;
 }
 
-function loop(delta: DeltaTime, sContext: SceneContext, crowd: StreetCrowd): number {
+function loop(delta: DeltaTime, sContext: SceneContext, crowd: StreetCrowd, streetVisitor?: THREE.Vector3): number {
     const advanced = advanceCitySimulation(delta, step => {
         sContext.roadManager.updateControllers(step);
-        sContext.actors.forEach(a => a.update(step));
+        sContext.actors.forEach(a => a.update(step, streetVisitor));
         sContext.roadManager.update(step);
         crowd.advanceTraffic(step);
     });
@@ -71,14 +73,22 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
     const debugPair = params.get("debug") === "1" && params.get("project-swap") === "1";
-    const initialOrder = !debugPair && typeof document !== "undefined" && document.getElementById("city-project-sort")
-        ? fetchParcelOrder({key: "created", descending: true}).catch(() => undefined) : undefined;
+    const browsing = typeof document !== 'undefined';
+    const catalog = browsing ? loadCityProjectCatalog().catch(() => undefined) : undefined;
+    const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
+        ? catalog?.then(data => data && parcelOrderFromCatalog(data)) : undefined;
+    if (browsing) void prepareCafeLinks();
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
         cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
         await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
             astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
-            deferInteriors: typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0',
+            deferInteriors: params.get('project-lod') !== '0',
+            onBuildingCatalog: browsing ? ({ models }) => {
+                const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+                warmProjectExhibits(models.flatMap(model => model.technical_name ? [model.technical_name] : []),
+                    !connection?.saveData);
+            } : undefined,
         });
 
     SContext = {
@@ -151,7 +161,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const initialSortApplied = lift?.placeInitial(await initialOrder) ?? false;
     const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
     const movable = (swap ?? lift)?.projects;
-    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, movable));
+    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, movable),
+        () => !!(swap ?? lift)?.active,
+        (x,y,z,from) => SContext.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
     // Scene-wide render-only fog culling integrated with ChatGPT assistance.
     new StaticCityBatches(gltf.scene);
     const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
@@ -169,7 +181,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
         viewer.addEventListener("beforeRender", () => {
             setTimeout(() => void installCityBillboards(gltf.scene, item => viewer.addMouseInteractible(item),
                 group => fogCulling.trackStatic(group), update => viewer.addEventListener("beforeRender", () => {
-                    if (rContext.cameraController.isOverview) update(rContext.camera.position);
+                    if (rContext.cameraController.isOverview || rContext.cameraController.isWalkingStreet) update(rContext.camera.position);
                 }), rContext.camera, rContext.cameraController).catch(error => console.warn("Optional city billboards could not load:", error)), 650);
         }, {once:true});
     }
@@ -243,10 +255,11 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
             void crowd.loadPedestrians(setup.initialCityPackUrl).catch(error => console.warn("Pedestrian traffic could not load:", error));
         }
         crowd.setPopulation(count);
-        const advanced = loop(delta, SContext, crowd);
+        const advanced = loop(delta, SContext, crowd, rContext.cameraController.streetFootPosition);
         riverTrafficSeconds += advanced;
         const isOverview = rContext.cameraController.isOverview;
-        lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview);
+        lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview,
+            rContext.cameraController.activeRoomLighting);
         const fog = rContext.scene.fog;
         if (fog instanceof THREE.Fog && lighting.usesHorizontalFog) {
             // Add fog before culling the far exterior through windows; never switch off nearby traffic.

@@ -39,6 +39,55 @@ describe('Final café public links', () => {
         assert.deepEqual(cafeBoardAction(5,1,.5,.5),{card:4});
     });
 
+    it('paints the resolved links on the first frame and does not repaint on room arrival', async () => {
+        const T = await import('three');
+        const {loadCafeLinks,addFinalContactLinks} = await import('../node_modules/.city-tests/content/3dPortfolio/final-contact-links.mjs');
+        const painted = [];
+        const source = [
+            {type:'GITHUB',href:'https://github.com/maserplay'},
+            {type:'TELEGRAM',href:'https://t.me/maserplaytg'},
+            {type:'MAIL',href:'mailto:owner@maserplay.ru'},
+            {type:'DOCS',href:'https://maserplay.ru/docs'},
+        ];
+        const links = await loadCafeLinks(async (url, opts) => {
+            assert.equal(url,'/api/city/links');
+            assert.equal(opts.credentials,'omit');
+            return Response.json([...source,{type:'VK',href:'javascript:alert(1)'}]);
+        });
+        assert.deepEqual(links,source);
+        assert.deepEqual(await loadCafeLinks(async () => { throw new Error('offline'); }), []);
+        const previous = global.document;
+        const canvas = new EventTarget();
+        const button = Object.assign(new EventTarget(),{remove(){}});
+        const draw = {fillRect(){},strokeRect(){},fillText:text=>painted.push(text)};
+        const room = new T.Group();
+        const face = new T.Mesh();
+        face.name = 'contact-board';
+        face.userData = {web_role:'final-contact-links',surface_name:face.name};
+        room.add(face);
+        global.document = {
+            querySelector: id => id === '#canvas' ? canvas : {dataset:{links:'Ссылки',unavailable:'Нет данных'}},
+            createElement: tag => tag === 'canvas' ? {getContext:()=>draw} : button,
+            body:{append(){}},
+        };
+        let arrive;
+        const controller = {onRoomReady(_id,fn) { arrive=fn; return ()=>{}; }};
+        try {
+            for (const [rows, expected] of [[links,['GitHub','Telegram','Email','API documentation']],[[],['Нет данных']]]) {
+                painted.length = 0;
+                const cleanup = addFinalContactLinks(room,new T.PerspectiveCamera(),controller,rows);
+                assert.deepEqual(painted,expected);
+                assert.equal(button.hidden,true);
+                arrive();
+                assert.equal(button.hidden,false);
+                assert.deepEqual(painted,expected);
+                cleanup();
+            }
+        } finally {
+            if (previous === undefined) delete global.document; else global.document = previous;
+        }
+    });
+
     it('serves the fixed public directory without passing user credentials upstream', async () => {
         const app=express().use('/api',createCityLinksRouter(async (url,opts)=>{
             assert.equal(url,'https://maserplay.ru/api/links.json');

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { warn } from './notification.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
-import { ProjectExhibits } from './project-exhibits.mjs';
-import { addFinalContactLinks } from './final-contact-links.mjs';
+import { prepareProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
+import { addFinalContactLinks, prepareCafeLinks } from './final-contact-links.mjs';
 import { projectInteriorFloors } from './project-interior-floors.mjs';
 import { makeProjectWindowPreview } from './project-window-preview.mjs';
+import { prepareInteriorHandoff } from './project-interior-handoff.mjs';
+import { RoomWalkSpace } from './city-room-walk.mjs';
 
 // Each deferred GLB owns its GPU data; keep the permanently loaded facade.
 function disposeInterior(root: THREE.Object3D): void {
@@ -26,6 +28,7 @@ function disposeInterior(root: THREE.Object3D): void {
 }
 
 export class ProjectBuilding implements MouseInteractible {
+    readonly opensOnPress = true;
 
     public readonly boudingBox: THREE.Box3 = new THREE.Box3()
     private placed = false;
@@ -119,6 +122,22 @@ export class ProjectBuilding implements MouseInteractible {
             distance: lights.distance,
         };
     }
+    streetEntranceDistance(eye: THREE.Vector3): number | undefined {
+        if (!this.model.visible || this.parcelInMotion) return;
+        const route = this.data.interaction.cameraRoute.points;
+        const door = route.at(-2), inside = route.at(-1);
+        if (!door || !inside) return;
+        this.model.updateWorldMatrix(true,false);
+        const threshold = this.model.localToWorld(new THREE.Vector3().fromArray(door));
+        const entrance = this.model.localToWorld(new THREE.Vector3().fromArray(inside));
+        const delta = new THREE.Vector3().subVectors(eye, threshold);
+        const distance = Math.hypot(delta.x,delta.z);
+        if (distance > 5.8 || Math.abs(delta.y) > 1.45) return;
+        // Door marker and inside marker define the side where the street entrance actually is.
+        const out = threshold.sub(entrance);
+        if (delta.x*out.x + delta.z*out.z < -.22*Math.hypot(out.x,out.z)) return;
+        return distance;
+    }
     onClicked(_ray: THREE.Ray): boolean {
         if (!this.model.visible || this.parcelInMotion) return false;
         const route = this.data.interaction.cameraRoute;
@@ -132,14 +151,27 @@ export class ProjectBuilding implements MouseInteractible {
         const camera = this.rContext().cameraController;
         const points = [toWorld(doorway), toWorld(arrival), toWorld(route.lookAt)] as const;
         const load = this.loadInterior;
-        if (!load) return camera.enterBuilding(...points, this.modelId);
+        const onFoot = camera.isWalkingStreet;
+        const floorsForWalk = projectInteriorFloors(this.modelId);
+        const makeWalkSpace = () => {
+            const eyeHeight = 1.5*this.model.getWorldScale(new THREE.Vector3()).y;
+            const heights = [points[1].y-eyeHeight];
+            if (floorsForWalk) heights.push(toWorld(floorsForWalk.points.at(-1)!).y-eyeHeight);
+            return new RoomWalkSpace(this.model,points[0],points[1],heights,eyeHeight);
+        };
+        if (!load) return camera.enterBuilding(...points, this.modelId, onFoot ? makeWalkSpace() : undefined);
         return camera.enterBuildingWhenReady(...points, async () => {
-            const { scene } = await load();
+            const isCafe = this.modelId === 'building.avenue.08';
+            const project = this.technical_name;
+            const [{ scene }, cafeLinks, exhibitData] = await Promise.all([
+                load(), isCafe ? prepareCafeLinks() : [],
+                project ? prepareProjectExhibitData(project) : undefined,
+            ]);
             markCityShadowMeshes(scene);
             const ctx = this.rContext();
-            const project = this.technical_name;
-            const exhibits = project ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId) : undefined;
-            const stopLinks = this.modelId === 'building.avenue.08' ? addFinalContactLinks(scene, ctx.camera, camera) : undefined;
+            const exhibits = project && exhibitData
+                ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId, exhibitData) : undefined;
+            const stopLinks = isCafe ? addFinalContactLinks(scene, ctx.camera, camera, cafeLinks) : undefined;
             const upperReviews = scene.getObjectsByProperty('type', 'Mesh').some(node =>
                 node.userData.web_role === 'review-surface' && Number(node.userData.city_floor) === 2);
             const floors = upperReviews ? projectInteriorFloors(this.modelId) : undefined;
@@ -168,22 +200,27 @@ export class ProjectBuilding implements MouseInteractible {
                 };
                 button.textContent = localRu ? '↑ По лестнице · 2 этаж' : '↑ Stairs · Floor 2';
                 button.addEventListener('click', change);
-                const ready = camera.onRoomReady(this.modelId, () => document.body.append(button));
+                const ready = camera.onRoomReady(this.modelId, () => (document.getElementById('city-interior-controls') ?? document.body).prepend(button));
                 const exit = camera.setRoomExit(() => current === 2 && change());
                 stopFloors = () => { button.remove(); ready(); exit(); };
             }
+            const handoff = prepareInteriorHandoff(scene, this.windowPreview);
             if (this.prepareInterior) {
                 try { await this.prepareInterior([scene]); }
                 catch (error) { console.warn('Interior shader preflight failed:', error); }
             }
+            handoff.update(0);
             this.model.add(scene);
-            if (this.windowPreview) this.windowPreview.visible = false;
-            return () => {
-                if (this.windowPreview) this.windowPreview.visible = true;
-                stopFloors?.();
-                exhibits?.dispose();
-                stopLinks?.();
-                disposeInterior(scene);
+            return {
+                walkSpace: onFoot ? makeWalkSpace() : undefined,
+                update: handoff.update,
+                release: () => {
+                    handoff.restorePreview();
+                    stopFloors?.();
+                    exhibits?.dispose();
+                    stopLinks?.();
+                    disposeInterior(scene);
+                },
             };
         }, error => {
             console.warn('Could not load the project interior:', error);

@@ -4,6 +4,172 @@
     { id: 'console', name: 'City button console', icon: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6' },
     { id: 'skyline', name: 'City button skyline', icon: 'M3 19V9h5m0 10V4h7v15m0-10h6v10M2 19h20M11 8v1m0 3v1m7 0v1' },
 ];
+const settingsGearPath = 'M9 2h6l.5 3.2 1.5.9 3.1-1.2 3 5.2-2.6 2v1.8l2.6 2-3 5.2-3.1-1.2-1.5.9-.5 3.2H9l-.5-3.2-1.5-.9-3.1 1.2-3-5.2 2.6-2v-1.8l-2.6-2 3-5.2 3.1 1.2 1.5-.9L9 2Zm7 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z';
+/* Four corners per tooth, with sloped flanks to keep the steel silhouette readable at 72 px. */
+const settingsCog = (cx, cy, teeth, root, tip) => Array.from({ length: teeth }, (_, tooth) =>
+  [[-.43, root], [-.23, tip], [.23, tip], [.43, root]].map(([offset, radius]) => {
+    const angle = 2 * Math.PI * (tooth + offset) / teeth - Math.PI / 2;
+    return (cx + radius * Math.cos(angle)).toFixed(2) + ' ' + (cy + radius * Math.sin(angle)).toFixed(2);
+  })
+).flat().join('L').replace(/^/, 'M') + 'Z';
+const settingsRingPath = settingsCog(36, 36, 18, 30, 34) + 'M60 36a24 24 0 1 0-48 0 24 24 0 1 0 48 0Z';
+const cityActionArt = {
+  links: [
+    '<path d="M37 0h83v42H37z" fill="#263832"/><path d="M55 8h52v29H55Z" fill="#182822" stroke="#bea877" stroke-opacity=".62"/><path d="M51 9h60l-6 10H57Z" fill="#c6a674"/><path d="M65 9l-3 10m15-10-2 10m14-10v10m12-10 2 10" stroke="#894f48" stroke-width="4"/><path d="M63 24h18v13H63zm24 0h14v8H87z" fill="#755641"/><path d="M65 27h14m-7-3v13m18-9h8" stroke="#ffd394" stroke-opacity=".8"/>'
+  ],
+  stairs: [
+    '<path d="M37 0h83v41H36z" fill="#192d37"/><path d="M44 0v41m31-41v41m25-41v41" stroke="#88a8ac" stroke-opacity=".23"/><path d="M30 43L97 5h19L50 43Z" fill="#668488"/><path d="M30 38L96 0m-46 43l66-38" fill="none" stroke="#a9ebdc" stroke-width="1.8"/><path d="M55 34h10v-5h10v-5h10v-5h10v-5h10v-5h11" fill="none" stroke="#c3d1c8" stroke-opacity=".8" stroke-width="1.5"/><path d="M81 5h12m-25 7h12" stroke="#e6ffed" stroke-opacity=".7"/>'
+  ],
+  gallery: [
+    '<path d="M32 0h88v42H32z" fill="#372623"/><path d="M49 8h30v24H49zm34 5h26v17H83z" fill="#382a26" stroke="#ddb67c" stroke-width="2"/><path d="M52 11h24v18H52zm34 5h20v11H86z" fill="#45697b"/><path d="M52 29l8-8 5 4 5-8 6 6v6zm34-3l7-7 7 6 4-2 2 3v1H86z" fill="#86ac92"/><circle cx="70" cy="15" r="2" fill="#ffd8a1"/><path d="M52 34h57M56 3l-5 5m23-5 5 5m20-5 5 9" stroke="#f0c98e" stroke-opacity=".5"/>'
+  ],
+  about: [
+    '<path d="M38 0h82v42H38z" fill="#2c3b4e"/><path d="M55 42V4h53v38" fill="#697789" fill-opacity=".29" stroke="#a2c3db" stroke-opacity=".55"/><path d="M62 9h39v24H62z" fill="#809db2" fill-opacity=".40"/><path d="M69 15h13m-13 5h24m-24 5h18M57 37h48" stroke="#d7eafb" stroke-opacity=".7"/><path d="M49 1h55l13 8" stroke="#97d3ff" stroke-opacity=".45" fill="none"/>'
+  ],
+  city: [
+    '<path d="M27 0h93v42H27z" fill="#1c2a4d"/><circle cx="101" cy="8" r="9" fill="#f3bd8f" fill-opacity=".55"/><path d="M35 42V17h12v10h8V10h13v13h9v-8h8v13h8V19h11v9h8v-6h8v20Z" fill="#486787"/><path d="M48 42V29h12V20h11v11h10V23h14v8h10V20h8v13h7v9Z" fill="#20354c"/><path d="M59 22h3m3-8h2m12 13h3m15-3h4m6-1h4m-56 12h3m12-2h3m14 2h3m18-6h3" stroke="#ffd28d" stroke-width="1.1"/>'
+  ],
+  close: [
+    '<path d="M39 0h81v42H39z" fill="#282b3c"/><path d="M72 4h32v38H72z" fill="#171c2b" stroke="#aa9aab" stroke-opacity=".62"/><path d="M75 5l19 4v30l-19 3z" fill="#736173" stroke="#a493a1" stroke-opacity=".68"/><path d="M96 35h8m-14-12h1" stroke="#f3c4b5" stroke-width="1.6"/><path d="M104 10l16 5m-16 13l16-4" stroke="#a991a8" stroke-opacity=".4"/>'
+  ],
+  channel: [
+    '<path d="M36 0h84v42H36z" fill="#40232a"/><path d="M53 8h61v25H53z" fill="#693540" stroke="#ef9a94" stroke-opacity=".7"/><path d="M58 12h51v17H58z" fill="#2d2029"/><path d="M77 15l13 6-13 6Z" fill="#f0a59d"/><path d="M57 35h54m-51-31h45M60 14v12m45-12v12" fill="none" stroke="#f3a09c" stroke-opacity=".48"/>'
+  ],
+  reviews: [
+    '<path d="M40 1h80v41H40z" fill="#27353d"/><path d="M57 10h34v19H74l-7 6v-6H57zM87 7h23v14h-6v5l-6-5h-7" fill="#55717a" stroke="#9cd1d2" stroke-opacity=".7"/><path d="M63 16h21m-21 6h13m18-9h11" stroke="#d1efeb" stroke-opacity=".64"/>'
+  ]
+};
+const cityActionBadges = {
+  gallery: '<path d="M7 10 5 35l29 2 2-25Z" fill="#392923" stroke="#a57750"/><rect x="4" y="5" width="31" height="29" rx="1" fill="#90613e" stroke="#f4dbaa" stroke-width="1.5"/><path d="M8 9h23v21H8Z" fill="#426675" stroke="#e1b481" stroke-width="1.3"/><path d="M9 29l8-10 5 6 4-6 4 5v5Z" fill="#a2bc8e"/><circle cx="25" cy="14" r="2.3" fill="#ffdb9c"/><path d="M4 5l4 4m27-4-4 4M4 34l4-4m27 4-4-4" stroke="#f2bc76"/>',
+  close: '<path d="M7 37V6h25v31M5 38h30" fill="#261d2b" stroke="#d5adb7" stroke-width="1.7"/><path d="M8 7l17 4v25L8 39Z" fill="#665264" stroke="#d5adb7" stroke-width="1.5"/><path d="M16 17l6 6m0-6-6 6m6 5h1" fill="none" stroke="#ffdad5" stroke-width="1.6"/>',
+  channel: '<path d="M12 7l7 5 6-7M15 38h10" fill="none" stroke="#e8a7a5" stroke-width="1.5"/><rect x="3" y="12" width="33" height="24" rx="4" fill="#6a3540" stroke="#f0a19d" stroke-width="1.6"/><rect x="7" y="16" width="25" height="16" rx="2" fill="#291e2b"/><path d="M17 18l9 6-9 6Z" fill="#ffb5ab"/>',
+  reviews: '<path d="M8 7h27v19h-7l-4 5v-5H8Z" fill="#334d57" stroke="#8ebabc" stroke-width="1.3"/><path d="M3 13h25v18H13l-6 5v-5H3Z" fill="#456971" stroke="#b9ece2" stroke-width="1.5"/><path d="M8 20h15m-15 5h10" stroke="#d3f0e7" stroke-width="1.4"/>'
+};
+const moveBadgeLayer = (x, y, duration) =>
+  '<animateTransform attributeName="transform" type="translate" from="0 0" to="' + x + ' ' + y +
+  '" dur="' + duration + '" repeatCount="indefinite"/>';
+const liveCityBadges = {
+  reviews(moving) {
+    const bubble = (i, y) => {
+      const right = i % 2 === 0, x = right ? 17 : 3;
+      const fill = right ? "#2d5560" : "#33444f", edge = right ? "#b9ece2" : "#9bc5d4";
+      const path = "M" + (x+2) + " " + y + "h15a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-" +
+        (right ? "1l-2 2v-2h-12" : "10v2l-2-2h-3") + "a2 2 0 0 1-2-2V" + (y+2) + "a2 2 0 0 1 2-2Z";
+      const begin = (i * .56).toFixed(2) + "s";
+      const anim = moving ?
+        '<animateTransform attributeName="transform" type="translate" values="' + (right ? "6 10" : "-6 10") +
+        ';0 0;0 -9;0 -18;0 -27;0 -27" keyTimes="0;.083;.25;.417;.59;1" begin="' + begin + '" dur="3.36s" repeatCount="indefinite"/>' +
+        '<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.075;.455;.59;1" begin="' + begin + '" dur="3.36s" repeatCount="indefinite"/>' : "";
+      return '<g' + (moving ? ' opacity="0"' : "") + '><path d="' + path + '" fill="' + fill + '" stroke="' + edge + '" stroke-width="1.15"/>' +
+        '<path d="M' + (x+4) + ' ' + (y+3.4) + 'h' + (10+i%3) + '" stroke="' + edge + '" stroke-linecap="round"/>' + anim + "</g>";
+    };
+    return moving ? Array.from({length:6}, (_, i) => bubble(i,30)).join("") : [8,19,30].map((y,i)=>bubble(i,y)).join("");
+  },
+  links(moving) {
+    return '<path d="M5 32h29M8 36h23" fill="none" stroke="#dfbd87" stroke-width="1.5"/>' +
+      '<path d="M26 18h4a5 5 0 0 1 0 10h-5" fill="none" stroke="#ecd099" stroke-width="2"/>' +
+      '<path d="M8 16h19v8a8 8 0 0 1-8 8h-3a8 8 0 0 1-8-8Z" fill="#8f6650" stroke="#f1d09a" stroke-width="1.6"/>' +
+      '<path d="M10 19h15" stroke="#ffe0a6" stroke-opacity=".72"/>' +
+      '<g fill="none" stroke="#ffe0b0" stroke-linecap="round"><path d="M14 13c-5-4 4-5 0-9m7 9c-5-4 4-5 0-9"/>' +
+      (moving ? '<animate attributeName="opacity" values=".65;1;0;.65" dur="1.7s" repeatCount="indefinite"/>' + moveBadgeLayer(0,-3,'1.7s') : '') + '</g>';
+  },
+  stairs(moving) {
+    const steps = Array.from({length: 9}, (_, i) => {
+      const x = -6 + 6 * i, y = 44 - 6 * i;
+      return '<path d="M' + x + ' ' + y + 'h9v-2h3"/>';
+    }).join('');
+    return '<defs><clipPath id="step-well"><path d="M3 32 28 7h8v8L13 39H3Z"/></clipPath></defs>' +
+      '<path d="M2 32 28 6h9v10L13 40H2Z" fill="#172c3a" stroke="#77abae" stroke-width="1.25"/>' +
+      '<g clip-path="url(#step-well)"><g fill="none" stroke="#b6e2d5" stroke-width="1.55">' + steps +
+      (moving ? moveBadgeLayer(6, -6, '.43s') : '') + '</g></g>' +
+      '<path d="M3 31 28 6h8m-23 32L35 16M5 38h7" fill="none" stroke="#cbfff0" stroke-width="1.7"/>' +
+      '<path d="M2 39h10m17-35h7" stroke="#eac88c" stroke-width="1.4"/>';
+  },
+  city(moving) {
+    const windows = [[8,21],[8,27],[8,32],[17,11],[22,11],[17,17],[22,17],[17,23],[22,23],[17,29],[22,29],[31,17],[31,23],[31,29]];
+    return '<path d="M3 38V16h10v5h2V5h11v14h3v-6h8v25Z" fill="#253b5b" stroke="#accee9" stroke-width="1.4"/>' +
+      windows.map(([x, y], i) => {
+        const idle = i % 3 === 0 ? '.35' : '.85';
+        const glow = (i % 3 === 0 || i % 5 === 0) && moving
+          ? '<animate attributeName="opacity" values="' + idle + ';' + (i % 3 === 0 ? '1' : '.22') + ';' + idle +
+            '" keyTimes="0;.48;1" begin="' + (i * .17).toFixed(2) + 's" dur="' + (2.1 + (i % 4) * .63).toFixed(2) + 's" repeatCount="indefinite"/>'
+          : '';
+        return '<rect x="' + x + '" y="' + y + '" width="2.55" height="3" rx=".35" fill="' +
+          (i % 4 === 0 ? '#a9d8fa' : '#ffd28c') + '" opacity="' + idle + '">' + glow + '</rect>';
+      }).join('') +
+      '<path d="M2 38h36v2H2Z" fill="#26374c" stroke="#a9c5df"/>';
+  },
+  about(moving) {
+    const code = '<path d="M9 10h5m5 0h8M12 14h10m-9 4h5m3 0h9M11 22h12m3 0h4" fill="none" stroke="#9be0ca" stroke-width="1.25"/>' +
+      '<path d="M10 14h2m12 0h6M9 18h3m13 4h2M15 10h3" stroke="#ffc376" stroke-width="1.25"/>';
+    return '<defs><clipPath id="code-screen"><rect x="7" y="8" width="25" height="17" rx="1"/></clipPath></defs>' +
+      '<path d="M16 30h7v5l5 3H11l5-3Z" fill="#415469" stroke="#a7cdde" stroke-width="1.1"/>' +
+      '<rect x="3" y="4" width="33" height="26" rx="3" fill="#30495d" stroke="#c3e3ed" stroke-width="1.5"/>' +
+      '<rect x="7" y="8" width="25" height="17" rx="1" fill="#142634"/>' +
+      '<g clip-path="url(#code-screen)"><g>' + code + '<g transform="translate(0 16)">' + code + '</g>' +
+      (moving ? moveBadgeLayer(0, -16, '1.8s') : '') + '</g></g><circle cx="31" cy="27.5" r=".95" fill="#a9ebbf"/>';
+  }
+};
+const cityActionSvg = (view, body) => 'url("data:image/svg+xml,' +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + view + '">' + body + '</svg>') + '")';
+/* Each sign has a silhouette borrowed from its subject, with the same inset and edge light. */
+const actionHousings = {
+  stairs: ['M2 32L29 5H135L148 16V35L138 45H12L2 40Z','#83bbba','#26394a'],
+  gallery: ['M2 8L10 3H138L148 10V40L140 47H10L2 41Z','#dfb984','#382c30'],
+  about: ['M2 13L12 5H138L148 15V37L138 45H12L2 36Z','#9fbddd','#2b384b'],
+  city: ['M2 20H8V11H17V6H26V12H33V5H137L148 16V36L137 45H11L2 37Z','#9fbfe4','#25334e'],
+  close: ['M2 15L12 5H135L148 16V35L135 45H12L2 37Z','#bca2b6','#372e43'],
+  channel: ['M2 15Q2 6 13 5H135Q148 5 148 16V34Q148 45 136 45H13Q2 45 2 34Z','#df9e99','#432d38'],
+  links: ['M2 19L11 7H23L30 4H135L148 16V35L138 45H12L2 36Z','#d4b28b','#303c37'],
+  reviews: ['M2 14L12 5H138L148 15V36L138 44H24L13 48V44L2 36Z','#94c0c5','#2a3d48']
+};
+// Only the subject behind the label moves; the shared frame stays still.
+const pulseHousingLight = (values, duration, begin = 0) =>
+  '<animate attributeName="opacity" values="' + values + '" dur="' + duration + 's" begin="' + begin + 's" repeatCount="indefinite"/>';
+const liveCityHousing = {
+  city: [[59,22],[64,14],[78,20],[94,20],[105,23],[65,34],[85,32],[100,34],[111,33]].map(([x,y],i) =>
+    '<rect x="' + x + '" y="' + y + '" width="2.7" height="1.8" rx=".38" fill="#ffd47f" opacity=".22">' +
+    pulseHousingLight(".18;.95;.86;.22", 1.8 + (i % 5) * .44, i * .17) + '</rect>').join(""),
+  stairs: '<g clip-path="url(#housing-escalator)"><g fill="none" stroke="#dcfff2" stroke-width="1.4" opacity=".88">' +
+    Array.from({length:10},(_,i)=>'<path d="M' + (28 + i * 10) + ' ' + (45-i*5.7).toFixed(1) + 'h16v-2.5"/>').join("") +
+    moveBadgeLayer(10,-5.7,".65s") + '</g></g>',
+  about: '<g clip-path="url(#housing-terminal)"><g stroke="#c1f8d6" stroke-width="1.35" opacity=".82" fill="none">' +
+    Array.from({length:8},(_,i)=>'<path d="M66 ' + (8 + 5*i) + 'h' + [17,13,28,21][i%4] + '"/>').join("") +
+    moveBadgeLayer(0,-20,"2.8s") + '</g></g>',
+  close: '<path d="M91 7L103 10V37L91 40Z" fill="#ffb196" opacity="0">' +
+    pulseHousingLight("0;.4;.12;0", 2.4) + '</path><circle cx="96" cy="24" r="1.25" fill="#ffead2">' +
+    pulseHousingLight(".5;1;.65;.5",2.4) + '</circle>',
+  channel: '<g opacity=".82"><path d="M59 29h52" stroke="#9e6673" stroke-width="1.6"/><path d="M59 29h0" stroke="#ffc2a3" stroke-width="1.65">' +
+    '<animate attributeName="d" values="M59 29h0;M59 29h52;M59 29h52" keyTimes="0;.86;1" dur="3s" repeatCount="indefinite"/></path></g>',
+  reviews: [[66,15],[93,10],[74,21]].map(([x,y],i)=>
+    '<circle cx="' + x + '" cy="' + y + '" r="1.7" fill="#d2fff5" opacity=".18">' +
+    pulseHousingLight(".12;.9;.2;.12",1.65,i*.44) + '</circle>').join(""),
+  links: '<path d="M66 20h8l6 17H59Z" fill="#ffd995" opacity=".12">' + pulseHousingLight(".1;.5;.25;.1",2.8) + '</path>' +
+    '<path d="M94 21h7l5 12H88Z" fill="#ffe4ac" opacity=".13">' + pulseHousingLight(".12;.5;.2;.12",2.8,.7) + '</path>'
+};
+const liveHousingDefs = {
+  stairs: '<clipPath id="housing-escalator"><path d="M30 43L97 5h19L50 43Z"/></clipPath>',
+  about: '<clipPath id="housing-terminal"><path d="M62 9h39v24H62z"/></clipPath>'
+};
+function cityActionHousing(name, scene, moving = false) {
+  const [outline, edge, metal] = actionHousings[name];
+  const inner = 'M13 21L31 11H133L141 18V32L133 39H14L8 34V27Z';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 50" preserveAspectRatio="none">' +
+    '<defs><linearGradient id="frame" x2="0" y2="1"><stop stop-color="' + edge +
+    '"/><stop offset=".18" stop-color="' + metal + '"/><stop offset=".67" stop-color="#111824"/><stop offset="1" stop-color="' + metal + '"/></linearGradient>' +
+    '<linearGradient id="glass"><stop stop-color="#0d1724"/><stop offset=".52" stop-color="#101927" stop-opacity=".87"/><stop offset="1" stop-color="#151a25" stop-opacity=".25"/></linearGradient>' +
+    '<clipPath id="window"><path d="' + inner + '"/></clipPath>' +
+    (moving && name === "gallery" ? '<linearGradient id="gallery-glint"><stop stop-color="#ffe4af" stop-opacity="0"/><stop offset=".5" stop-color="#ffe4af" stop-opacity=".58"/><stop offset="1" stop-color="#ffe4af" stop-opacity="0"/></linearGradient><clipPath id="gallery-pictures"><path d="M49 8h30v24H49zm34 5h26v17H83z"/></clipPath>' : "") + (moving ? liveHousingDefs[name] ?? "" : "") + "</defs>" +
+    '<path d="' + outline + '" fill="url(#frame)" stroke="' + edge + '" stroke-width="1.15"/>' +
+    '<path d="' + inner + '" fill="#1a2434"/>' +
+    '<g clip-path="url(#window)"><g opacity=".8" transform="translate(24 4)">' + scene +
+    (moving && name === 'gallery' ? '<g clip-path="url(#gallery-pictures)"><path d="M33 5h17l-8 30H25z" fill="url(#gallery-glint)">' + moveBadgeLayer(82,0,'2.6s') + '</path></g>' : '') + (moving ? liveCityHousing[name] ?? '' : '') + '</g>' +
+    '<rect x="7" y="10" width="136" height="31" fill="url(#glass)"/>' +
+    '<path d="M37 13H132M40 37h89" stroke="' + edge + '" stroke-opacity=".31" stroke-width=".8"/></g>' +
+    '<path d="' + inner + '" fill="none" stroke="' + edge + '" stroke-opacity=".68" stroke-width=".85"/>' +
+    '<path d="M7 33L14 38H36M42 8H132L142 17" fill="none" stroke="' + edge + '" stroke-opacity=".55" stroke-width=".7"/>' +
+    '<path d="M136 22h3m-3 3h3m-3 3h3" stroke="' + edge + '" stroke-opacity=".68" stroke-width=".75"/></svg>';
+}
 const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserveAspectRatio="none" aria-hidden="true" focusable="false">
   <path class="city-roof-rim" d="M5 64V37H2V25H7V17H20V11H28V17H38V8H51V14H61V17H166V12H176V6H188V13H197V17H211V27H217V43H212V64Z"/>
   <path class="city-roof-inset" d="M10 59V39M10 20H207M207 39V59H10"/>
@@ -15,6 +181,7 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <style>
+  /* The loading plate uses no extra scene, fonts, textures or network requests. */
   #city-loading {
     position: fixed; inset: 0; z-index: 105; display: grid; place-items: center;
     padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
@@ -75,10 +242,11 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     z-index: 100;
   }
 
+
   #debug { width: 290px; }
   #debug>summary { cursor: pointer; user-select: none; }
 
-  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair,
+  :is(#city-debug-button-example > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button, .city-button-sample) {
     min-height: 2.65rem; padding: .48rem .85rem;
@@ -92,7 +260,7 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     font-weight: var(--city-look-weight, 600); line-height: 1.25;
     letter-spacing: var(--city-look-tracking, normal); text-transform: var(--city-look-case, none);
   }
-  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair,
+  :is(#city-debug-button-example > summary, #leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button):hover {
     background-color: var(--city-look-hover, #303a47);
@@ -104,15 +272,33 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   }
 
   #city-settings { display: flex; flex-direction: column; align-items: flex-end; width: max-content; }
+  #city-settings[hidden], #city-walk-hud[hidden], #city-walk-exit[hidden], #city-walk-action[hidden], #city-walk-capture[hidden], #city-walk-reticle[hidden] { display: none !important; }
+  #city-walk-hud {
+    position: fixed; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 1040;
+    left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem);
+    display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; justify-content: center;
+    background: #101c28ed; border: 1px solid #577180; box-shadow: inset 0 0 0 3px #263643, 0 6px 24px #0005;
+    color: #e3edf5; border-radius: .45rem; padding: .5rem .8rem; font-size: .86rem;
+  }
+  #city-walk-hud strong { color: #a4d8cf; }
+  #city-walk-reticle { position: fixed; z-index: 1038; left: 50%; top: 50%; width: 6px; height: 6px;
+    transform: translate(-50%,-50%); border: 1px solid #d1edf0; border-radius: 50%;
+    box-shadow: 0 0 0 1px #10202b; pointer-events: none; }
+  #city-walk-action { font-weight: 600; }
+  #city-walk-start { width: 100%; text-align: left; }
+  #city-walk-status:empty { display: none; }
+  #city-settings-panel-experiment { margin-bottom: 0; }
+  .city-settings-panel { max-height: min(80vh, 42rem); overflow-y: auto; }
+  @media (hover: none) and (pointer: coarse) { #city-settings-panel-experiment { display: none; } }
   :is(#city-settings, #city-debug-button-example) > summary {
     display: flex; align-items: center; gap: .55rem;
     width: max-content; cursor: pointer; user-select: none; list-style: none;
   }
   :is(#city-settings, #city-debug-button-example) > summary::-webkit-details-marker { display: none; }
-  :is(#city-settings, #city-debug-button-example) > summary svg, .city-button-sample svg {
+  #city-debug-button-example > summary svg, .city-button-sample svg {
     width: 1rem; height: 1rem; flex: none; color: var(--city-look-icon, #b8c5d5);
   }
-  :is(#city-settings, #city-debug-button-example) .city-look-icon:not([data-look="console"]) { display: none; }
+  #city-debug-button-example .city-look-icon:not([data-look="console"]) { display: none; }
   body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example .city-look-icon { display: none; }
   body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example [data-look="plate"] { display: block; }
   body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example .city-look-icon { display: none; }
@@ -186,22 +372,98 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px);
   }
   :is(#city-settings, #city-debug-button-example)[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+
+  #city-settings > summary {
+    position: relative; isolation: isolate;
+    max-width: 100%; min-height: 4.5rem; padding: .65rem .9rem .65rem 1.25rem;
+    box-sizing: border-box;
+    color: #f0f3f6;
+    font: 700 1rem/1.2 system-ui, sans-serif;
+    text-shadow: 0 1px 3px #080a0e, 0 0 5px #080a0e;
+  }
+  #city-settings > summary::after { flex: none; color: #b7c3cf; }
+  .city-settings-housing, .city-settings-wheel {
+    position: absolute; z-index: -1;
+    overflow: visible;
+    pointer-events: none;
+    filter: drop-shadow(0 3px 2px #05080cbb);
+  }
+  .city-settings-housing {
+    inset: 0 0 0 1.85rem;
+    width: calc(100% - 1.85rem); height: 100%;
+  }
+  .city-settings-wheel {
+    left: 0; top: 50%; transform: translateY(-50%);
+    width: 4.5rem; height: 4.5rem;
+  }
+  .city-settings-rim {
+    fill: url(#city-settings-steel);
+    stroke: #8b98a6; stroke-width: 1.4px;
+    stroke-linejoin: round; vector-effect: non-scaling-stroke;
+    transition: stroke .18s ease;
+  }
+  #city-settings > summary:hover .city-settings-rim,
+  #city-settings[open] .city-settings-rim {
+    stroke: #d3dde6;
+  }
+  .city-settings-gear {
+    width: 2rem; height: 2rem; flex: none;
+    margin-right: .9rem;
+    color: #d5dee6; fill: currentColor;
+    filter: drop-shadow(0 1px 2px #0a0c12);
+    transition: color .18s ease;
+  }
+  #city-settings > summary:is(:hover, :focus-visible) .city-settings-gear { color: #f3f7fa; }
+  .city-settings-ring, .city-settings-pinion { transform-box: fill-box; transform-origin: center; }
+  .city-settings-train { fill: #a7b9c9; fill-opacity: .38; stroke: #b7c8d6; stroke-opacity: .22; }
+  @media (prefers-reduced-motion: no-preference) {
+    .city-settings-ring, .city-settings-pinion {
+      animation: city-setting-spin var(--gear-period, 8s) linear infinite paused;
+      animation-direction: var(--gear-direction, normal);
+    }
+    #city-settings > summary:is(:hover, :focus-visible) :is(.city-settings-ring, .city-settings-pinion) {
+      animation-play-state: running;
+    }
+  }
+  @keyframes city-setting-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) {
+    .city-settings-rim, .city-settings-gear { transition: none; }
+  }
+
   .city-settings-panel {
-    box-sizing: border-box; width: min(19rem, calc(100vw - 2rem)); margin-top: .55rem;
-    display: grid; gap: .52rem;
-    padding: .95rem 1rem; border: 1px solid #8496ae60; border-radius: .85rem;
-    background: #181f2a; color: #eef2f8; box-shadow: 0 5px 18px #080b1580;
+    position: relative; box-sizing: border-box; width: min(21rem, calc(100vw - 2rem)); margin-top: .5rem;
+    max-height: calc(100dvh - 11rem); overflow: auto;
+    display: grid; gap: .67rem; padding: 1.3rem .85rem .85rem;
+    border: 1px solid #798895; border-radius: .52rem;
+    background: repeating-linear-gradient(165deg,#fff1 0 1px,#fff0 1px 5px),
+      linear-gradient(155deg,#3b4754,#1d2732 37%,#151f2a);
+    color: #eef2f8; box-shadow: inset 0 0 0 3px #111922, inset 0 0 0 4px #536273, 0 6px 22px #080b159c;
     font-family: system-ui, sans-serif;
   }
   #city-settings:not([open]) .city-settings-panel { display: none; }
-  .city-settings-panel label { font-weight: 650; color: #eef2f8; }
-  .city-settings-panel p { margin: 0; color: #cbd2df; font-size: .82rem; line-height: 1.45; }
-  .city-settings-panel select {
-    min-height: 2.65rem; border: 1px solid #8496ae75; border-radius: .55rem;
-    padding: .35rem .65rem; background: #242d3a; color: #eef2f8; color-scheme: dark;
+  .city-settings-panel::before {
+    content: ""; position: absolute; top: .44rem; left: .65rem; right: .65rem; height: .58rem;
+    background: radial-gradient(circle,#b3bec6 0 .11rem,#141e2a .12rem .19rem,#0000 .2rem) left center / .6rem .58rem no-repeat,
+      radial-gradient(circle,#b3bec6 0 .11rem,#141e2a .12rem .19rem,#0000 .2rem) right center / .6rem .58rem no-repeat,
+      repeating-linear-gradient(90deg,#0d1620 0 3px,#66798a 3px 4px,#0000 4px 7px) center / 3.2rem .25rem no-repeat;
+    pointer-events: none;
   }
-  .city-settings-panel select:focus-visible { outline: 2px solid #a6cafe; outline-offset: 2px; }
-
+  .city-settings-module {
+    min-width: 0; margin: 0; padding: .6rem .7rem .68rem; display: grid; gap: .52rem;
+    border: 1px solid #6f8191; border-radius: .28rem; background: linear-gradient(180deg,#1d2934,#17212d);
+    box-shadow: inset 0 1px 2px #0e1620,inset 0 -1px #ffffff18;
+  }
+  .city-settings-module legend {
+    float: none; width: auto; margin: 0; padding: .1rem .42rem; color: #e4edf4;
+    font: 700 .74rem/1.3 ui-monospace,Consolas,monospace; letter-spacing: .035em;
+    background: #293744; border: 1px solid #667d8c; border-radius: .2rem;
+  }
+  .city-settings-module legend::before {
+    content: ""; display: inline-block; vertical-align: .13em; width: .32rem; height: .32rem; margin-right: .38rem;
+    background: #b4e7cd; border-radius: 50%; box-shadow: 0 0 .42rem #9cd6be9c;
+  }
+  .city-settings-panel p { margin: 0; color: #cbd5e0; font-size: .79rem; line-height: 1.45; }
+  .city-settings-panel p:empty { display: none; }
   .city-settings-sort-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .38rem; }
   .city-settings-panel :is(select,.city-settings-sort-direction) {
     min-width: 0; min-height: 2.52rem; border: 1px solid #8799a6; border-radius: .24rem; padding: .35rem .55rem;
@@ -239,6 +501,8 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   #city-project-sort:focus-visible { outline: 2px solid #b1dbf3; outline-offset: 2px; }
   .city-settings-sort-direction[aria-pressed="true"] { box-shadow: inset 0 1px #e4f2ff28,inset 0 -3px #968057; }
   .city-settings-sort-direction:disabled { opacity: .46; }
+  .city-settings-panel :is(select,.city-settings-sort-direction):focus-visible { outline: 2px solid #b1dbf3; outline-offset: 2px; }
+
   #debug>.card-body {
     max-height: calc(100dvh - 10rem);
     overflow-y: auto;
@@ -260,8 +524,130 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0;
   }
   .city-exhibit-fullscreen .city-exhibit-enlarged { max-height: calc(100dvh - 8rem); }
-  .city-review-fullscreen .city-exhibit-dialog-body { max-width: 760px; margin: min(8vh,3rem) auto; }
-  .city-review-fullscreen .city-exhibit-review { font-size: clamp(1.05rem,3.8vw,1.4rem); line-height: 1.55; }
+  .city-photo-fullscreen {
+    --gallery-gold: #bb8b52; --gallery-ink: #190f18;
+    padding: clamp(.55rem,2vw,1.25rem); color: #ffe4bb;
+    background: radial-gradient(ellipse at 50% 25%,#493137 0,transparent 58%),
+      repeating-linear-gradient(90deg,transparent 0 15px,#bc895a12 15px 16px,#0b060d50 16px 21px),
+      linear-gradient(160deg,#1d1723,#15101b 56%,#211925);
+  }
+  .city-photo-fullscreen .city-exhibit-dialog-body { position: relative; z-index: 1; pointer-events: none; }
+  .city-photo-fullscreen .city-exhibit-dialog-body > * { pointer-events: auto; }
+  .city-exhibit-dialog .city-media-close {
+    display: grid; place-items: center;
+    position: absolute; z-index: 2; inset: .82rem .85rem auto auto; width: 2.45rem; height: 2.45rem; padding: 0;
+    border: 1px solid #bc8c55; border-radius: .18rem; color: #ffe3b4; background: linear-gradient(155deg,#4c3325,#241922);
+    font: 1.65rem/1 Georgia,serif; box-shadow: inset 0 0 0 2px #1a1117,0 4px 8px #0b070d;
+  }
+  .city-media-close svg { position: absolute; inset: 0; width: 1.15rem; height: 1.15rem; margin: auto; display: block; pointer-events: none; }
+  .city-media-close { appearance: none; cursor: pointer; }
+  .city-photo-fullscreen .city-media-close:hover { background: #59382c; color: #fff0cb; }
+  .city-photo-fullscreen .city-exhibit-dialog-body::before {
+    content: ''; pointer-events: none; position: absolute; z-index: 2; top: .82rem; left: 50%; translate: -50% 0;
+    width: clamp(5rem,15vw,15rem); height: .37rem; border-radius: 2px;
+    background: linear-gradient(#84603e,#fbc886 48%,#ffe4b2 72%,#734924);
+    box-shadow: 0 .45rem 1.25rem .22rem #f7a94c59, 0 1px 3px #100a14;
+  }
+  @media (max-width: 480px) { .city-photo-fullscreen .city-exhibit-dialog-body::before { display:none; } }
+  .city-photo-fullscreen h2 {
+    justify-self: start; padding: .36rem .9rem; border: 1px solid var(--gallery-gold); border-radius: .2rem;
+    background: linear-gradient(150deg,#453021,#1c141b); box-shadow: inset 0 0 0 2px #19131a;
+    font: 600 clamp(.78rem,2vw,1.1rem)/1.2 Georgia,serif; letter-spacing: .09em; text-transform: uppercase;
+  }
+  .city-photo-fullscreen .city-exhibit-pager {
+    justify-self: center; gap: .75rem; min-height: 2.45rem; padding: .12rem .34rem;
+    border: 1px solid #aa7e52; border-radius: .28rem; background: linear-gradient(160deg,#3b2b29,#211721);
+    color: #ffdfad; box-shadow: inset 0 0 0 2px #1c1419, 0 4px 11px #09070e80;
+    font-variant-numeric: tabular-nums;
+  }
+  .city-photo-fullscreen .city-exhibit-pager:empty { display: none; }
+  .city-photo-fullscreen .city-exhibit-pager > button {
+    border: 1px solid #cb955d88; border-radius: .18rem; background: #261b22; color: #ffe1af;
+    min-width: 2.5rem; min-height: 1.9rem; padding: .12rem .5rem; line-height: 1; font-size: 1.15rem;
+  }
+  .city-photo-fullscreen .city-exhibit-pager > button:hover { background: #573d2b; }
+  .city-photo-side {
+    position: absolute; width: clamp(5rem,10vw,11rem); pointer-events: none;
+    height: min(27vh,16rem); top: 50%; translate: 0 -50%; border: 3px double #a8754d;
+    opacity: .63; box-shadow: 0 .45rem .9rem #0d0812, inset 0 0 1.2rem #100916, 0 -2rem 3.4rem #ffac552c;
+  }
+  .city-photo-side:not(:empty) { height: auto; aspect-ratio: 4/3; background: #100d18; }
+  .city-photo-side img, .city-photo-side canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; filter: brightness(.78) saturate(.85); }
+  .city-photo-side--previous {
+    left: 3%; rotate: -1.5deg;
+    background: repeating-linear-gradient(145deg,transparent 0 17px,#cb78672b 17px 19px,transparent 19px 25px),
+      linear-gradient(154deg,#211b2b 28%,#633439 29% 42%,#9f594c 43% 57%,#3d2837 58%);
+  }
+  .city-photo-side--next {
+    right: 3%; rotate: 1.5deg;
+    background: radial-gradient(circle at 70% 22%,#e0ad8e 0 9%,transparent 9.5%),
+      repeating-linear-gradient(90deg,transparent 0 13%,#a17a882d 13% 17%), linear-gradient(166deg,#373048 49%,#806278 50% 54%,#222539 55%);
+  }
+  @media (max-width: 780px), (max-height: 520px) {
+    .city-photo-side { display: none; }
+  }
+  .city-photo-fullscreen .city-exhibit-dialog-body {
+    height: 100%; grid-template: 2.8rem minmax(0,1fr) 2.8rem / minmax(0,1fr); align-items: center;
+    gap: clamp(.3rem,1.2vh,.85rem);
+  }
+  .city-photo-stage {
+    position: relative; min-width: 0; min-height: 0; height: 100%; width: min(72vw,111rem); justify-self: center;
+    display: grid; place-items: center; overflow: hidden; color: #ffe3b6;
+    border: clamp(3px,.55vw,8px) ridge #bd8a55; border-radius: .16rem;
+    background: #100d18; box-shadow: 0 .7rem 2rem #0a070f, 0 -1.35rem 3rem #ffaa4328;
+  }
+  @media (max-width: 780px), (max-height: 520px) { .city-photo-stage { width: 100%; } }
+  .city-photo-stage .city-exhibit-enlarged {
+    position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; object-fit: contain; object-position: center;
+  }
+  .city-review-fullscreen { background: radial-gradient(ellipse at 50% 30%,#123c53,#101d30 58%,#0b1424); color: #e9f6fc; }
+  .city-review-fullscreen :is(a,button):focus-visible, .city-about-card :is(a,button):focus-visible, .city-billboard-dialog :is(a,button):focus-visible { outline-color: #b7d5e5; }
+  .city-review-fullscreen .city-media-close { background: #162e47; border-color: #6094b4; color: #d3efff; }
+  .city-review-fullscreen .city-exhibit-dialog-body {
+    position: relative; z-index: 1; height: 100%; width: min(100%,46rem); margin: auto;
+    grid-template-rows: auto minmax(0,1fr) auto; gap: .75rem; align-items: start;
+  }
+  .city-review-fullscreen h2 {
+    justify-self: center; margin: 0; padding: .5rem .85rem; border: 1px solid #649cb766; border-radius: .65rem;
+    background: #132d44; box-shadow: inset 0 1px #cfedff25, 0 4px 12px #080f1c60;
+    font: 660 clamp(1rem,3vw,1.2rem)/1.2 system-ui; letter-spacing: .035em;
+  }
+  .city-review-stream { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding: clamp(.35rem,1.5vw,.9rem) clamp(.5rem,2vw,1.35rem); scrollbar-color: #5a8aa8 #13253a; }
+  .city-review-stream:focus-visible { outline: 1px solid #9dcfec; outline-offset: -2px; border-radius: .5rem; }
+  .city-review-list { display: grid; gap: .95rem; list-style: none; padding: .3rem .55rem; margin: 0; }
+  .city-review-bubble {
+    box-sizing: border-box; position: relative; justify-self: start; width: min(87%,36rem);
+    padding: .8rem 1rem; border: 1px solid #5592bb9c; border-radius: .9rem .9rem .9rem .2rem;
+    background: linear-gradient(145deg,#203f58,#192d44); box-shadow: 0 .45rem .9rem #0a162870;
+  }
+  .city-review-bubble:nth-child(even) { justify-self: end; border-radius: .9rem .9rem .2rem .9rem;
+    background: linear-gradient(145deg,#254967,#203653); }
+  .city-review-bubble strong { display: block; color: #a7dcf8; margin-bottom: .28rem; overflow-wrap: anywhere; }
+  .city-review-fullscreen .city-exhibit-review { margin: 0; font-size: clamp(.98rem,2.1vw,1.16rem); line-height: 1.55; }
+  .city-review-stream:has(.city-review-empty) { display: grid; place-items: center; }
+  .city-review-empty { margin: 0; padding: .85rem 1.1rem;
+    background: #1a344c; border: 1px solid #426b88; border-radius: .85rem; text-align:center; }
+  .city-review-wall { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .city-review-wall span {
+    position: absolute; width: clamp(3rem,12vw,11rem); height: clamp(1.3rem,5vh,2.7rem);
+    opacity: .46; border: 1px solid #4f87ab; border-radius: .85rem .85rem .85rem .1rem;
+    background: repeating-linear-gradient(0deg,#77bcde80 0 1px,transparent 1px 5px) 25% 52% / 49% 11px no-repeat,
+      linear-gradient(155deg,#274d6f,#19344e); box-shadow: 0 0 2rem #143e55;
+  }
+  .city-review-wall span:nth-child(1) { left: 4%; top: 21%; }
+  .city-review-wall span:nth-child(2) { left: 1%; top: 39%; width: 9vw; }
+  .city-review-wall span:nth-child(3) { left: 5%; top: 60%; }
+  .city-review-wall span:nth-child(4) { right: 3%; top: 29%; }
+  .city-review-wall span:nth-child(5) { right: 6%; top: 49%; width: 8vw; }
+  .city-review-wall span:nth-child(6) { right: 2%; top: 72%; }
+  .city-review-wall span:nth-child(n+4) { border-radius: .85rem .85rem .1rem .85rem; }
+  .city-review-fullscreen .city-exhibit-pager > :is(a,button) { color: #e2f5ff; background: #214864; border-color: #6094b4; }
+  .city-review-fullscreen .city-exhibit-pager > :is(a,button):hover { background: #2a5978; }
+  .city-review-fullscreen .city-exhibit-form { max-height: 35dvh; overflow-y: auto; }
+  @media (max-width: 900px) { .city-review-wall { display: none; } }
+  @media (max-width: 600px) { .city-review-bubble { width: 95%; } }
   .city-exhibit-dialog-body { display: grid; gap: .85rem; }
   .city-exhibit-dialog h2 { font-size: 1.24rem; margin: 0 6rem 0 0; }
   .city-exhibit-close { position: absolute; top: .65rem; right: .75rem; }
@@ -275,23 +661,166 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   .city-project-info-body { padding: .6rem; }
   .city-project-info-body header { display: grid; gap: .55rem; justify-items: start; }
   .city-project-info-body dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; margin: 0; }
-  .city-project-info-body dt { color: #ebc786; }
+  .city-project-info-body dt { color: #bec9e2; }
   .city-project-info-body dd { margin: 0; }
-  .city-project-archive { border: 1px solid #e7bf7c; color: #ffe1a1; padding: .2rem .55rem; border-radius: .3rem; }
+  .city-project-archive { border: 1px solid #7e8da7; color: #d3ddf2; padding: .2rem .55rem; border-radius: .3rem; }
   .city-project-info-links { display: flex; gap: .4rem; flex-wrap: wrap; }
+  .city-about-card {
+    border: 2px solid #72839c; border-radius: .38rem;
+    background: linear-gradient(145deg,#2c303b,#191e29 52%,#202532);
+    box-shadow: inset 0 0 0 3px #131723,inset 0 0 0 4px #54627d,0 16px 48px #080c18a8;
+  }
+  .city-about-card .city-project-info-body { padding: clamp(.85rem,3vw,2rem); gap: 1.05rem; }
+  .city-about-card header { border-bottom: 1px solid #8195bd66; padding: 0 min(8.5rem,25vw) .82rem 0; }
+  .city-about-card .city-about-kicker {
+    margin: 0; color: #bec9e2; font: 700 .75rem/1.3 ui-monospace,Consolas,monospace;
+    letter-spacing: .1em; text-transform: uppercase;
+  }
+  .city-about-card h2 {
+    margin: 0; color: #f1f4fb; overflow-wrap: anywhere;
+    font: 700 clamp(1.48rem,4vw,2.38rem)/1.07 Georgia,'Times New Roman',serif;
+  }
+  .city-about-card .city-project-archive {
+    background: #29364b; color: #d9e4f8;
+    font: 650 .76rem/1.3 ui-monospace,Consolas,monospace; letter-spacing: .04em;
+  }
+  .city-about-card dl { padding: .58rem .72rem; background: #151a2577; border-left: 2px solid #788aa9; }
+  .city-about-card dl dt { font: 650 .78rem/1.55 ui-monospace,Consolas,monospace; }
+  .city-about-card dl dd { align-self: center; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .city-about-card .city-about-description { color: #e9e9eb; font: 400 1rem/1.68 system-ui,sans-serif; margin: 0; }
   .city-billboard-links { position: fixed; top: 50%; left: .75rem; z-index: 101; background: #192431; padding: .5rem .75rem; border-radius: .3rem; }
   .city-contact-access { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 99; }
   .city-contact-access[hidden] { display: none; }
-  .city-billboard-dialog { padding: clamp(1rem, 3vw, 2rem); }
+  @media (max-width: 600px) {
+    #leave-building { margin-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)) !important; }
+    .city-contact-access { bottom: calc(4.65rem + env(safe-area-inset-bottom, 0px)); }
+  }
+  .city-billboard-dialog { padding: clamp(.85rem, 3vw, 2rem); background: radial-gradient(ellipse at center,#1c303c,#111722 70%); }
+  .city-billboard-dialog[open] {
+    display: grid; grid-template-rows: 2.4rem auto 2.4rem; align-content: center; justify-items: center;
+    gap: clamp(.35rem,1.5vh,1rem);
+  }
   .city-billboard-dialog::backdrop { background: #080b14e6; }
-  .city-billboard-body { display: grid; justify-items: start; gap: .75rem; }
-  .city-billboard-body img { display: block; max-width: 100%; max-height: 52dvh; object-fit: contain; }
+  .city-billboard-body {
+    --city-billboard-accent: #a6cfc4; grid-row: 2; position: relative; isolation: isolate; overflow: auto;
+    display: grid; grid-template-columns: minmax(0,1fr); align-items: center; gap: clamp(.65rem,3vw,2.4rem);
+    box-sizing: border-box; width: min(100%,65rem); min-height: min(48dvh,23rem); max-height: calc(100dvh - 8rem);
+    padding: clamp(1rem,4vw,3.3rem); color: #fff6e8; background: #132431;
+    border: 1px solid #b7a48180; border-radius: .65rem; box-shadow: 0 1.3rem 3.8rem #080b14b5;
+  }
+  .city-billboard-body.city-billboard-has-icon { grid-template-columns: minmax(0,1fr) clamp(3.2rem,22%,12rem); }
+  .city-billboard-backdrop, .city-billboard-body::before { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  .city-billboard-backdrop { display: block; object-fit: cover; }
+  .city-billboard-body::before { content: ''; z-index: 0; background: linear-gradient(90deg,#09121cf4,#09121cd8 61%,#09121c5e); }
+  .city-billboard-copy, .city-billboard-icon { position: relative; z-index: 1; }
+  .city-billboard-copy { display: grid; justify-items: start; gap: clamp(.55rem,1.7vh,1rem); overflow-wrap: anywhere; }
+  .city-billboard-copy::before { content: ''; background: var(--city-billboard-accent); width: 2.65rem; height: .23rem; border-radius: 2px; }
+  .city-billboard-body h2 { margin: 0; font: 800 clamp(1.25rem,4.1vw,3rem)/1.07 system-ui,sans-serif; text-wrap: balance; }
+  .city-billboard-body p { margin: 0; color: #e8f0f3; font-size: clamp(.88rem,1.65vw,1.18rem); line-height: 1.48; }
+  .city-billboard-icon { display: block; width: 100%; max-height: 29dvh; object-fit: contain; filter: drop-shadow(0 .3rem .6rem #080b14a0); }
+  .city-billboard-body .city-billboard-cta { color: #17222b; background: var(--city-billboard-accent); font-weight: 720; border: 1px solid transparent; text-align: left; }
+  .city-billboard-body .city-billboard-cta::after { content: ' ›'; margin-inline-start: .35rem; }
+  .city-billboard-body .city-billboard-cta:hover { filter: brightness(1.13); }
+  .city-billboard-dialog > .city-billboard-pager { grid-row: 3; align-self: center; }
   .city-banner-action[hidden], .city-billboard-body img[hidden] { display: none; }
   .city-billboard-pager { display: flex; align-items: center; gap: .5rem; }
+  /* Each control shows the place or object it leads to; the settings mechanism remains unique. */
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a) {
+    --city-action-light: #bdd9ec;
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: .4rem; min-height: 2.8rem; padding: .48rem 1rem .48rem .68rem;
+    color: #f8fafc; font-weight: 650; line-height: 1.24;
+    border: 1px solid transparent; border-radius: var(--city-action-radius, .4rem);
+    background: transparent; box-shadow: none; isolation: isolate; overflow: visible;
+    text-shadow: 0 1px 3px #010507, 0 0 4px #010507;
+  }
+  .city-control:not(.city-exhibit-close, .city-contact-access) { position: relative; }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a)::after {
+    content: ""; position: absolute; inset: -.14rem -.15rem; z-index: -1;
+    background: var(--city-action-housing, none) center / 100% 100% no-repeat;
+    filter: drop-shadow(0 3px 2px #05080cab);
+    pointer-events: none;
+  }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a)::before {
+    content: ""; flex: none; position: relative; z-index: 1;
+    width: var(--city-badge-width, 2.45rem); height: var(--city-badge-height, 2.65rem);
+    margin: -.62rem 0 -.62rem -.38rem;
+    inset-block-start: var(--city-badge-rest, -.03rem);
+    background: var(--city-action-badge, none) center / contain no-repeat;
+    filter: drop-shadow(0 1px 1px #0a1018) drop-shadow(0 2px 2px #05080cc4);
+    pointer-events: none;
+  }
+  .city-interior-stair { --city-badge-rest: -.23rem; --city-badge-height: 2.9rem; }
+  .city-control--gallery { --city-badge-motion: city-badge-frame; --city-badge-rest: -.2rem; --city-badge-height: 2.85rem; }
+  .city-control--about { --city-badge-rest: -.08rem; }
+  #leave-building { --city-badge-rest: -.2rem; --city-badge-height: 2.9rem; }
+  :is(.city-exhibit-close, .city-control--close) { --city-badge-motion: city-badge-door; }
+  .city-control--channel { --city-badge-motion: city-badge-screen; }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a):not(:disabled):is(:hover, :focus-visible)::before {
+      animation: var(--city-badge-motion, none) 1.25s ease-in-out infinite;
+      background-image: var(--city-action-badge-live, var(--city-action-badge, none));
+    }
+    :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a):not(:disabled):is(:hover, :focus-visible)::after {
+      background-image: var(--city-action-housing-live, var(--city-action-housing, none));
+    }
+  }
+
+  @keyframes city-badge-frame { 0%, 100% { transform: none; } 50% { transform: translateY(-4px) rotate(-8deg); } }
+
+  @keyframes city-badge-door { 0%, 100% { transform: none; } 50% { transform: perspective(64px) rotateY(-29deg); } }
+  @keyframes city-badge-screen { 0%, 100% { transform: none; } 50% { transform: translateY(-2px) scale(1.09); } }
+  @media (max-width: 600px) {
+    :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a)::before {
+      width: 2rem; height: 2.35rem; margin-inline-start: -.3rem;
+    }
+  }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a):is(:hover, :focus-visible) {
+    color: white; border-color: transparent; background: transparent; box-shadow: none;
+  }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a):is(:hover, :focus-visible)::after {
+    filter: brightness(1.24) drop-shadow(0 3px 2px #05080cab);
+  }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a):focus-visible {
+    outline: 2px solid var(--city-action-light); outline-offset: 3px;
+  }
+  :is(.city-interior-stair, #leave-building, .city-exhibit-close, .city-control):is(button,a)[hidden] { display: none; }
+  .city-interior-stair { --city-action-light: #c6f7e7; --city-action-radius: .25rem .65rem .25rem .25rem; }
+  .city-control--gallery {
+    --city-action-light: #ffe4ae; --city-action-radius: .15rem;
+  }
+  .city-control--about { --city-action-light: #e0f0ff; }
+  #leave-building { --city-action-light: #f0debd; --city-action-radius: .65rem .4rem .3rem .3rem; }
+  :is(.city-exhibit-close, .city-control--close) { --city-action-light: #ffded4; }
+  .city-control--channel { --city-action-light: #ffe0db; --city-action-radius: .65rem; }
+  .city-control--reviews { --city-action-light: #cfefed; }
+  .city-control--links { --city-action-light: #ffdda4; --city-badge-rest: -.15rem; min-width: 7rem; }
+  <% const actionSelectors = {
+    stairs: '.city-interior-stair', gallery: '.city-control--gallery', about: '.city-control--about',
+    city: '#leave-building', close: ':is(.city-exhibit-close, .city-control--close)',
+    channel: '.city-control--channel', reviews: '.city-control--reviews', links: '.city-control--links'
+  }; for (const [name, [scene]] of Object.entries(cityActionArt)) { %>
+  <%- actionSelectors[name] %> {
+    --city-action-housing: url("data:image/svg+xml,<%- encodeURIComponent(cityActionHousing(name, scene)) %>");
+    --city-action-housing-live: url("data:image/svg+xml,<%- encodeURIComponent(cityActionHousing(name, scene, true)) %>");
+    --city-action-badge: <%- cityActionSvg('0 0 39 43', liveCityBadges[name]?.(false) ?? cityActionBadges[name]) %>;
+    <% if (liveCityBadges[name]) { %>
+    --city-action-badge-live: <%- cityActionSvg('0 0 39 43', liveCityBadges[name](true)) %>;
+    <% } %>
+  }
+  <% } %>
   .city-billboard-links:not(:focus-within) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
   @media (max-width: 600px) {
     .city-exhibit-controls { bottom: 3.9rem; width: max-content; max-width: calc(100vw - 1rem); flex-wrap: wrap; justify-content: center; }
-    .city-interior-stair { bottom: 8.5rem; }
+    #city-interior-controls {
+      position: fixed; z-index: 99; left: 50%; transform: translateX(-50%);
+      bottom: calc(4.65rem + env(safe-area-inset-bottom, 0px)); width: min(calc(100vw - 1rem), 32rem);
+      display: flex; flex-direction: column; align-items: center; gap: .45rem; pointer-events: none;
+    }
+    #city-interior-controls > :is(.city-interior-stair, .city-exhibit-controls) {
+      position: relative; inset: auto; transform: none; max-width: 100%; pointer-events: auto;
+    }
+    #city-interior-controls > .city-interior-stair { order: -1; }
   }
 </style>
 
@@ -493,27 +1022,58 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   </div>
 </div>
 
-
 <%# Back to city control added with ChatGPT assistance. %>
 <button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
         id="leave-building" hidden><%= __("Back to city") %></button>
 
+<div id="city-interior-controls"></div>
+
 <details id="city-settings">
   <summary>
-    <% for (const look of cityButtonLooks) { %>
-      <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
-    <% } %>
+    <svg class="city-settings-housing" viewBox="0 0 152 72" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="city-settings-steel" x2="0" y2="1">
+          <stop stop-color="#637180"/>
+          <stop offset=".26" stop-color="#333d48"/>
+          <stop offset=".72" stop-color="#1b222a"/>
+          <stop offset="1" stop-color="#42505e"/>
+        </linearGradient>
+      </defs>
+      <path class="city-settings-rim" d="M20 13H136L150 25V47L136 59H20Z"/>
+      <path d="M26 18H134L145 27V45L134 54H26Z" fill="#172029" stroke="#677482"/>
+      <g class="city-settings-train" fill-rule="evenodd">
+        <path class="city-settings-pinion" style="--gear-period: 3.2s"
+              d="<%= settingsCog(56, 35, 12, 12.5, 15) %>M61 35a5 5 0 1 0-10 0 5 5 0 1 0 10 0Z"/>
+        <path class="city-settings-pinion" style="--gear-period: 2.67s; --gear-direction: reverse"
+              d="<%= settingsCog(80, 41, 10, 10.1, 12.5) %>M84 41a4 4 0 1 0-8 0 4 4 0 1 0 8 0Z"/>
+        <path class="city-settings-pinion" style="--gear-period: 2.13s"
+              d="<%= settingsCog(98, 31, 8, 8, 10) %>M101 31a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z"/>
+      </g>
+      <path d="M86 49h43l6-5M91 23h39l5 4" fill="none" stroke="#708193" stroke-opacity=".65"/>
+    </svg>
+    <svg class="city-settings-wheel" viewBox="0 0 72 72" aria-hidden="true" focusable="false">
+      <circle cx="36" cy="36" r="26" fill="#1e2832" stroke="#8998a7"/>
+      <g class="city-settings-ring" style="--gear-direction: reverse">
+        <path class="city-settings-rim" fill-rule="evenodd" d="<%= settingsRingPath %>"/>
+        <circle cx="36" cy="36" r="27" fill="none" stroke="#b8c5d0" stroke-opacity=".48" stroke-dasharray="2 5"/>
+      </g>
+      <circle cx="36" cy="36" r="19" fill="none" stroke="#526372"/>
+    </svg>
+    <svg class="city-settings-gear" viewBox="0 1 24 24" aria-hidden="true" focusable="false">
+      <path fill-rule="evenodd" d="<%= settingsGearPath %>"/>
+    </svg>
     <span><%= __("Settings") %></span>
   </summary>
   <div class="city-settings-panel">
-    <label for="city-public-quality"><%= __("City graphics quality") %></label>
-    <select id="city-public-quality" aria-describedby="city-quality-help">
-      <option value="auto"><%= __("City automatic quality") %></option>
-      <option value="economy"><%= __("City economy quality") %></option>
-      <option value="maximum"><%= __("City maximum quality") %></option>
-    </select>
-    <p id="city-quality-help"><%= __("City quality help") %></p>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-public-quality"><%= __("City graphics quality") %></label></legend>
+      <select id="city-public-quality" aria-describedby="city-quality-help">
+        <option value="auto"><%= __("City automatic quality") %></option>
+        <option value="economy"><%= __("City economy quality") %></option>
+        <option value="maximum"><%= __("City maximum quality") %></option>
+      </select>
+      <p id="city-quality-help"><%= __("City quality help") %></p>
+    </fieldset>
     <fieldset class="city-settings-module">
       <legend><label for="city-project-sort"><%= __("City: Sort by") %></label></legend>
       <div class="city-settings-sort-row">
@@ -533,8 +1093,39 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
       </div>
       <p id="city-project-sort-status" role="status" aria-live="polite"></p>
     </fieldset>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-photo-view"><%= __("City screenshots and reviews") %></label></legend>
+      <select id="city-photo-view" data-focus-unavailable="<%= __("City camera unavailable") %>">
+        <option value="auto" selected><%= __("City automatic quality") %></option>
+        <option value="scene"><%= __("City camera approach") %></option>
+        <option value="fullscreen"><%= __("City fullscreen view") %></option>
+      </select>
+    </fieldset>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-transition-speed"><%= __("City transition speed") %></label></legend>
+      <select id="city-transition-speed" aria-describedby="city-transition-speed-help">
+        <option value="1" selected><%= __("City transition normal") %></option>
+        <option value="1.5"><%= __("City transition faster") %></option>
+        <option value="2"><%= __("City transition fastest") %></option>
+      </select>
+      <p id="city-transition-speed-help"><%= __("City transition speed help") %></p>
+    </fieldset>
+    <fieldset id="city-settings-panel-experiment" class="city-settings-module">
+      <legend><%= __("City walk experiments") %></legend>
+      <button id="city-walk-start" type="button" class="btn btn-sm btn-outline-light" aria-describedby="city-walk-help" disabled><%= __("City walk start") %></button>
+      <p id="city-walk-help"><%= __("City walk help") %></p>
+      <p id="city-walk-status" role="status" data-unavailable="<%= __("City walk unavailable") %>"></p>
+    </fieldset>
   </div>
 </details>
+<div id="city-walk-hud" hidden>
+  <strong><%= __("City walk start") %></strong>
+  <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
+  <button type="button" id="city-walk-action" class="btn btn-sm btn-info" hidden></button>
+  <button type="button" id="city-walk-capture" class="btn btn-sm btn-outline-light" hidden></button>
+  <button type="button" id="city-walk-exit" class="btn btn-sm btn-outline-light"><%= __("Back to city") %></button>
+</div>
+<span id="city-walk-reticle" aria-hidden="true" hidden></span>
 
 <details id="debug" class="card shadow" hidden open>
   <summary class="card-header fw-semibold">
@@ -571,14 +1162,6 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
         <p class="small mt-2 mb-0"><%= __("City button comparison note") %></p>
       </details>
     </fieldset>
-    <label class="d-grid gap-1">
-      <span><%= __("City screenshots and reviews") %></span>
-      <select id="city-photo-view" class="form-select form-select-sm">
-        <option value="auto" selected><%= __("City automatic quality") %></option>
-        <option value="scene"><%= __("City camera approach") %></option>
-        <option value="fullscreen"><%= __("City fullscreen view") %></option>
-      </select>
-    </label>
     <section>
       <dl class="row small mb-0">
         <dt class="col-7">FPS</dt>

@@ -229,7 +229,42 @@ describe('Project interior streaming', function () {
             asset.scene.traverse(o=>assert(!o.userData.media_for && !o.isLight,stem));
         }
     });
-    it('waits outside, cancels cleanly, and keeps content until the return flight ends', async () => {
+    it('layers the window preview over the incoming detail without replacing materials or facade', async () => {
+        const [T,{prepareInteriorHandoff,interiorApproachBlend}]=await Promise.all([
+            import('three'), import(area+'project-interior-handoff.mjs'),
+        ]);
+        const facade=new T.Group(), preview=new T.Group(), room=new T.Group();
+        facade.add(preview,room);
+        const proxy=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());
+        const solid=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());
+        const glass=new T.Mesh(new T.BoxGeometry(),new T.MeshPhysicalMaterial({transparent:true,opacity:.45}));
+        solid.castShadow=true;
+        preview.add(proxy); room.add(solid,glass);
+        const handoff=prepareInteriorHandoff(room,preview);
+        handoff.update(0);
+        assert.equal(room.visible,false);
+        assert.equal(proxy.material.opacity,1);
+        assert.equal(solid.material.alphaHash,true);
+        assert.equal(solid.material.transparent,false);
+        assert.equal(glass.material.alphaHash,false);
+        const blend=interiorApproachBlend(60,55,.8);
+        assert(blend > 0 && blend < 1);
+        handoff.update(blend);
+        assert(room.visible && preview.visible && facade.visible);
+        assert(solid.material.opacity > 0 && solid.material.opacity < 1);
+        assert(proxy.material.opacity < 1 && proxy.material.opacity > 0);
+        assert(glass.material.opacity > 0 && glass.material.opacity < .45);
+        assert.equal(solid.castShadow,false);
+        handoff.update(interiorApproachBlend(60,55,.93));
+        assert(room.visible && !preview.visible);
+        assert.equal(solid.castShadow,true);
+        assert.equal(glass.material.opacity,.45);
+        handoff.update(0);
+        handoff.restorePreview();
+        assert(!room.visible && preview.visible);
+        assert.equal(proxy.material.opacity,1);
+    });
+    it('waits outside, cancels cleanly, and runs the same handoff in both directions', async () => {
         const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);
         const original=global.window; global.window=new EventTarget();
         const canvas=Object.assign(new EventTarget(),{style:{}});
@@ -241,6 +276,8 @@ describe('Project interior streaming', function () {
         const points=[new T.Vector3(0,0,-1),new T.Vector3(0,0,-3),new T.Vector3(0,0,-5)];
         try {
             let resolve, released=0;
+            const blend=[];
+            const prepare=()=>({update: value=>blend.push(value), release:()=>released++});
             const pending=new Promise(r=>resolve=r);
             assert(controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
             assert(!controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
@@ -248,19 +285,34 @@ describe('Project interior streaming', function () {
             assert.equal(cam.position.z,0);
             back.dispatchEvent(new Event('click'));
             assert(controller.isOverview);
-            resolve(()=>released++); await waiting();
+            resolve(prepare()); await waiting();
+            assert.deepEqual(blend,[]);
             assert.equal(released,1);
-            assert(controller.enterBuildingWhenReady(...points,async()=>()=>released++,assert.fail,lava.id));
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
             await waiting();
             assert.equal(controller.interiorBuildingId,undefined);
+            controller.update(.3);
+            const partial=blend.at(-1);
+            assert(partial > 0 && partial < 1);
+            back.dispatchEvent(new Event('click'));
+            controller.update(0);
+            assert.equal(blend.at(-1),partial,'reversal has no visual jump');
+            controller.update(2);
+            assert.equal(released,2);
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
+            await waiting();
             controller.update(2);
             assert.equal(controller.interiorBuildingId,lava.id);
+            assert.equal(blend.at(-1),1);
             back.dispatchEvent(new Event('click'));
             assert.equal(controller.interiorBuildingId,undefined);
-            assert.equal(released,1);
+            assert.equal(released,2);
+            controller.update(.5);
+            assert(blend.at(-1) > 0 && blend.at(-1) < 1);
             controller.update(2);
             assert(controller.isOverview);
-            assert.equal(released,2);
+            assert.equal(blend.at(-1),0);
+            assert.equal(released,3);
         } finally { if(original===undefined) delete global.window; else global.window=original; }
     });
 });

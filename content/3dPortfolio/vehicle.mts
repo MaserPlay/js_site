@@ -22,6 +22,8 @@ export type VehicleSpawnDataId = VehicleSpawnData & {id:string}
 const SEGMENT_END_TOLERANCE_METRES = 1e-8;
 
 export class VehicleActor extends Actor<VehicleSpawnData> {
+    private readonly streetPoint = new THREE.Vector3();
+    private readonly streetInverse = new THREE.Quaternion();
     private readonly upAxis = new THREE.Vector3(0, 1, 0);
     private readonly targetRotation = new THREE.Quaternion();
     private readonly pathBasis = new THREE.Matrix4();
@@ -99,7 +101,38 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
         return this._totalDistanceMetres;
     }
 
-    update(delta: DeltaTime): void {
+    blocksStreetFoot(x: number, y: number, z: number, from?: THREE.Vector3): boolean {
+        if ((x-this.position.x)**2+(z-this.position.z)**2 > 144 || Math.abs(this.position.y-y) > 3) return false;
+        const box = this.spawnData.localBounds;
+        const scale = this.transform.scale;
+        this.streetInverse.copy(this.quaternion).invert();
+        const penetration = (px: number, py: number, pz: number) => {
+            const p=this.streetPoint.set(px,py+.55,pz).sub(this.position).applyQuaternion(this.streetInverse).divide(scale);
+            if (p.y < box.min.y-.5 || p.y > box.max.y+.4) return -1;
+            return Math.min(p.x-box.min.x,box.max.x-p.x,p.z-box.min.z,box.max.z-p.z)+.28;
+        };
+        const next=penetration(x,y,z);
+        // An overlapping spawn never traps the visitor: movement out is allowed.
+        return next > 0 && (!from || next >= penetration(from.x,from.y,from.z)-1e-5);
+    }
+
+    private streetStoppingDistance(visitor: THREE.Vector3): number {
+        const dx=this.edgeEndPos.x-this.edgeStartPos.x, dz=this.edgeEndPos.z-this.edgeStartPos.z;
+        const flat=Math.hypot(dx,dz);
+        if (flat < 1e-6 || Math.abs(this.position.y-visitor.y)>3) return Infinity;
+        const vx=visitor.x-this.position.x, vz=visitor.z-this.position.z;
+        const forward=(vx*dx+vz*dz)/flat;
+        if (forward < -this.rearOverhangMetres || forward > 18) return Infinity;
+        const local=this.spawnData.localBounds;
+        const side=(vx*-dz+vz*dx)/flat;
+        if (side < local.min.x*this.transform.scale.x-.40 || side > local.max.x*this.transform.scale.x+.40) return Infinity;
+        const grade=(this.edgeEndPos.y-this.edgeStartPos.y)/flat;
+        if (Math.abs(this.position.y+grade*forward-visitor.y) > .85) return Infinity;
+        const remaining=Math.hypot(dx,dz,this.edgeEndPos.y-this.edgeStartPos.y);
+        return Math.max(0,forward*(remaining/flat)-this.frontOverhangMetres-.6);
+    }
+
+    update(delta: DeltaTime, streetVisitor?: THREE.Vector3): void {
         if (delta <= 0) return;
         if (this.waitingAtRouteEnd) {
             if (this.manager.canRecycleVehicle?.(this) !== false) this.manager.removeVehicle(this);
@@ -150,6 +183,11 @@ export class VehicleActor extends Actor<VehicleSpawnData> {
             }
         }
 
+        if (streetVisitor) {
+            const gap = this.streetStoppingDistance(streetVisitor);
+            availableDistance = Math.min(availableDistance,gap);
+            targetSpeed = Math.min(targetSpeed,Math.sqrt(2*braking*gap));
+        }
         const speedChange = THREE.MathUtils.clamp(
             targetSpeed - this.speed, -braking * delta, acceleration * delta,
         );

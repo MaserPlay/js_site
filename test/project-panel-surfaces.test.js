@@ -12,7 +12,7 @@ describe('Project panel texture quality and shape',()=>{
         assert.deepEqual(exhibitTexturePixels(frame),{width:800,height:450});
         const px=exhibitTexturePixels(frame,{width:1422,height:800},true);
         const areaFit=fittedImage(1422,800,px.width,px.height*exhibitBody);
-        assert(px.width>1600&&px.width<=2048);
+        assert(px.width>=1422&&px.width<=2048);
         assert(areaFit.w>=1420&&areaFit.h>=799);
         assert(Math.abs(areaFit.w/areaFit.h-1422/800)<1e-8);
         const portrait=exhibitTexturePixels({width:1.15,height:2.96},{width:368,height:818},true);

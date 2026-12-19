@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OverviewCollision } from './overview-collision.mjs';
+import { interiorApproachBlend } from './project-interior-handoff.mjs';
+import { CityStreetWalk, streetEyeHeight, type StreetOccupied } from './city-street-walk.mjs';
+import type { RoomWalkSpace } from './city-room-walk.mjs';
 
 const defaultPanArea = new THREE.Box3(
     new THREE.Vector3(-12, 2, -110),
@@ -17,6 +20,7 @@ const pitchLimit = Math.PI / 2 - 0.01;
 
 type CameraMode =
     | { kind: 'overview' }
+    | { kind: 'street'; walk: CityStreetWalk; forward: number; right: number; sprint: boolean }
     | {
         kind: 'transition';
         elapsed: number;
@@ -28,10 +32,13 @@ type CameraMode =
     }
     | { kind: 'interior' };
 
+type PreparedInterior = { update: (blend: number) => void; release: () => void; walkSpace?: RoomWalkSpace };
+
 export class CityCameraController {
     private mode: CameraMode = { kind: 'overview' };
+    private transitionSpeed = 1;
     private pendingEntry?: symbol;
-    private releaseInterior?: () => void;
+    private preparedInterior?: PreparedInterior;
     private projectRoom?: string;
     private readonly roomReady = new Map<string, Set<() => void>>();
     private roomExit?: () => boolean;
@@ -56,7 +63,9 @@ export class CityCameraController {
     private overview?: {
         target: THREE.Vector3;
         rotation: THREE.Quaternion;
-        path: THREE.CatmullRomCurve3;
+        path: THREE.Curve<THREE.Vector3>;
+        distance: number;
+        doorwayDistance: number;
         duration: number;
     };
     private drag?: { id: number; x: number; y: number };
@@ -65,6 +74,11 @@ export class CityCameraController {
     private readonly panTarget = new THREE.Vector3();
     private readonly panCorrection = new THREE.Vector3();
     private overviewCollision?: OverviewCollision;
+    private streetReturn?: Extract<CameraMode, {kind:'street'}>;
+    private roomSpace?: RoomWalkSpace;
+    private freeRoom?: { walk:CityStreetWalk; forward:number; right:number; sprint:boolean };
+    private streetOccupied?: StreetOccupied;
+    private streetBlocked: () => boolean = () => false;
 
     constructor(
         private readonly camera: THREE.PerspectiveCamera,
@@ -75,7 +89,7 @@ export class CityCameraController {
         this.orbit.addEventListener('change', () => this.constrainPan());
 
         this.canvas.addEventListener('pointerdown', (event) => {
-            if (this.mode.kind !== 'interior' || this.roomWalk || this.exhibitReturn || !event.isPrimary || event.button !== 0) return;
+            if (this.mode.kind !== 'interior' || this.freeRoom || this.roomWalk || this.exhibitReturn || !event.isPrimary || event.button !== 0) return;
             this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
             this.canvas.setPointerCapture(event.pointerId);
             this.canvas.style.cursor = 'grabbing';
@@ -106,12 +120,17 @@ export class CityCameraController {
                 event.preventDefault();
                 return;
             }
-            if (event.key === 'Escape' && !event.defaultPrevented && !this.isOverview &&
+            if (event.key === 'Escape' && !event.defaultPrevented && !this.isOverview && (!this.isWalkingStreet || this.pendingEntry !== undefined) &&
                 !(typeof document !== 'undefined' && document.querySelector('dialog[open]'))) {
                 this.leaveBuilding();
                 event.preventDefault();
             }
         });
+    }
+
+    /** The visitor's tempo affects scripted camera motion, not orbit controls. */
+    setTransitionSpeed(speed: number): void {
+        this.transitionSpeed = speed === 1.5 || speed === 2 ? speed : 1;
     }
 
     setPanArea(data: unknown): boolean {
@@ -132,8 +151,76 @@ export class CityCameraController {
         this.orbit.target.copy(this.panTarget);
     }
 
-    setOverviewCollision(collision: OverviewCollision): void {
+    setOverviewCollision(collision: OverviewCollision, streetBlocked?: () => boolean, streetOccupied?: StreetOccupied): void {
         this.overviewCollision = collision;
+        if (streetBlocked) this.streetBlocked = streetBlocked;
+        this.streetOccupied = streetOccupied;
+    }
+
+    get isWalkingStreet(): boolean { return this.mode.kind === 'street'; }
+    get canInteractStreet(): boolean { return this.isWalkingStreet && !this.pendingEntry && !this.photoOverlay; }
+    get streetFootPosition(): THREE.Vector3 | undefined { return this.mode.kind === 'street' ? this.mode.walk.feet : undefined; }
+
+    startStreetWalk(): boolean {
+        const terrain = this.overviewCollision;
+        if (!this.canInteractOverview || !terrain || this.streetBlocked()) return false;
+        const heading = new THREE.Vector3(0,0,-1).applyQuaternion(this.camera.quaternion);
+        const yaw = heading.x ** 2 + heading.z ** 2 > 1e-5 ? Math.atan2(-heading.x,-heading.z) : 0;
+        const walk = CityStreetWalk.start(this.panArea.clone(), terrain.streetGround.bind(terrain), this.orbit.target, yaw, this.streetOccupied);
+        if (!walk) return false;
+        this.mode = {kind:'street',walk,forward:0,right:0,sprint:false};
+        this.orbit.enabled = false;
+        this.update(0);
+        return true;
+    }
+
+    get isFreeRoom(): boolean { return this.mode.kind === 'interior' && this.freeRoom !== undefined; }
+    get canDriveFirstPerson(): boolean {
+        return this.canInteractStreet || (this.isFreeRoom && !this.walkingInside && !this.exhibitReturn && !this.photoOverlay);
+    }
+
+    driveStreetWalk(forward: number, right: number, sprint = false): void {
+        const walk = this.mode.kind === 'street' ? this.mode : this.freeRoom;
+        if (!walk) return;
+        walk.forward = forward;
+        walk.right = right;
+        walk.sprint = sprint;
+    }
+
+    lookStreetWalk(dx: number, dy: number): void {
+        if (!this.canDriveFirstPerson) return;
+        const movement = this.mode.kind === 'street' ? this.mode : this.freeRoom;
+        movement?.walk.turn(dx,dy);
+    }
+
+    leaveFirstPersonRoom(): void {
+        if (this.isFreeRoom) this.leaveBuilding();
+    }
+
+    private syncFreeRoom(): void {
+        const space = this.roomSpace;
+        if (!this.streetReturn || !space) return;
+        this.freeRoom = undefined;
+        const eye=this.camera.position.clone();
+        const groundY=eye.y-space.eyeHeight;
+        this.look.setFromQuaternion(this.camera.quaternion,'YXZ');
+        const walk=CityStreetWalk.start(space.bounds, (x,z,low,high) =>
+            space.ground(x,z,Math.max(low,groundY-.43),Math.min(high,groundY+.43)),
+            eye,this.look.y);
+        // Give movement the room's real sampler after choosing a start on the correct floor.
+        if (walk) {
+            walk.useGround(space.ground);
+            walk.pitch=this.look.x;
+            this.freeRoom={walk,forward:0,right:0,sprint:false};
+        }
+    }
+
+    stopStreetWalk(): void {
+        if (!this.isWalkingStreet) return;
+        this.mode = {kind:'overview'};
+        this.orbit.enabled = true;
+        this.canvas.style.cursor = 'default';
+        this.update(0);
     }
 
     get isOverview() {
@@ -150,6 +237,11 @@ export class CityCameraController {
 
     get interiorBuildingId(): string | undefined {
         return this.isInsideBuilding ? this.projectRoom : undefined;
+    }
+
+    get activeRoomLighting(): { id: string; strength: number } | undefined {
+        if (!this.projectRoom) return;
+        return { id: this.projectRoom, strength: this.approachBlend() };
     }
 
     onRoomReady(id: string, callback: () => void): () => void {
@@ -207,6 +299,7 @@ export class CityCameraController {
         this.moveExhibitCamera(saved.position,saved.rotation,saved.fov,()=>{
             this.exhibitReturn=undefined;
             if (this.mode.kind === 'overview') this.orbit.enabled = true;
+            this.syncFreeRoom();
             this.canvas.style.cursor=this.mode.kind === 'overview' ? 'default' : 'grab';
             saved.closed();
         },saved.waypoints.slice().reverse());
@@ -236,7 +329,9 @@ export class CityCameraController {
         this.drag = undefined;
         const path = new THREE.CurvePath<THREE.Vector3>();
         let current = this.camera.position.clone();
-        for (const point of points) {
+        const connector = this.isFreeRoom ? this.roomSpace?.route(current,points[0]) : [];
+        if (!connector) return false;
+        for (const point of [...connector,...points]) {
             if (point.distanceToSquared(current) < 1e-8) continue;
             path.add(new THREE.LineCurve3(current, point));
             current = point;
@@ -253,16 +348,16 @@ export class CityCameraController {
 
     /** Do not start the flight until the entrance has a rendered interior. */
     enterBuildingWhenReady(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3,
-        prepare: () => Promise<() => void>, onError: (error: unknown) => void, buildingId?: string): boolean {
-        if (!this.canInteractOverview) return false;
+        prepare: () => Promise<PreparedInterior>, onError: (error: unknown) => void, buildingId?: string): boolean {
+        if (!this.canInteractOverview && !this.canInteractStreet) return false;
         const ticket = this.pendingEntry = Symbol();
         this.canvas.style.cursor = 'progress';
         if (this.backButton) this.backButton.hidden = false;
-        void Promise.resolve().then(prepare).then(release => {
-            if (this.pendingEntry !== ticket) { release(); return; }
+        void Promise.resolve().then(prepare).then(interior => {
+            if (this.pendingEntry !== ticket) { interior.release(); return; }
             this.pendingEntry = undefined;
-            if (this.enterBuilding(doorway, arrival, lookAt, buildingId)) this.releaseInterior = release;
-            else { release(); this.resetWaitingForInterior(); }
+            if (this.enterBuilding(doorway, arrival, lookAt, buildingId)) this.preparedInterior = interior;
+            else { interior.release(); this.resetWaitingForInterior(); }
         }, error => {
             if (this.pendingEntry !== ticket) return;
             this.resetWaitingForInterior();
@@ -277,8 +372,9 @@ export class CityCameraController {
         if (this.backButton) this.backButton.hidden = true;
     }
 
-    enterBuilding(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3, buildingId?: string): boolean {
-        if (!this.canInteractOverview || ![doorway, arrival, lookAt].every(
+    enterBuilding(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3, buildingId?: string,
+        walkSpace?: RoomWalkSpace): boolean {
+        if ((!this.canInteractOverview && !this.canInteractStreet) || ![doorway, arrival, lookAt].every(
             point => [point.x, point.y, point.z].every(Number.isFinite)
         ) || arrival.distanceToSquared(lookAt) < 1e-8) return false;
 
@@ -289,11 +385,24 @@ export class CityCameraController {
             points.push(doorway);
         }
         points.push(arrival);
-        const path = new THREE.CatmullRomCurve3(points);
+        const street = this.mode.kind === 'street' ? this.mode : undefined;
+        const curve = new THREE.CatmullRomCurve3(points);
+        const path: THREE.Curve<THREE.Vector3> = street
+            ? new THREE.CurvePath<THREE.Vector3>() : curve;
+        if (path instanceof THREE.CurvePath) {
+            for (let i=1; i<points.length; i++) path.add(new THREE.LineCurve3(points[i-1],points[i]));
+        }
         const rotation = this.camera.quaternion.clone();
-        const duration = THREE.MathUtils.clamp(path.getLength() / 32, 0.75, 1.7);
+        const distance = path.getLength();
+        const doorwayDistance = points.length === 3
+            ? (street ? position.distanceTo(doorway) : curve.getLengths()[Math.floor(curve.arcLengthDivisions/2)])
+            : (doorway.distanceToSquared(position) < 1e-8 ? 0 : distance);
+        const duration = street ? THREE.MathUtils.clamp(distance / 4, .75, 2.3)
+            : THREE.MathUtils.clamp(distance / 32, .75, 1.7);
+        this.streetReturn = street && { ...street, forward:0, right:0, sprint:false };
+        this.roomSpace = walkSpace;
         this.projectRoom = buildingId;
-        this.overview = { path, rotation, duration, target: this.orbit.target.clone() };
+        this.overview = { path, distance, doorwayDistance, rotation, duration, target: this.orbit.target.clone() };
         this.mode = {
             kind: 'transition',
             elapsed: 0,
@@ -313,7 +422,14 @@ export class CityCameraController {
 
     update(delta: number) {
         const mode = this.mode;
-        if (mode.kind === 'overview' && !this.exhibitReturn) {
+        const transitionDelta = Math.max(0, delta) * this.transitionSpeed;
+        if (mode.kind === 'street') {
+            if (this.canInteractStreet) mode.walk.move(mode.forward,mode.right,delta,mode.sprint);
+            this.camera.position.copy(mode.walk.feet);
+            this.camera.position.y += streetEyeHeight;
+            this.look.set(mode.walk.pitch,mode.walk.yaw,0,'YXZ');
+            this.camera.quaternion.setFromEuler(this.look);
+        } else if (mode.kind === 'overview' && !this.exhibitReturn) {
             this.orbit.update(delta);
             const view = this.orbit.object;
             if (this.overviewCollision) {
@@ -329,7 +445,7 @@ export class CityCameraController {
             }
         } else if (this.exhibitMotion) {
             const motion = this.exhibitMotion;
-            motion.elapsed += Math.max(0,delta);
+            motion.elapsed += transitionDelta;
             const progress = THREE.MathUtils.smoothstep(motion.elapsed / motion.duration,0,1);
             if(motion.route) motion.route.getPoint(progress,this.camera.position);
             else this.camera.position.lerpVectors(motion.fromPosition,motion.toPosition,progress);
@@ -347,13 +463,14 @@ export class CityCameraController {
             }
         } else if (mode.kind === 'interior' && this.roomWalk) {
             const walk = this.roomWalk;
-            walk.elapsed += Math.max(0,delta);
+            walk.elapsed += transitionDelta;
             const progress = THREE.MathUtils.smoothstep(walk.elapsed / walk.duration,0,1);
             walk.path.getPoint(progress,this.camera.position);
             this.camera.quaternion.slerpQuaternions(walk.from,walk.to,progress);
             if (progress === 1) {
                 this.look.setFromQuaternion(this.camera.quaternion,'YXZ');
                 this.roomWalk = undefined;
+                this.syncFreeRoom();
                 walk.arrived();
                 if (this.leaveAfterWalk) {
                     this.leaveAfterWalk = false;
@@ -361,32 +478,53 @@ export class CityCameraController {
                 }
             }
         } else if (mode.kind === 'transition' && this.overview) {
-            mode.elapsed += delta;
+            mode.elapsed += transitionDelta;
             const eased = this.transitionProgress(mode);
             this.overview.path.getPointAt(
                 THREE.MathUtils.lerp(mode.start, mode.end, eased), this.camera.position
             );
             this.camera.quaternion.slerpQuaternions(mode.from, mode.to, eased);
+            this.preparedInterior?.update(this.approachBlend());
             if (eased < 1) return;
 
             if (mode.end === 1) {
                 this.look.setFromQuaternion(this.camera.quaternion, 'YXZ');
                 this.mode = { kind: 'interior' };
+                this.roomSpace ??= this.preparedInterior?.walkSpace;
+                this.syncFreeRoom();
                 this.canvas.style.cursor = 'grab';
                 if (this.projectRoom) this.roomReady.get(this.projectRoom)?.forEach(listener => listener());
             } else {
                 this.orbit.target.copy(this.overview.target);
                 this.overview = undefined;
-                this.mode = { kind: 'overview' };
-                this.releaseInterior?.();
-                this.releaseInterior = undefined;
+                const street = this.streetReturn;
+                this.streetReturn = undefined;
+                this.roomSpace = undefined;
+                this.freeRoom = undefined;
+                this.mode = street ?? { kind: 'overview' };
+                this.preparedInterior?.release();
+                this.preparedInterior = undefined;
                 this.projectRoom = undefined;
                 this.roomExit = undefined;
                 this.leaveAfterWalk = false;
-                this.orbit.enabled = true;
-                this.orbit.update();
+                this.orbit.enabled = !street;
+                if (!street) this.orbit.update();
             }
+        } else if (this.isFreeRoom && this.freeRoom && this.roomSpace) {
+            const movement = this.freeRoom;
+            if (this.canDriveFirstPerson) movement.walk.move(movement.forward,movement.right,delta,movement.sprint,true);
+            this.camera.position.copy(movement.walk.feet);
+            this.camera.position.y += this.roomSpace.eyeHeight;
+            this.look.set(movement.walk.pitch,movement.walk.yaw,0,'YXZ');
+            this.camera.quaternion.setFromEuler(this.look);
         }
+    }
+
+    private approachBlend(): number {
+        if (this.mode.kind === 'interior') return 1;
+        if (this.mode.kind !== 'transition' || !this.overview) return 0;
+        const progress = THREE.MathUtils.lerp(this.mode.start, this.mode.end, this.transitionProgress(this.mode));
+        return interiorApproachBlend(this.overview.distance, this.overview.doorwayDistance, progress);
     }
 
     private transitionProgress(mode: Extract<CameraMode, { kind: 'transition' }>) {
@@ -397,10 +535,15 @@ export class CityCameraController {
         if (this.pendingEntry) { this.resetWaitingForInterior(); return; }
         const saved = this.overview;
         const mode = this.mode;
-        if (!saved || mode.kind === 'overview' || (mode.kind === 'transition' && mode.end === 0)) return;
+        if (!saved || mode.kind === 'overview' || mode.kind === 'street' || (mode.kind === 'transition' && mode.end === 0)) return;
         if (mode.kind === 'interior') {
             // Restore the exact viewing pose before reversing the surveyed stairs or doorway route.
             if (this.walkingInside || this.closeExhibitFocus() || this.roomExit?.()) { this.leaveAfterWalk = true; return; }
+            const entry=this.roomSpace?.entryPose;
+            if (this.freeRoom && entry && Math.hypot(this.camera.position.x-entry.x,this.camera.position.z-entry.z) > .50) {
+                if (this.moveWithinRoom([entry,entry],entry.clone().add(new THREE.Vector3(0,0,-1)),()=>{})) this.leaveAfterWalk = true;
+                return;
+            }
         }
 
         if (this.drag && this.canvas.hasPointerCapture(this.drag.id)) {

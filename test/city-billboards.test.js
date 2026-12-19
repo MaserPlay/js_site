@@ -67,7 +67,17 @@ describe('City billboards', () => {
     it('keeps the larger panel proportional to its artwork', () => {
         const { width, height } = banner.billboardPanel;
         assert.equal(width, 6.8);
-        assert.ok(Math.abs(width / height - 672 / 360) < 1e-10);
+        assert.ok(Math.abs(width / height - 672 / 402) < 1e-10);
+    });
+
+    it('fits a longer illustrated announcement above the action without shrinking the type', () => {
+        const context = { measureText: text => ({width:text.length * 11.6}) };
+        const card = { title:'Привет!', button:'Подробнее', link:'https://maserplay.ru/',
+            description:'Рад видеть тебя на моём сайте! Здесь я рассказываю о своих играх, движке и других проектах. Заходи посмотреть, чем я занят и как всё устроено. Если что-то заинтересовало, дай знать в отзывах, мне будет приятно. Хорошего дня!' };
+        const layout = banner.billboardCopyLayout(context, card, true);
+        assert.ok(layout.body.length > 4);
+        assert.equal(layout.body.join(' '), card.description);
+        assert.ok(layout.start + (layout.body.length-1)*layout.step < layout.actionTop - 12);
     });
 
     it('keeps the posts and panel edges separated from both roads and marked walking paths', () => {

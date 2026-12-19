@@ -12,7 +12,7 @@ export const billboardSites = [
 ] as const;
 const origin = 'https://maserplay.ru';
 const framePadding = .16;
-const canvasWidth = 672, canvasHeight = 360;
+const canvasWidth = 672, canvasHeight = 402;
 const billboardWidth = 6.8; // Largest round size with room at all four surveyed setbacks.
 export const billboardPanel = { width: billboardWidth, height: billboardWidth * canvasHeight / canvasWidth, bottom: 1.58 } as const;
 const { width: faceWidth, height: faceHeight, bottom } = billboardPanel;
@@ -58,7 +58,7 @@ export function cityBannerFeed(payload: unknown): BoardFeed[] {
             link: trustedURL(row.linkUrl),
             image: trustedURL(row.image, true),
             background: trustedURL(row.backgroundImage, true),
-            accent: row.type === 'YouTube' ? '#ffa58f' : '#f2ce86',
+            accent: row.type === 'YouTube' ? '#ffa58f' : '#a6cfc4',
         }];
     }).sort((a,b) => a.order - b.order);
 }
@@ -88,6 +88,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, max: n
         const joined = line ? line + ' ' + word : word;
         if (line && ctx.measureText(joined).width > width) {
             if (lines.length === max - 1) {
+                while (line.length && ctx.measureText(line + '…').width > width) line = line.slice(0,-1).trimEnd();
                 lines.push(line + '…');
                 return lines;
             }
@@ -97,6 +98,20 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, max: n
     }
     if (line) lines.push(line);
     return lines;
+}
+
+export function billboardCopyLayout(ctx: CanvasRenderingContext2D, card: BannerCard, hasArt: boolean) {
+    const titleWidth = hasArt ? 445 : canvasWidth-72;
+    ctx.font = '700 41px system-ui';
+    const title = wrap(ctx,card.title,titleWidth,2);
+    const bodyWidth = hasArt ? 450 : canvasWidth-72;
+    const start = 137 + (title.length-1)*47, step = 27;
+    const hasAction = Boolean(card.link && card.button);
+    const actionTop = canvasHeight - 60;
+    const lastBaseline = hasAction ? actionTop - 20 : canvasHeight - 34;
+    ctx.font = '500 22px system-ui';
+    const body = wrap(ctx,card.description,bodyWidth,Math.max(1,Math.floor((lastBaseline-start)/step)+1));
+    return {title,titleWidth,body,bodyWidth,start,step,actionTop,hasAction};
 }
 
 function overlay(ctx: CanvasRenderingContext2D, image: HTMLImageElement,
@@ -177,19 +192,18 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: r
             ctx.fillStyle = shade; ctx.fillRect(0,0,w,h);
             ctx.fillStyle = card.accent; ctx.fillRect(36,37,44,4);
             ctx.textBaseline = 'middle';
+            const layout = billboardCopyLayout(ctx,card,!!art);
             ctx.fillStyle = '#fff6e8'; ctx.font = '700 41px system-ui';
-            const title = wrap(ctx,card.title,art ? 445 : w-72,2);
-            title.forEach((line,i) => ctx.fillText(line,36,82+i*47,art?445:w-72));
+            layout.title.forEach((line,i) => ctx.fillText(line,36,82+i*47,layout.titleWidth));
             ctx.fillStyle = '#eef1f4'; ctx.font = '500 22px system-ui';
-            wrap(ctx,card.description,art?425:w-72,title.length===2?3:4)
-                .forEach((line,i) => ctx.fillText(line,36,140+(title.length-1)*47+i*30,art?425:w-72));
-            if (art) overlay(ctx,art,490,93,145,145,false);
-            if (card.link && card.button) {
+            layout.body.forEach((line,i) => ctx.fillText(line,36,layout.start+i*layout.step,layout.bodyWidth));
+            if (art) overlay(ctx,art,498,96,137,156,false);
+            if (layout.hasAction) {
                 ctx.font = '650 22px system-ui';
                 const pill = Math.min(570,ctx.measureText(card.button).width+61);
                 ctx.fillStyle = card.accent;
-                ctx.beginPath(); ctx.roundRect(36,300,pill,32,8); ctx.fill();
-                ctx.fillStyle = '#17222b'; ctx.fillText(card.button+'   ›',50,317,pill-27);
+                ctx.beginPath(); ctx.roundRect(36,layout.actionTop,pill,32,8); ctx.fill();
+                ctx.fillStyle = '#17222b'; ctx.fillText(card.button+'   ›',50,layout.actionTop+17,pill-27);
             }
             frame.userData.cityBannerArtwork = { image: !!art, background: !!bg };
             texture.needsUpdate = true;
@@ -210,6 +224,7 @@ function makeBoard(site: typeof billboardSites[number], group: T.Group, cards: r
     select(0);
     frame.userData.cityBannerPages = cards.length;
     const interaction = {
+        streetSign: true,
         isHovered: (ray:T.Ray) => pickFace(ray) !== undefined,
         pickDistance: (ray: T.Ray) => pickFace(ray)?.distance,
         onClicked(ray:T.Ray) {

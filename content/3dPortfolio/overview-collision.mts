@@ -1,6 +1,7 @@
 // Overview camera collision developed with ChatGPT assistance.
 import * as THREE from 'three';
 import type { ProjectBuilding } from './buildings.mjs';
+import { streetEyeHeight } from './city-street-walk.mjs';
 
 const clearance = 0.6;
 const down = new THREE.Vector3(0, -1, 0);
@@ -8,17 +9,22 @@ const wallMaterial = /\/\s*(?:urban_wall|identity_wall|civic_wall)(?:\s*\/|$)/i;
 const roadMaterial = /\/\s*(?:road_asphalt|road_sidewalk|road_path)(?:\s*\/|$)/i;
 
 type Surface = { mesh: THREE.Mesh; bounds: THREE.Box3 };
+const promenadeMaterial = /pedestrian stone|exposition.*paving|courtyard pedestrian paving|turning apron asphalt|civic_paving|^CP.*paving$/i;
 
 /** Only the overview uses these world-space colliders. The authored indoor routes do not. */
 export class OverviewCollision {
     private readonly buildings: THREE.Box3[] = [];
     private readonly roads: Surface[] = [];
+    private readonly streetSurfaces: (Surface & { usable: ReadonlySet<number>; solidDeck: boolean })[] = [];
+    private readonly streetHits = new Map<THREE.Object3D,{usable: ReadonlySet<number>; solidDeck: boolean}>();
     private readonly moving: { source: THREE.Box3; expanded: THREE.Box3 }[] = [];
     private readonly raycaster = new THREE.Raycaster();
     private readonly hits: THREE.Intersection[] = [];
     private readonly ray = new THREE.Ray();
     private readonly direction = new THREE.Vector3();
     private readonly hit = new THREE.Vector3();
+    private readonly groundNormal = new THREE.Vector3();
+    private readonly normalMatrix = new THREE.Matrix3();
     private rayTop = 0;
 
     constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[], movable: readonly ProjectBuilding[] = []) {
@@ -40,12 +46,20 @@ export class OverviewCollision {
             if (materials.some(material => wallMaterial.test(material.name))) {
                 this.addBuilding(new THREE.Box3().setFromObject(object));
             }
-            if (materials.some(material => roadMaterial.test(material.name))) {
-                const bounds = new THREE.Box3().setFromObject(object);
-                if (bounds.isEmpty()) return;
+            const road = materials.some(material => roadMaterial.test(material.name));
+            const usable = new Set(materials.flatMap((material,i) =>
+                roadMaterial.test(material.name) || promenadeMaterial.test(material.name) ? [i] : []));
+            if (!usable.size) return;
+            const bounds = new THREE.Box3().setFromObject(object);
+            if (bounds.isEmpty()) return;
+            if (road) {
                 this.roads.push({ mesh: object, bounds });
                 this.rayTop = Math.max(this.rayTop, bounds.max.y + clearance);
             }
+            const solidDeck = /project_promenades|0173.*(?:ArcadeGames|GamesM2023)/i.test(object.name) ||
+                /project access promenade/i.test(object.parent?.name ?? '');
+            this.streetSurfaces.push({mesh:object,bounds,usable,solidDeck});
+            this.streetHits.set(object,{usable,solidDeck});
         });
     }
 
@@ -88,6 +102,35 @@ export class OverviewCollision {
                 }
             }
         }
+    }
+
+    streetGround(x: number, z: number, low: number, high: number): number | undefined {
+        for (const { source, expanded } of this.moving) expanded.copy(source).expandByScalar(clearance);
+        const ceiling = high + .9;
+        this.raycaster.ray.origin.set(x,ceiling,z);
+        this.raycaster.ray.direction.copy(down);
+        this.raycaster.far = ceiling-low;
+        this.hits.length = 0;
+        for (const { mesh, bounds } of this.streetSurfaces) {
+            if (x < bounds.min.x || x > bounds.max.x || z < bounds.min.z || z > bounds.max.z ||
+                ceiling < bounds.min.y || low > bounds.max.y) continue;
+            mesh.raycast(this.raycaster,this.hits);
+        }
+        let surface: number | undefined;
+        for (const hit of this.hits) {
+            const height = hit.point.y;
+            const entry = this.streetHits.get(hit.object);
+            if (!hit.face || !entry?.usable.has(hit.face.materialIndex ?? 0)) continue;
+            this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+            if (this.groundNormal.copy(hit.face.normal).applyNormalMatrix(this.normalMatrix).y < .65) continue;
+            // A lower tile is not walkable under a solid raised entrance deck.
+            if (height > high) { if (entry.solidDeck) return; else continue; }
+            if (surface !== undefined && height <= surface) continue;
+            const blocked = this.buildings.some(box => x >= box.min.x && x <= box.max.x &&
+                z >= box.min.z && z <= box.max.z && box.max.y > height + .15 && box.min.y < height + streetEyeHeight + .15);
+            if (!blocked) surface = height;
+        }
+        return surface;
     }
 
     private moveOutside(bounds: THREE.Box3, target: THREE.Vector3, position: THREE.Vector3): void {

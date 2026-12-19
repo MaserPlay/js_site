@@ -1,4 +1,6 @@
 // Public project metadata, fetched together with the existing screenshot catalog.
+import { paintExhibitFooter } from './project-panel-surfaces.mjs';
+
 const officialSite = 'https://maserplay.ru';
 
 const labels = {
@@ -105,38 +107,42 @@ export function paintProjectInfo(context: CanvasRenderingContext2D, width: numbe
     info: CityProjectInfo, copy: ProjectInfoLabels): void {
     const x = width*.07, usable = width*.86;
     context.fillStyle = '#141d27'; context.fillRect(0,0,width,height);
-    context.fillStyle = '#e7bf7c'; context.fillRect(x,height*.10,Math.min(width*.12,72),Math.max(3,height*.009));
     context.textAlign = 'left'; context.textBaseline = 'middle';
-    const line = (value: string,y: number,fraction: number,weight = '') => {
+    const line = (value: string,y: number,fraction: number,weight = '',family = 'system-ui') => {
         let scale = Math.min(height*fraction,width*fraction*1.25);
-        context.font = weight+scale+'px system-ui';
+        context.font = weight+scale+'px '+family;
         const measured = context.measureText(value).width;
         if (measured > usable) {
             scale *= usable/measured;
-            context.font = weight+scale+'px system-ui';
+            context.font = weight+scale+'px '+family;
         }
         context.fillText(value,x,height*y);
     };
-    context.fillStyle='#e7bf7c';
-    line(info.archived ? copy.about+'  ·  '+copy.archive : copy.about,.19,.075,'600 ');
-    context.fillStyle='#fff9ed'; line(info.name,.33,.13,'700 ');
-    context.fillStyle='#c8d2df';
-    if (info.created) line(copy.created+' · '+info.created,.49,.065);
-    if (info.updated) line(copy.updated+' · '+info.updated,info.created?.length ? .60 : .49,.065);
-    const words = info.description.split(/\s+/).filter(Boolean);
-    const excerpt: string[] = [];
-    context.font = Math.min(height*.07,width*.075)+'px system-ui';
-    let part='';
-    while(words.length && excerpt.length < 2) {
-        const next=words.shift()!;
-        const joined=part ? part+' '+next : next;
-        if (part && context.measureText(joined).width>usable) {
-            excerpt.push(part); part=next;
-        } else part=joined;
-    }
-    if (part && excerpt.length < 2) excerpt.push(part);
-    else if (part) excerpt[1]+='…';
+    context.fillStyle='#b9c5e1';
+    line(info.archived ? copy.about + '  /  ' + copy.archive : copy.about,.085,.052,'700 ','monospace');
+    context.fillStyle='#f0f3fb'; line(info.name,.18,.097,'700 ','Georgia, serif');
     context.fillStyle='#e8edf4';
-    excerpt.forEach((value,i)=>line(value,.74+i*.11,.068));
-    context.fillStyle='#e7bf7c'; line(copy.full+'  ›',.94,.062,'600 ');
+    const maxLines=8, firstLine=.29, lineStep=.077;
+    context.font = Math.min(height*.054,width*.059)+'px system-ui';
+    const words=info.description.split(/\s+/).filter(Boolean);
+    const excerpt:string[]=[];
+    let part='';
+    let consumed=0;
+    for(const word of words) {
+        const joined=part ? part+' '+word : word;
+        if(part && context.measureText(joined).width>usable) {
+            excerpt.push(part);
+            if(excerpt.length===maxLines) break;
+            part=word;
+        } else part=joined;
+        consumed++;
+    }
+    if(part && excerpt.length<maxLines) excerpt.push(part);
+    if(consumed<words.length && excerpt.length) {
+        let last=excerpt[excerpt.length-1];
+        while(last && context.measureText(last+'…').width>usable) last=last.slice(0,-1).trimEnd();
+        excerpt[excerpt.length-1]=last+'…';
+    }
+    excerpt.forEach((value,i)=>context.fillText(value,x,height*(firstLine+i*lineStep),usable));
+    paintExhibitFooter(context,width,height,copy.full,'about');
 }

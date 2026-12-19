@@ -7,11 +7,13 @@ import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
 import { installCityGraphics } from './city-quality.mjs';
 import { installPhotoViewSetting } from './project-exhibits.mjs';
+import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
+import { cityStartupScreen } from './city-startup-screen.mjs';
+import { installCityProjectPress } from './city-project-press.mjs';
+import { installCityStreetWalk, type StreetAction } from './city-street-walk-input.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
-
-import { cityStartupScreen } from './city-startup-screen.mjs';
 
 export class ViewerEvent extends Event {
     constructor(
@@ -71,6 +73,7 @@ export class Viewer extends EventTarget {
             const backButton = document.querySelector<HTMLButtonElement>('#leave-building');
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
             installPhotoViewSetting();
+            installTransitionSpeedSetting(cameraController);
 
             this.context = Object.freeze<RenderContext>({
                 camera,
@@ -114,9 +117,7 @@ export class Viewer extends EventTarget {
                     canvas.style.cursor = "default"
                 }
             })
-            canvas.addEventListener('click', (e) => {
-                if (!cameraController.canInteractOverview) return;
-                const ray = createRay(e)
+            const pick = (ray: THREE.Ray): MouseInteractible | undefined => {
                 let selected: MouseInteractible | undefined;
                 let nearest = Infinity;
                 for (const candidate of this.mouseInteractibles) {
@@ -125,8 +126,23 @@ export class Viewer extends EventTarget {
                         if (distance !== undefined && distance < nearest) { selected = candidate; nearest = distance; }
                     } else if (!selected && candidate.isHovered(ray)) selected = candidate;
                 }
-                selected?.onClicked(ray);
-            })
+                return selected;
+            };
+            installCityProjectPress(canvas, event => {
+                if (!cameraController.canInteractOverview) return;
+                const ray = createRay(event);
+                const selected = pick(ray);
+                if (!selected?.opensOnPress) return;
+                const originalRay = ray.clone();
+                return () => cameraController.canInteractOverview && selected.onClicked(originalRay);
+            });
+            // Billboards retain their existing click action; a building never opens on a trailing click.
+            canvas.addEventListener('click', event => {
+                if (!cameraController.canInteractOverview) return;
+                const ray = createRay(event);
+                const selected = pick(ray);
+                if (selected && !selected.opensOnPress) selected.onClicked(ray);
+            });
 
             // Loading the exported pan bounds added with ChatGPT assistance.
             const panArea = fetchJson<unknown>(setupData.initialCityPackUrl + "/camera-area.json")
@@ -150,6 +166,34 @@ export class Viewer extends EventTarget {
                     console.warn("Could not preflight the city shaders; drawing normally:", error));
             }
 
+            const streetAction = (event?: MouseEvent): StreetAction | undefined => {
+                if (!cameraController.canInteractStreet) return;
+                if (!event) {
+                    let nearest: MouseInteractible | undefined, distance = Infinity;
+                    for (const candidate of this.mouseInteractibles) {
+                        const next = candidate.streetEntranceDistance?.(camera.position);
+                        if (next !== undefined && next < distance) { nearest = candidate; distance = next; }
+                    }
+                    if (nearest) return { kind:'door', activate:() => nearest!.onClicked(this.raycaster.ray) };
+                }
+                let ray: THREE.Ray;
+                if (event) ray = createRay(event);
+                else {
+                    camera.updateMatrixWorld();
+                    this.ndc.set(0,0);
+                    this.raycaster.setFromCamera(this.ndc,camera);
+                    ray = this.raycaster.ray;
+                }
+                const target = pick(ray);
+                if (target?.streetSign && (target.pickDistance?.(ray) ?? Infinity) <= 24) {
+                    const aimed = ray.clone();
+                    return { kind:'sign', activate:() => target.onClicked(aimed) };
+                }
+                if (event && target?.streetEntranceDistance?.(camera.position) !== undefined)
+                    return { kind:'door', activate:() => target.onClicked(ray) };
+            };
+            installCityStreetWalk(cameraController, canvas, streetAction,
+                callback => this.addEventListener('beforeRender', callback));
             const timer = new THREE.Timer();
             timer.connect(document);
 

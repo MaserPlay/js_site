@@ -21,9 +21,10 @@ describe('Project exhibits', function () {
         assert.deepEqual(fittedImage(400,200,100,100),{x:0,y:25,w:100,h:50});
         assert.deepEqual(fittedImage(200,400,100,100),{x:25,y:0,w:50,h:100});
         assert.equal(exhibitAction({x:.1,y:.3},3),0);
-        assert.equal(exhibitAction({x:.1,y:.9},3),-1);
-        assert.equal(exhibitAction({x:.9,y:.9},3),1);
-        assert.equal(exhibitAction({x:.9,y:.9},1),0);
+        assert.equal(exhibitAction({x:.1,y:.87},3),0);
+        assert.equal(exhibitAction({x:.1,y:.95},3),-1);
+        assert.equal(exhibitAction({x:.9,y:.95},3),1);
+        assert.equal(exhibitAction({x:.9,y:.95},1),0);
     });
     it('submits only to the official endpoint and never reads the raw response', async () => {
         const {mayUseOfficialCommentAPI,postOfficialComment}=await import(area+'project-exhibits.mjs');
@@ -51,6 +52,17 @@ describe('Project exhibits', function () {
         const blocked=exhibitView(5,2,1.13,1.6,75,.14);
         assert.equal(blocked.travel,0);
         assert(blocked.fov<unobstructed.fov);
+    });
+    it('measures a tilted screen by its image axes and inherited world scale',async()=>{
+        const T=await import('three');
+        const {exhibitWorldDimensions}=await import(area+'project-panel-surfaces.mjs');
+        const root=new T.Group(); root.position.set(13,2,18); root.scale.set(2,2,2);
+        const panel=new T.Mesh(new T.PlaneGeometry(3,2));
+        panel.geometry.rotateX(-Math.PI/2); panel.rotation.z=.24;
+        root.add(panel);
+        const {width,height}=exhibitWorldDimensions(panel);
+        assert.ok(Math.abs(width-6)<1e-5);
+        assert.ok(Math.abs(height-4)<1e-5);
     });
     it('returns to the exact pose and FOV before leaving the building', async () => {
         const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);

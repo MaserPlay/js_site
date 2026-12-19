@@ -31,8 +31,28 @@ export function cafeBoardAction(count: number, page: number, u: number, v: numbe
 }
 const kinds: Readonly<Record<string, string>> = { TELEGRAM:'Telegram', GITHUB:'GitHub', YOUTUBE:'YouTube', VK:'VK' };
 
+export async function loadCafeLinks(request: typeof fetch = globalThis.fetch): Promise<Link[]> {
+    try {
+        const response = await request('/api/city/links', {credentials:'omit', signal:AbortSignal.timeout(3000)});
+        if (!response.ok) return [];
+        const rows: unknown = await response.json();
+        return Array.isArray(rows) ? rows.filter((row): row is Link =>
+            !!row && typeof row.type === 'string' && /^[A-Z][A-Z_]{1,39}$/.test(row.type) &&
+            typeof row.href === 'string' &&
+            (row.type === 'MAIL' ? /^mailto:[\w.+-]+@[\w.-]+$/.test(row.href) : row.href.startsWith('https://'))) : [];
+    } catch { return []; }
+}
+
+let cafeLinksRequest: Promise<Link[]> | undefined;
+export function prepareCafeLinks(): Promise<Link[]> {
+    return cafeLinksRequest ??= loadCafeLinks().then(links => {
+        if (!links.length) cafeLinksRequest = undefined;
+        return links;
+    });
+}
+
 export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCamera,
-    controller: CityCameraController): (() => void) | undefined {
+    controller: CityCameraController, links: readonly Link[]): (() => void) | undefined {
     let name: string | undefined;
     let aspect = 8.4;
     room.traverse(node => {
@@ -60,14 +80,14 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
 
     const list = document.createElement('button');
     list.type = 'button';
-    list.className = 'btn btn-sm btn-dark city-contact-access';
+    list.className = 'btn btn-sm btn-dark city-contact-access city-control city-control--links';
     list.textContent = label.links ?? 'Links';
     list.hidden = true;
     document.body.append(list);
     const stop = new AbortController();
     const raycaster = new T.Raycaster();
     const pointer = new T.Vector2();
-    let links: Link[] = [], page = 0;
+    let page = 0;
     let dialog: HTMLDialogElement | undefined;
     let down: { x:number; y:number } | undefined;
 
@@ -76,7 +96,7 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
         if (type === 'DOCS') return label.docs ?? 'API documentation';
         return kinds[type] ?? type;
     }
-    function paint(status: string): void {
+    function paint(): void {
         if (!ctx) return;
         const w = canvasText.width, h = canvasText.height;
         ctx.fillStyle = '#192c28'; ctx.fillRect(0,0,w,h);
@@ -84,7 +104,7 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
         ctx.fillStyle = '#ffeed5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const {pages,cards} = layoutCafeCards(links.length,page);
         if (!cards.length) {
-            ctx.font = '650 ' + Math.round(h*.23) + 'px system-ui'; ctx.fillText(status || label.links || 'Links',w/2,h/2,w*.9);
+            ctx.font = '650 ' + Math.round(h*.23) + 'px system-ui'; ctx.fillText(label.unavailable ?? 'Links are unavailable',w/2,h/2,w*.9);
         } else {
             cards.forEach(({left,right,index}) => {
                 const width = (right-left)*w, x = left*w;
@@ -139,7 +159,7 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
             const drawPage = () => {
                 row.replaceChildren(...links.slice(page * cardsPerPage, (page + 1) * cardsPerPage).map(anchorFor));
                 pageNumber.textContent = (page + 1) + ' / ' + pages;
-                paint('');
+                paint();
             };
             drawPage();
             if (pages > 1) {
@@ -195,7 +215,7 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
         if ('turn' in action) {
             const pages = Math.ceil(links.length / cardsPerPage);
             page = (page + action.turn + pages) % pages;
-            paint('');
+            paint();
             return;
         }
         const {href} = links[action.card];
@@ -208,19 +228,9 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
             anchor.remove();
         } else window.open(href, '_blank', 'noopener,noreferrer');
     }, {signal:stop.signal});
-    paint('');
-    const offReady = controller.onRoomReady(buildingId, () => {
-        list.hidden = false;
-        void fetch('/api/city/links',{credentials:'omit', signal:AbortSignal.any([stop.signal, AbortSignal.timeout(6000)])}).then(r => r.ok ? r.json() : [])
-            .then((rows: unknown) => {
-                if (stop.signal.aborted) return;
-                links = Array.isArray(rows) ? rows.filter((row): row is Link =>
-                    !!row && typeof row.type === 'string' && /^[A-Z][A-Z_]{1,39}$/.test(row.type) &&
-                    typeof row.href === 'string' &&
-                    (row.type === 'MAIL' ? /^mailto:[\w.+-]+@[\w.-]+$/.test(row.href) : row.href.startsWith('https://'))) : [];
-                paint(label.unavailable ?? 'Links are unavailable');
-            }).catch(() => { if (!stop.signal.aborted) paint(label.unavailable ?? 'Links are unavailable'); });
-    });
+    paint();
+    // The board texture is complete before the first frame of the room handoff.
+    const offReady = controller.onRoomReady(buildingId, () => { list.hidden = false; });
     return () => {
         offReady();
         stop.abort();
