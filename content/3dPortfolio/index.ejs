@@ -15,6 +15,57 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <style>
+  #city-loading {
+    position: fixed; inset: 0; z-index: 105; display: grid; place-items: center;
+    padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+             max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+    color: #d3e6ee; opacity: 1; visibility: visible; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 46%, #172c3bfa, #0b1420fc 57%, #080e17 100%);
+    transition: opacity .48s cubic-bezier(.22,.6,.35,1), visibility 0s .48s;
+  }
+  #city-loading[data-state="ready"] { opacity: 0; visibility: hidden; pointer-events: none; }
+  :is(#city-loading[data-state="ready"],#city-loading[data-state="error"]) * { animation: none; }
+  .city-load-panel { text-align: center; }
+  .city-load-panel svg {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  }
+  .city-load-caption {
+    position: absolute; inset: auto max(1.25rem, env(safe-area-inset-right))
+      max(clamp(1.4rem, 5dvh, 3.2rem), env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  }
+  @media (max-aspect-ratio: 4/5) {
+    .city-load-panel svg { inset-inline: 50% auto; width: 164%; translate: -50% 0; }
+    .city-load-caption { bottom: max(13dvh, env(safe-area-inset-bottom)); }
+  }
+  .city-load-buildings > g { opacity: .43; animation: city-load-building .7s ease-out var(--wake) both; }
+  .city-load-lights > g { opacity: .85; animation: city-load-building .56s ease-out var(--wake) both; }
+  .city-load-draw { stroke-dasharray: 1; animation: city-load-draw 1.15s cubic-bezier(.25,.55,.35,1) both; }
+  .city-load-scan { stroke-dasharray: .13 .87; opacity: 0; animation: city-load-scan 2.45s 1s linear infinite; }
+  .city-load-status {
+    margin: .55rem 0 0; min-height: 2.25em; font: 600 clamp(.82rem, 3.2vw, .98rem)/1.45 system-ui,sans-serif;
+    letter-spacing: .06em; color: #c8dce7;
+  }
+  .city-load-status span { display: block; }
+  [data-state="loading"] .city-load-status [data-loading-copy] { animation: city-load-copy .24s .7s ease-out both; }
+  #city-loading:not([data-state="error"]) :is([data-loading-error],.city-load-retry),
+  #city-loading[data-state="error"] [data-loading-copy] { display: none; }
+  .city-load-retry {
+    display: inline-block; padding: .48rem .85rem; border: 1px solid #7693a2;
+    border-radius: .35rem; background: #233848; color: #e2f1f8; text-decoration: none;
+  }
+  .city-load-retry:hover,.city-load-retry:focus-visible { background: #375566; color: white; }
+  @keyframes city-load-building { from { opacity: .06; } }
+  @keyframes city-load-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes city-load-scan {
+    0% { opacity: 0; stroke-dashoffset: .12; } 16%,78% { opacity: .95; }
+    100% { opacity: 0; stroke-dashoffset: -.92; }
+  }
+  @keyframes city-load-copy { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    #city-loading { transition: none; }
+    #city-loading * { animation: none !important; }
+  }
+  @media (scripting: none) { #city-loading { display: none; } }
   #debug[hidden], #city-settings[hidden] { display: none !important; }
   #debug, #city-settings {
     position: fixed;
@@ -263,7 +314,185 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     data-site="<%= __("City project page") %>"
     data-links="<%= __("City project links") %>"></template>
 
-<canvas id="canvas" aria-label="<%= __("City: 3D city") %>"></canvas>
+<canvas id="canvas" aria-label="<%= __("City: 3D city") %>" aria-busy="true"></canvas>
+<div id="city-loading" data-state="loading">
+  <div class="city-load-panel">
+    <svg viewBox="0 0 1280 720" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="city-load-neon" x1="0" x2="0" y1="1" y2="0">
+          <stop stop-color="#7cb5c3"/><stop offset="1" stop-color="#c1d9fa"/>
+        </linearGradient>
+        <radialGradient id="city-load-atmosphere">
+          <stop stop-color="#4686a5" stop-opacity=".27"/><stop offset="1" stop-color="#4686a5" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="642" cy="369" rx="662" ry="329" fill="url(#city-load-atmosphere)"/>
+      <g fill="none" stroke-width="1.5" stroke="#7695ab" stroke-opacity=".52">
+        <path d="M470 682 607 187H657L801 682 M449 677 596 187m76 0 153 490"/>
+        <path d="M0 530h518m235 0h527M0 563h505m257 0h518M0 663h476m320 0h484" stroke-opacity=".64"/>
+        <path d="M0 478l349 23 203-31m170 0 173 30 385-25 M80 418l275 24 208-24m144 0 179 28 324-30" stroke-opacity=".37"/>
+        <path d="M228 253q168 12 363-9m94 0q225 18 372-2M191 268q182 18 395-7m104 0q218 25 420 1" stroke="#79a7cf" stroke-opacity=".66"/>
+        <path d="M576 238h123m-126 31h129M566 337h148m-151 11h154M528 476h226m-229 13h232"/>
+      </g>
+      <!-- Left edge tower -->
+      <g opacity=".29"><g style="--wake:0.19s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M-0.4 180.4L111.4 195.6L111.4 436.6L-0.4 421.4Z" fill="#20374b"/>
+      <path d="M111.4 195.6L145.2 189.5L145.2 430.5L111.4 436.6Z" fill="#263e55"/>
+      <path d="M145.2 189.5L213.8 153.5L213.8 394.5L145.2 430.5Z" fill="#192d40"/>
+      <path d="M-0.4 180.4L111.4 195.6L145.2 189.5L213.8 153.5L216.2 141.2L128.8 116.8L91.1 124.7L5.9 166.3Z" fill="#243d56"/>
+      <path d="M23 176.2L110.2 188.1L136.5 183.4L190.1 155.2L192 145.6L123.8 126.7L94.3 132.8L28 165.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M-0.4 367L111.4 382.2 M145.2 376.1L213.8 340.1 M-0.4 332.6L111.4 347.8 M145.2 341.7L213.8 305.7 M-0.4 298.1L111.4 313.3 M145.2 307.3L213.8 271.2 M-0.4 263.7L111.4 278.9 M145.2 272.8L213.8 236.8 M-0.4 229.3L111.4 244.5 M145.2 238.4L213.8 202.4 M-0.4 194.9L111.4 210.1 M145.2 204L213.8 167.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.40s">
+      <path d="M6.1 394.4L17.2 395.9 M34 398.2L45.2 399.7 M89.9 405.8L101 407.3 M149.1 400.6L156 397 M183.4 382.5L190.3 378.9 M200.6 373.5L207.5 369.9 M6.1 360L17.2 361.5 M61.9 367.6L73.1 369.1 M89.9 371.4L101 372.9 M166.3 357.1L173.1 353.5 M183.4 348.1L190.3 344.5 M34 329.3L45.2 330.8 M61.9 333.1L73.1 334.6 M149.1 331.7L156 328.1 M166.3 322.7L173.1 319.1 M200.6 304.7L207.5 301.1 M6.1 291.1L17.2 292.6 M34 294.9L45.2 296.4 M89.9 302.5L101 304 M149.1 297.3L156 293.7 M183.4 279.3L190.3 275.7 M200.6 270.2L207.5 266.6 M6.1 256.7L17.2 258.2 M61.9 264.3L73.1 265.8 M89.9 268.1L101 269.6 M166.3 253.8L173.1 250.2 M183.4 244.8L190.3 241.2 M34 226L45.2 227.6 M61.9 229.8L73.1 231.4 M149.1 228.4L156 224.8 M166.3 219.4L173.1 215.8 M200.6 201.4L207.5 197.8 M6.1 187.8L17.2 189.3 M34 191.6L45.2 193.1 M89.9 199.2L101 200.7 M149.1 194L156 190.4 M183.4 176L190.3 172.4 M200.6 167L207.5 163.4" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Left inner tower -->
+      <g opacity=".29"><g style="--wake:0.23s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M180 123.8L281 135.2L281 333.2L180 321.8Z" fill="#20374b"/>
+      <path d="M281 135.2L309.6 128.8L309.6 326.8L281 333.2Z" fill="#263e55"/>
+      <path d="M309.6 128.8L363.4 94.2L363.4 292.2L309.6 326.8Z" fill="#192d40"/>
+      <path d="M180 123.8L281 135.2L309.6 128.8L363.4 94.2L360.8 81.9L264.2 56.1L233.7 64.6L179.3 109.4Z" fill="#243d56"/>
+      <path d="M199.8 119.4L278.6 128.3L300.9 123.4L342.8 96.3L340.8 86.8L265.5 66.6L241.7 73.3L199.3 108.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M180 277.1L281 288.5 M309.6 282.1L363.4 247.5 M180 248.8L281 260.2 M309.6 253.9L363.4 219.2 M180 220.5L281 231.9 M309.6 225.6L363.4 190.9 M180 192.3L281 203.7 M309.6 197.3L363.4 162.6 M180 164L281 175.4 M309.6 169L363.4 134.3 M180 135.7L281 147.1 M309.6 140.7L363.4 106" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.44s">
+      <path d="M185.8 299.5L195.9 300.7 M211 302.4L221.2 303.5 M261.6 308.1L271.7 309.2 M312.7 301.9L318.1 298.5 M339.6 284.6L345 281.1 M353 275.9L358.4 272.5 M185.8 271.3L195.9 272.4 M236.3 277L246.4 278.1 M261.6 279.8L271.7 280.9 M326.2 265L331.5 261.5 M339.6 256.3L345 252.8 M211 245.8L221.2 247 M236.3 248.7L246.4 249.8 M312.7 245.4L318.1 241.9 M326.2 236.7L331.5 233.2 M353 219.4L358.4 215.9 M185.8 214.7L195.9 215.8 M211 217.5L221.2 218.7 M261.6 223.2L271.7 224.4 M312.7 217.1L318.1 213.6 M339.6 199.7L345 196.3 M353 191.1L358.4 187.6 M185.8 186.4L195.9 187.5 M236.3 192.1L246.4 193.2 M261.6 195L271.7 196.1 M326.2 180.1L331.5 176.7 M339.6 171.5L345 168 M211 161L221.2 162.1 M236.3 163.8L246.4 165 M312.7 160.5L318.1 157 M326.2 151.8L331.5 148.4 M353 134.5L358.4 131 M185.8 129.8L195.9 131 M211 132.7L221.2 133.8 M261.6 138.4L271.7 139.5 M312.7 132.2L318.1 128.8 M339.6 114.9L345 111.4 M353 106.2L358.4 102.7" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Right inner tower -->
+      <g opacity=".29"><g style="--wake:0.3s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M888 109.5L996 125.5L996 320.5L888 304.5Z" fill="#20374b"/>
+      <path d="M996 125.5L1036.4 120.2L1036.4 315.2L996 320.5Z" fill="#263e55"/>
+      <path d="M1036.4 120.2L1135.6 86.8L1135.6 281.8L1036.4 315.2Z" fill="#192d40"/>
+      <path d="M888 109.5L996 125.5L1036.4 120.2L1135.6 86.8L1142.9 75.5L1041.1 53.5L997.3 60.3L898.7 96.7Z" fill="#243d56"/>
+      <path d="M916 105.9L1000.1 118.3L1031.7 114.2L1109.1 88.2L1114.8 79.4L1035.3 62.2L1001.2 67.5L924.3 95.9Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M888 260.5L996 276.5 M1036.4 271.1L1135.6 237.8 M888 232.6L996 248.6 M1036.4 243.3L1135.6 210 M888 204.8L996 220.8 M1036.4 215.4L1135.6 182.1 M888 176.9L996 192.9 M1036.4 187.6L1135.6 154.3 M888 149.1L996 165 M1036.4 159.7L1135.6 126.4 M888 121.2L996 137.2 M1036.4 131.9L1135.6 98.5" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.51s">
+      <path d="M894.2 282.9L905 284.5 M921.2 286.9L932 288.5 M975.2 294.8L986 296.4 M1042.1 290.7L1052 287.3 M1091.7 274L1101.6 270.7 M1116.5 265.7L1126.5 262.4 M894.2 255L905 256.6 M948.2 263L959 264.6 M975.2 267L986 268.6 M1066.9 254.5L1076.8 251.2 M1091.7 246.2L1101.6 242.8 M921.2 231.1L932 232.7 M948.2 235.1L959 236.7 M1042.1 235L1052 231.6 M1066.9 226.6L1076.8 223.3 M1116.5 210L1126.5 206.6 M894.2 199.3L905 200.9 M921.2 203.3L932 204.9 M975.2 211.3L986 212.9 M1042.1 207.1L1052 203.8 M1091.7 190.4L1101.6 187.1 M1116.5 182.1L1126.5 178.8 M894.2 171.4L905 173 M948.2 179.4L959 181 M975.2 183.4L986 185 M1066.9 170.9L1076.8 167.6 M1091.7 162.6L1101.6 159.3 M921.2 147.6L932 149.2 M948.2 151.6L959 153.2 M1042.1 151.4L1052 148.1 M1066.9 143.1L1076.8 139.7 M1116.5 126.4L1126.5 123.1 M894.2 115.7L905 117.3 M921.2 119.7L932 121.3 M975.2 127.7L986 129.3 M1042.1 123.5L1052 120.2 M1091.7 106.9L1101.6 103.5 M1116.5 98.5L1126.5 95.2" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Right edge tower -->
+      <g opacity=".29"><g style="--wake:0.28s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M1070.8 197L1190.2 216L1190.2 440L1070.8 421Z" fill="#20374b"/>
+      <path d="M1190.2 216L1232.8 209.6L1232.8 433.6L1190.2 440Z" fill="#263e55"/>
+      <path d="M1232.8 209.6L1334.2 169.4L1334.2 393.4L1232.8 433.6Z" fill="#192d40"/>
+      <path d="M1070.8 197L1190.2 216L1232.8 209.6L1334.2 169.4L1341.7 156.3L1238.3 132.7L1191.4 140.7L1082.6 182.3Z" fill="#243d56"/>
+      <path d="M1100.4 192.6L1193.4 207.4L1226.7 202.4L1305.7 171.1L1311.6 160.8L1231 142.5L1194.4 148.7L1109.5 181.1Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M1070.8 370.4L1190.2 389.4 M1232.8 383L1334.2 342.9 M1070.8 338.4L1190.2 357.4 M1232.8 351L1334.2 310.9 M1070.8 306.4L1190.2 325.4 M1232.8 319L1334.2 278.9 M1070.8 274.4L1190.2 293.4 M1232.8 287L1334.2 246.9 M1070.8 242.4L1190.2 261.4 M1232.8 255L1334.2 214.9 M1070.8 210.4L1190.2 229.4 M1232.8 223L1334.2 182.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.49s">
+      <path d="M1077.7 396.2L1089.6 398.1 M1107.5 400.9L1119.5 402.8 M1167.2 410.4L1179.1 412.3 M1238.7 405.3L1248.8 401.3 M1289.3 385.3L1299.5 381.3 M1314.7 375.2L1324.8 371.2 M1077.7 364.2L1089.6 366.1 M1137.4 373.7L1149.3 375.6 M1167.2 378.4L1179.1 380.3 M1264 363.3L1274.1 359.3 M1289.3 353.3L1299.5 349.3 M1107.5 336.9L1119.5 338.8 M1137.4 341.7L1149.3 343.6 M1238.7 341.3L1248.8 337.3 M1264 331.3L1274.1 327.3 M1314.7 311.2L1324.8 307.2 M1077.7 300.2L1089.6 302.1 M1107.5 304.9L1119.5 306.8 M1167.2 314.4L1179.1 316.3 M1238.7 309.3L1248.8 305.3 M1289.3 289.3L1299.5 285.3 M1314.7 279.2L1324.8 275.2 M1077.7 268.2L1089.6 270.1 M1137.4 277.7L1149.3 279.6 M1167.2 282.4L1179.1 284.3 M1264 267.3L1274.1 263.3 M1289.3 257.3L1299.5 253.3 M1107.5 240.9L1119.5 242.8 M1137.4 245.7L1149.3 247.6 M1238.7 245.3L1248.8 241.3 M1264 235.3L1274.1 231.3 M1314.7 215.2L1324.8 211.2 M1077.7 204.2L1089.6 206.1 M1107.5 208.9L1119.5 210.8 M1167.2 218.4L1179.1 220.3 M1238.7 213.3L1248.8 209.3 M1289.3 193.3L1299.5 189.3 M1314.7 183.2L1324.8 179.2" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far west parcel -->
+      <g class="city-load-buildings" style="--wake:0.75s"><g style="--wake:0.75s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M409.3 163.3L461.7 171.7L461.7 225.7L409.3 217.3Z" fill="#20374b"/>
+      <path d="M461.7 171.7L476.1 169L476.1 223L461.7 225.7Z" fill="#263e55"/>
+      <path d="M476.1 169L501.9 152L501.9 206L476.1 223Z" fill="#192d40"/>
+      <path d="M409.3 163.3L461.7 171.7L476.1 169L501.9 152L501.8 146.6L462.2 137.4L446.1 140.7L410.9 157.3Z" fill="#243d56"/>
+      <path d="M419.2 161.5L460.1 168L471.3 165.9L491.5 152.7L491.4 148.4L460.5 141.3L447.9 143.8L420.5 156.8Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M409.3 174.7L461.7 183 M476.1 180.3L501.9 163.3" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.96s">
+      <path d="M412.3 195.9L417.5 196.8 M425.4 198L430.6 198.9 M451.6 202.2L456.9 203 M477.6 200.2L480.1 198.5 M490.5 191.7L493.1 190 M496.9 187.4L499.5 185.7 M412.3 168.9L417.5 169.8 M438.5 173.1L443.8 173.9 M451.6 175.2L456.9 176 M484 168.9L486.6 167.2 M490.5 164.7L493.1 163" fill="none" stroke="#a7c7f5" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far east parcel -->
+      <g class="city-load-buildings" style="--wake:0.82s"><g style="--wake:0.82s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M785.3 161.2L831.7 168.8L831.7 225.8L785.3 218.2Z" fill="#20374b"/>
+      <path d="M831.7 168.8L845.2 165.8L845.2 222.8L831.7 225.8Z" fill="#263e55"/>
+      <path d="M845.2 165.8L871.8 148.2L871.8 205.2L845.2 222.8Z" fill="#192d40"/>
+      <path d="M785.3 161.2L831.7 168.8L845.2 165.8L871.8 148.2L871.8 142.7L832.2 134.3L817.4 137.9L786.6 155.1Z" fill="#243d56"/>
+      <path d="M794.7 159.2L830.9 165.1L841.4 162.8L862.1 149L862.1 144.7L831.3 138.2L819.7 141L795.7 154.4Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M785.3 173.2L831.7 180.8 M845.2 177.8L871.8 160.1" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:1.03s">
+      <path d="M788 195.6L792.6 196.3 M799.6 197.5L804.2 198.2 M822.8 201.3L827.4 202 M846.8 198.7L849.4 197 M860 189.9L862.7 188.1 M866.7 185.5L869.3 183.7 M788 167.1L792.6 167.8 M811.2 170.9L815.8 171.6 M822.8 172.8L827.4 173.5 M853.4 165.8L856 164.1 M860 161.4L862.7 159.6" fill="none" stroke="#abd3ef" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Upper west parcel -->
+      <g class="city-load-buildings" style="--wake:0.64s"><g style="--wake:0.64s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M499.6 189L541.4 195L541.4 233L499.6 227Z" fill="#20374b"/>
+      <path d="M541.4 195L552.5 193.1L552.5 231.1L541.4 233Z" fill="#263e55"/>
+      <path d="M552.5 193.1L571.5 180.9L571.5 218.9L552.5 231.1Z" fill="#192d40"/>
+      <path d="M499.6 189L541.4 195L552.5 193.1L571.5 180.9L569.8 176.6L530.2 167.4L518.4 170L498.6 184Z" fill="#243d56"/>
+      <path d="M507.3 187.6L539.9 192.4L548.5 190.9L563.4 181.3L562 178L531.2 170.9L522 172.8L506.5 183.8Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M499.6 196.9L541.4 203 M552.5 201.1L571.5 188.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.85s">
+      <path d="M502 211.9L506.2 212.5 M512.5 213.4L516.6 214 M533.4 216.5L537.5 217.1 M553.6 215L555.5 213.8 M563.1 208.9L565 207.7 M567.9 205.8L569.8 204.6 M502 192.9L506.2 193.5 M522.9 196L527.1 196.6 M533.4 197.5L537.5 198.1 M558.3 193L560.2 191.7 M563.1 189.9L565 188.7" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far cafe -->
+      <g class="city-load-buildings" style="--wake:0.92s"><g style="--wake:0.92s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M601.1 162.4L645.9 164.6L645.9 189.6L601.1 187.4Z" fill="#20374b"/>
+      <path d="M645.9 164.6L656.7 163.4L656.7 188.4L645.9 189.6Z" fill="#263e55"/>
+      <path d="M656.7 163.4L672.3 156.6L672.3 181.6L656.7 188.4Z" fill="#192d40"/>
+      <path d="M601.1 162.4L645.9 164.6L656.7 163.4L672.3 156.6L669 154.2L625 148.8L613.7 150.5L598.3 159.5Z" fill="#243d56"/>
+      <path d="M608.5 161.5L643.5 163.3L651.9 162.3L664.1 157L661.6 155.1L627.2 151L618.4 152.3L606.4 159.3Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M612 159l24-12 25 14" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:1.13s">
+      <path d="M603.7 167.2L608.1 167.5 M614.9 167.8L619.4 168 M637.3 169L641.8 169.2 M657.6 167.8L659.1 167.1 M665.4 164.4L667 163.7 M669.3 162.7L670.9 162" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Mid west parcel -->
+      <g class="city-load-buildings" style="--wake:0.47s"><g style="--wake:0.47s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M460 220.2L517 227.8L517 286.8L460 279.2Z" fill="#20374b"/>
+      <path d="M517 227.8L532.2 224.5L532.2 283.5L517 286.8Z" fill="#263e55"/>
+      <path d="M532.2 224.5L558.8 205.5L558.8 264.5L532.2 283.5Z" fill="#192d40"/>
+      <path d="M460 220.2L517 227.8L532.2 224.5L558.8 205.5L556.8 199.9L505.2 193.1L488.7 196.9L459.3 214.1Z" fill="#243d56"/>
+      <path d="M470.6 218L515 223.9L526.9 221.3L547.6 206.5L546.1 202.1L505.8 196.8L493 199.8L470 213.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M460 232.6L517 240.2 M532.2 236.9L558.8 217.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.68s">
+      <path d="M463.3 255.7L469 256.5 M477.5 257.6L483.2 258.4 M506 261.4L511.7 262.2 M533.8 258.5L536.4 256.6 M547 249L549.7 247.1 M553.7 244.3L556.3 242.3 M463.3 226.2L469 227 M491.8 230L497.5 230.8 M506 231.9L511.7 232.7 M540.4 224.3L543 222.4 M547 219.5L549.7 217.6" fill="none" stroke="#adcdf4" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Mid east parcel -->
+      <g class="city-load-buildings" style="--wake:0.53s"><g style="--wake:0.53s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M715.8 221.4L771.2 230.6L771.2 287.6L715.8 278.4Z" fill="#20374b"/>
+      <path d="M771.2 230.6L786.1 227.5L786.1 284.5L771.2 287.6Z" fill="#263e55"/>
+      <path d="M786.1 227.5L811.9 208.5L811.9 265.5L786.1 284.5Z" fill="#192d40"/>
+      <path d="M715.8 221.4L771.2 230.6L786.1 227.5L811.9 208.5L809.5 202.6L755.5 193.4L739.8 197L714.2 215Z" fill="#243d56"/>
+      <path d="M726 219.4L769.3 226.5L780.9 224.1L801 209.3L799.1 204.6L757.1 197.5L744.8 200.3L724.8 214.3Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M715.8 233.4L771.2 242.5 M786.1 239.5L811.9 220.5" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.74s">
+      <path d="M719 255.9L724.5 256.8 M732.8 258.2L738.4 259.1 M760.6 262.7L766.1 263.6 M787.6 260.3L790.1 258.4 M800.5 250.8L803.1 248.9 M806.9 246.1L809.5 244.2 M719 227.4L724.5 228.3 M746.7 231.9L752.2 232.9 M760.6 234.2L766.1 235.1 M794 227.1L796.6 225.2 M800.5 222.3L803.1 220.4" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Front west parcel: low chamfered roof and two continuous glass floors -->
+      <g class="city-load-buildings" style="--wake:0.15s"><g style="--wake:0.15s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M273.8 314.3L393.2 347.7L393.2 445.7L273.8 412.3Z" fill="#20374b"/>
+      <path d="M393.2 347.7L427 342.6L427 440.6L393.2 445.7Z" fill="#263e55"/>
+      <path d="M427 342.6L491 298.4L491 396.4L427 440.6Z" fill="#192d40"/>
+      <path d="M273.8 314.3L393.2 347.7L427 342.6L491 298.4L489.4 282.8L384.6 250.2L347.7 256.5L275.3 297.5Z" fill="#243d56"/>
+      <path d="M297.3 310.8L390.4 336.9L416.8 332.9L466.7 298.4L465.5 286.3L383.7 260.8L354.9 265.8L298.5 297.7Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M312 318l32-24 38 11-27 21z M406 306l22-16 29 9-21 17z" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="M273.8 334.9L393.2 368.3 M427 363.2L491 319" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.36s">
+      <path d="M280.7 374.5L292.6 377.9 M310.5 382.9L322.5 386.2 M370.2 399.6L382.1 402.9 M430.7 398.4L437.1 393.9 M462.7 376.3L469.1 371.8 M478.7 365.2L485 360.8 M280.7 325.5L292.6 328.9 M340.4 342.2L352.3 345.6 M370.2 350.6L382.1 353.9 M446.7 338.3L453.1 333.9 M462.7 327.3L469.1 322.8" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Front east parcel: chamfered glass frontage and round rooftop plant -->
+      <g class="city-load-buildings" style="--wake:0.26s"><g style="--wake:0.26s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M778.3 293.2L900.7 344.8L900.7 442.8L778.3 391.2Z" fill="#20374b"/>
+      <path d="M900.7 344.8L941.9 344.8L941.9 442.8L900.7 442.8Z" fill="#263e55"/>
+      <path d="M941.9 344.8L1035.1 310.2L1035.1 408.2L941.9 442.8Z" fill="#192d40"/>
+      <path d="M778.3 293.2L900.7 344.8L941.9 344.8L1035.1 310.2L1037.2 295.3L911.8 252.7L868.1 253L782.9 278Z" fill="#243d56"/>
+      <path d="M806.8 293.2L902.3 333.5L934.5 333.5L1007.1 306.5L1008.8 294.9L911 261.7L876.8 261.9L810.5 281.4Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M863 289a40 17 10 1 1 80 11 40 17 10 1 1-80-11z" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="M778.3 313.7L900.7 365.4 M941.9 365.4L1035.1 330.7" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.47s">
+      <path d="M785.4 354.4L797.6 359.6 M815.9 367.4L828.2 372.5 M877.1 393.2L889.4 398.4 M947.3 401.2L956.6 397.7 M993.9 383.8L1003.2 380.3 M1017.1 375.1L1026.5 371.7 M785.4 305.4L797.6 310.6 M846.5 331.3L858.8 336.4 M877.1 344.2L889.4 349.4 M970.6 343.5L979.9 340 M993.9 334.8L1003.2 331.3" fill="none" stroke="#a8d1f4" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <path d="M632 674 635 184" fill="none" stroke="#6b849a" stroke-dasharray="3 9" stroke-width="1.5"/>
+      <path class="city-load-draw" d="M632 674 635 184" pathLength="1" fill="none" stroke="url(#city-load-neon)" stroke-width="2.4"/>
+      <path class="city-load-scan" d="M632 674 635 184" pathLength="1" fill="none" stroke="#dcfff8" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+    <div class="city-load-caption">
+    <p class="city-load-status" role="status"><span data-loading-copy><%= __("City loading scene") %></span>
+      <span data-loading-error><%= __("City loading failed") %></span></p>
+    <a class="city-load-retry" href=""><%= __("City loading retry") %></a>
+    </div>
+  </div>
+</div>
+
 
 <%# Back to city control added with ChatGPT assistance. %>
 <button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
@@ -461,4 +690,12 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   }
 }
 </script>
-<script type="module" src="<%= js_module_include('index') %>"></script>
+<script id="city-viewer-entry" type="module" src="<%= js_module_include('index') %>"></script>
+<script>
+  // Import or network errors can happen before the viewer module begins.
+  document.getElementById("city-viewer-entry")?.addEventListener("error", () => {
+    const loading = document.getElementById("city-loading");
+    if (loading?.dataset.state === "loading") loading.dataset.state = "error";
+    document.getElementById("canvas")?.setAttribute("aria-busy", "false");
+  }, { once: true });
+</script>

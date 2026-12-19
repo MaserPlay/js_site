@@ -11,10 +11,7 @@ import { installPhotoViewSetting } from './project-exhibits.mjs';
 import * as NOTIFICATIONS from "./notification.mjs"
 import * as DEBUG from "./debug.mjs"
 
-const modules: Array<() => Promise<ViewerModule>> = [
-    async () => await import('./debug.mjs'),
-    async () => await import('./scene.mjs'),
-];
+import { cityStartupScreen } from './city-startup-screen.mjs';
 
 export class ViewerEvent extends Event {
     constructor(
@@ -54,6 +51,7 @@ export class Viewer extends EventTarget {
 
     constructor(setupData: ViewerSetupData) {
         super();
+        const startup = cityStartupScreen(document);
         (async () => {
             const canvas = $(setupData.canvasSelector)[0]!;
 
@@ -136,11 +134,9 @@ export class Viewer extends EventTarget {
                     console.warn("Camera area unavailable; using the default bounds.", error);
                     return undefined;
                 });
-            for (const load of modules) {
-                await load()
-                    .then(module => module.setup(this, setupData))
-                    .catch(NOTIFICATIONS.error);
-            }
+            await Promise.resolve().then(() => DEBUG.setup(this)).catch(NOTIFICATIONS.error);
+            const city = await import('./scene.mjs');
+            await city.setup(this, setupData);
 
             const area = await panArea;
             if (area !== undefined && !cameraController.setPanArea(area)) {
@@ -157,7 +153,8 @@ export class Viewer extends EventTarget {
             const timer = new THREE.Timer();
             timer.connect(document);
 
-            renderer.setAnimationLoop((time: DOMHighResTimeStamp, frame: XRFrame) => {
+            let firstFrame = true;
+            const draw = (time: DOMHighResTimeStamp) => {
                 timer.update(time);
                 if (cameraController.photoOverlayOpen) {
                     graphics.pauseSampling();
@@ -177,8 +174,23 @@ export class Viewer extends EventTarget {
                 // Let city rendering update visibility using the final camera pose (ChatGPT-assisted).
                 this.dispatchEvent(new ViewerEvent("beforeRender"));
                 this.renders.forEach(r => r.render(scene, camera));
+            };
+            renderer.setAnimationLoop((time: DOMHighResTimeStamp) => {
+                if (!firstFrame) { draw(time); return; }
+                try {
+                    draw(time);
+                    firstFrame = false;
+                    startup.reveal();
+                } catch (error) {
+                    renderer.setAnimationLoop(null);
+                    startup.fail();
+                    console.error('City first frame failed:', error);
+                }
             });
-        })().catch(NOTIFICATIONS.error);
+        })().catch(error => {
+            startup.fail();
+            console.error('City startup failed:', error);
+        });
     }
     prepareModels(roots: readonly THREE.Object3D[]): Promise<void> {
         return this.prepareRenderAssets?.(roots) ?? Promise.resolve();
