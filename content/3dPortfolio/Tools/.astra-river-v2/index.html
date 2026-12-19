@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Фикус · Материалы города</title>
+<style>
+body{margin:0;background:#101a2d;color:#eef6ff;font:14px system-ui}canvas{display:block;width:100vw;height:100vh}
+nav,pre{position:fixed;left:16px;background:#0e192bea;padding:12px;border:1px solid #ffffff24;border-radius:14px}
+nav{top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{font:inherit;background:#203449;color:inherit;padding:7px 12px;border:none;border-radius:8px;cursor:pointer}
+button.active{background:#96e6cc;color:#102637}input{accent-color:#96e6cc}pre{bottom:0;max-width:90vw;max-height:30vh;overflow:auto;white-space:pre-wrap}pre.bad{color:#ffb6a2}
+</style>
+<nav><strong>ФИКУС</strong><button>У моста</button><button>Сверху</button><button>Газон</button><button>Газон сверху</button> · <button>Прежняя вода</button><button>Новая вода</button><button>Пуск</button><input type=range min=0 max=180 value=12 step=.01><output></output></nav>
+<pre>Загружаю фрагмент города…</pre><script type=importmap>{"imports":{"three":"/three.module.js"}}</script>
+<script>onerror=m=>document.querySelector('pre').textContent=m;onunhandledrejection=e=>onerror(e.reason.stack||e.reason)</script>
+<script type=module src="/preview.mjs"></script>

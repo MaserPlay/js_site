@@ -75,12 +75,12 @@ export class Viewer extends EventTarget {
             installPhotoViewSetting();
             installTransitionSpeedSetting(cameraController);
 
-            this.context = Object.freeze<RenderContext>({
+            this.context = {
                 camera,
                 scene,
                 controls,
                 cameraController
-            })
+            }
             const context = this.context!
 
             this.addRenderer(renderer);

@@ -3,7 +3,7 @@ import { fetchJson, getRandom, randomMix } from './utils.mjs';
 
 import * as THREE from 'three';
 import { JunctionController, type RoadController, type RoadFeature } from './road_controllers.mjs';
-import { findVehicaleInstanceByName } from './scene.mjs';
+import { Scene } from './scene.mjs';
 import { NorthParking, chooseNorthBays, makeParkingRoute, parkingRouteFits, readNorthParking, type ParkingCar } from './north-parking.mjs';
 import { usesOriginalPavingExport } from './city-paving.mjs';
 
@@ -27,7 +27,7 @@ export class RoadSimulationManager {
 
     public constructor(
         data: SimulationZonesData,
-        private readonly SContext : () => SceneContext, 
+        private readonly SContext : Scene, 
         private readonly rContext : RenderContext,
         private readonly vehicleSetupDatas: () => VehicleSetupDataId[]
     ) {
@@ -52,7 +52,7 @@ export class RoadSimulationManager {
     }
 
     setup(setup: ViewerSetupData, city: THREE.Object3D, priority?: ReadonlyMap<string, readonly string[]>): void {
-        const { network } = this.SContext();
+        const { network } = this.SContext;
         const objects = new Map<string, THREE.Object3D>();
 
         city.traverse(object => {
@@ -94,20 +94,20 @@ export class RoadSimulationManager {
     }
 
     private seedNorthParking(data: unknown, limit: number): void {
-        const network = this.SContext().network;
+        const network = this.SContext.network;
         const layout = readNorthParking(data, network);
         if (!layout || this.northParking) return;
         const cars: ParkingCar[] = [];
         for (const bay of randomMix([...chooseNorthBays(layout)]).slice(0, limit)) {
             const route = makeParkingRoute(bay, layout.exit);
             const models = this.vehicleSetupDatas().filter(model => {
-                const instance = findVehicaleInstanceByName(this.SContext(), model.id)?.[0];
+                const instance = this.SContext.findVehicaleInstanceByName(model.id)?.[0];
                 const bounds = instance?.geometry.boundingBox;
                 return !!bounds && parkingRouteFits(route, bounds);
             });
             if (!models.length) continue;
             const model = getRandom(models);
-            const [instance, transforms] = findVehicaleInstanceByName(this.SContext(), model.id)!;
+            const [instance, transforms] = this.SContext.findVehicaleInstanceByName(model.id)!;
             const pose = new THREE.Object3D();
             const label = 'north-parking.' + bay.id;
             transforms.push(pose);
@@ -168,7 +168,7 @@ export class RoadSimulationManager {
         const features = controllers?.flatMap(controller => controller.getFeatures(vehicle, maxStepMetres)) ?? [];
         const parking = this.northParking;
         if (parking?.reserved && parking.layout.entry.id === vehicle.edgeId) {
-            const length = this.SContext().network.getEdgeLength(vehicle.edgeId);
+            const length = this.SContext.network.getEdgeLength(vehicle.edgeId);
             features.push({ kind: 'speed', maxSpeedMps: 0,
                 startMetres: Math.max(0, length - vehicle.frontOverhangMetres - 0.7) });
         }
@@ -176,7 +176,7 @@ export class RoadSimulationManager {
     }
 
     update(delta: DeltaTime) {
-        const actors = this.SContext().actors;
+        const actors = this.SContext.actors;
 
         for (let i = actors.length - 1; i >= 0; i--) {
             const actor = actors[i];
@@ -262,14 +262,14 @@ export class RoadSimulationManager {
     }
 
     createVehicle(spawnData: VehicleSpawnData, setupData: VehicleSetupData) {
-        const [inst, transforms] = findVehicaleInstanceByName(this.SContext(), spawnData.modelName)!
+        const [inst, transforms] = this.SContext.findVehicaleInstanceByName(spawnData.modelName)!
         
         spawnData.localBounds.copy(inst.geometry.boundingBox!)
-        return new VehicleActor(spawnData, setupData, this.SContext().network, this)
+        return new VehicleActor(spawnData, setupData, this.SContext.network, this)
     }
 
     addVehicle(actor: VehicleActor, alreadyRendered = false): boolean {
-        const { actors, network } = this.SContext();
+        const { actors, network } = this.SContext;
         const spawnBox = actor.getUpdateboudingBox().clone().expandByScalar(0.5);
 
         const occupied = actors.some(other =>
@@ -278,7 +278,7 @@ export class RoadSimulationManager {
         if (occupied) return false;
 
         const tail = network.getFarVehicleByEdge(actor.edgeId);
-        const [inst, transforms] = findVehicaleInstanceByName(this.SContext(), actor.spawnData.modelName)!
+        const [inst, transforms] = this.SContext.findVehicaleInstanceByName(actor.spawnData.modelName)!
 
         network.spawnVehicleActor(actor.edgeId, actor);
         this.appendToLaneQueue(actor, tail);
@@ -288,7 +288,7 @@ export class RoadSimulationManager {
         return true;
     }
     moveVehicleToEdge(actor: VehicleActor, nextEdgeId: string): void {
-        const { network } = this.SContext();
+        const { network } = this.SContext;
         const vehicles = network.getVehiclesByEdgeId(nextEdgeId);
         // A self-loop can make the moving actor the current tail of its destination.
         const tail = vehicles.at(-1) === actor ? vehicles.at(-2) : vehicles.at(-1);
@@ -314,14 +314,14 @@ export class RoadSimulationManager {
     }
 
     removeVehicle(actor: VehicleActor) {
-        const index = this.SContext().actors.indexOf(actor);
+        const index = this.SContext.actors.indexOf(actor);
 
         if (index !== -1) {
-            this.SContext().network.removeVehicleActor(actor);
+            this.SContext.network.removeVehicleActor(actor);
             this.removeFromLaneQueue(actor);
-            this.SContext().actors.splice(index, 1);
+            this.SContext.actors.splice(index, 1);
 
-            const [inst, transforms] = findVehicaleInstanceByName(this.SContext(), actor.spawnData.modelName)!
+            const [inst, transforms] = this.SContext.findVehicaleInstanceByName(actor.spawnData.modelName)!
             const ti = transforms.indexOf(actor.spawnData.transform)
             transforms.splice(ti, 1)
                 

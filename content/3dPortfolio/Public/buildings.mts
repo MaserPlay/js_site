@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Scene } from './scene.mjs';
 import { warn } from './notification.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
 import { prepareProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
@@ -232,11 +233,11 @@ export class ProjectBuilding implements MouseInteractible {
 export class ProjectsManager {
     constructor(
         public readonly placementData:BuildingPlacementsData,
-        private readonly sContext: () => SceneContext
+        private readonly sContext: Scene
     ) {}
     setup() {
         // Placement by exported model ID developed with ChatGPT assistance.
-        const models = new Map(this.sContext().projectBuildings.map((building) => [building.modelId, building]));
+        const models = new Map(this.sContext.projectBuildings.map((building) => [building.modelId, building]));
         for (const placement of this.placementData.buildings) {
             models.get(placement.modelId)?.showProjectAt(placement);
         }

@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><title>Фикус · Сравнение материалов</title>
+<style>body{background:#0b1421;color:#e0e9fa;font:16px system-ui;margin:3vw}h1{font-size:clamp(21px,3vw,34px)}h2{font-size:18px;color:#90e3c9}section{display:grid;grid-template-columns:1fr 1fr;gap:12px}img{width:100%;border-radius:8px;margin-top:8px}p{color:#a7bacd}a{color:inherit}@media(max-width:760px){section{grid-template-columns:1fr}}</style>
+<h1>Фикус · Вода и газон</h1><p>Одна камера и ночное освещение города. Время остановлено на 12,00 с. Нажмите на кадр для просмотра в полном размере.</p>
+<script>
+for(const [id,title] of [['bridge','01 · У моста'],['river','02 · Русло сверху'],['lawn','03 · Газон вблизи'],['park','04 · Газон и дорожки']]){
+ document.write('<h2>'+title+'</h2><section>'+['before','after'].map((m,i)=>panel(id+'-'+m,i?'Кандидат':'Текущая версия')).join('')+'</section>')
+}
+function panel(id,title){return '<div>'+title+'<a href="'+id+'.png"><img src="'+id+'.png"></a></div>'}
+document.write('<h2>05 · Проверка обновления без перезагрузки</h2><p>Зелёный цвет временный. Он показывает смену шейдера при сохранении.</p><section>'+panel('edit','v2 · Тестовая правка')+panel('error','Ошибка компиляции · v2 осталась на экране')+panel('restored','v3 · Исправлено')+'</section>')
+</script>

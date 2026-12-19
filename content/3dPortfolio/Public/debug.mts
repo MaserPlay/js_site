@@ -4,6 +4,7 @@ import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer
 import * as THREE from 'three';
 import { VehicleActor } from "./vehicle.mjs";
 import { bindDebugControls, readSimulationSpeed, readPedestrianCount, cityDebugEnabled, DEFAULT_STARTING_VEHICLES, DEFAULT_PEDESTRIAN_COUNT } from "./debug-controls.mjs";
+import { Scene } from "./scene.mjs";
 
 const browser = typeof document !== "undefined" && typeof location !== "undefined";
 const enabled = browser && cityDebugEnabled(location.search);
@@ -108,7 +109,7 @@ export function setup(viewer:Viewer) {
     });
 }
 
-export function loop(_delta: DeltaTime, sContext: SceneContext): void {
+export function loop(_delta: DeltaTime, sContext: Scene): void {
     if (!debugContext.debugRenderer || debugContext.debugRenderer.domElement.hidden) return;
     const { textMarkPool } = debugContext;
 
