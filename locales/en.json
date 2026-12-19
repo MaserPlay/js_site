@@ -293,5 +293,7 @@
 	"City cafe email": "Email",
 	"City cafe docs": "API documentation",
 	"City cafe all links": "View all links",
-	"City cafe unavailable": "Links are unavailable"
+	"City cafe unavailable": "Links are unavailable",
+	"3dPortfolio": "Project City: A 3D Portfolio",
+	"3dPortfolio description": "This is my first vibe-coded project. I wanted to turn my whole website and the projects on it into a 3D city. Instead of scrolling through a list of work, you can walk the streets, step inside a building, and explore the project it represents. About 90% of the project was built with AI. Astra 6.3 did most of the work, Dot helped, and I wrote some of the code myself. I’m genuinely happy with what the models pulled off. It made me want to try working with AI on bigger projects. The city gets its data from my main website’s API. When a banner, description, or other project detail changes there, it changes here too. It’s not as dynamic as I’d like yet: new projects don’t automatically get their own buildings, and I can’t add quests to the city yet. Traffic still has a few rough spots. Even with AI, I haven’t worked out every situation involving cars and pedestrians. Eventually, I’d like to grow this into a little metaverse of my own, somewhere between wandering around in GTA and playing a city builder. Those are the games I took inspiration from."
 }
