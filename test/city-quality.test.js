@@ -17,6 +17,19 @@ describe('City graphics quality', () => {
         return tiers;
     }
 
+    it('starts Auto at Maximum, then lowers shadow cadence without softening the picture',()=>{
+        const seed={...api.defaultCityGraphics};
+        for (const [dpr,scale] of [[1,1],[1.5,1.5],[3,2]]) {
+            const full=api.cityGraphicsForTier(seed,0,dpr);
+            const firstStep=api.cityGraphicsForTier(seed,1,dpr);
+            assert.deepEqual([full.scale, full.shadowHz, full.shadowSize, full.shadowRange], [scale,60,2048,55]);
+            assert.deepEqual(firstStep,{...full,shadowHz:24});
+        }
+        const g=new api.CityQualityGovernor();
+        assert.deepEqual(run(g,0,18000,47),[]);
+        assert.equal(g.tier,0);
+    });
+
     it('lowers one tier at a time during sustained low FPS, at 10 and 30 FPS', () => {
         for (const fps of [10, 30]) {
             const g = new api.CityQualityGovernor();

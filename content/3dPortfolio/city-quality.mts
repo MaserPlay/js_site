@@ -1,7 +1,10 @@
 // Adaptive city rendering developed with ChatGPT assistance.
+const maximumCityTier = { scale: 1, shadows: true, shadowHz: 60, shadowSize: 2048, shadowRange: 55 } as const;
+
 export const cityQualityTiers = [
-    { scale: 1, shadows: true, shadowHz: 30, shadowSize: 1024, shadowRange: 38 },
-    { scale: 1, shadows: true, shadowHz: 12, shadowSize: 1024, shadowRange: 38 },
+    maximumCityTier,
+    // Preserve native resolution and the full shadow map before trading image detail for FPS.
+    { ...maximumCityTier, shadowHz: 24 },
     { scale: 0.85, shadows: true, shadowHz: 8, shadowSize: 512, shadowRange: 32 },
     { scale: 0.7, shadows: true, shadowHz: 5, shadowSize: 512, shadowRange: 26 },
     { scale: 0.65, shadows: false, shadowHz: 5, shadowSize: 512, shadowRange: 26 },
@@ -21,18 +24,21 @@ export interface CityGraphicsSettings {
 }
 
 export const defaultCityGraphics: Readonly<CityGraphicsSettings> = {
-    ...cityQualityTiers[0], shadowStrength: 0.85, ambient: 1, moon: 1, street: 1, rooms: 1,
+    scale: 1, shadows: true, shadowHz: 30, shadowSize: 1024, shadowRange: 38, shadowStrength: 0.85, ambient: 1, moon: 1, street: 1, rooms: 1,
 };
 
-function maximumCityGraphics(base: CityGraphicsSettings): CityGraphicsSettings {
+function maximumCityGraphics(base: CityGraphicsSettings, deviceScale = globalThis.devicePixelRatio || 1): CityGraphicsSettings {
     // Match the physical display up to 2x; higher DPRs cost disproportionately more fill rate.
-    const scale = Math.max(1, Math.min(2, globalThis.devicePixelRatio || 1));
-    return { ...base, scale, shadows: true, shadowHz: 60, shadowSize: 2048, shadowRange: 55 };
+    const scale = Math.max(1, Math.min(2, deviceScale));
+    return { ...base, ...maximumCityTier, scale };
 }
 
-export function cityGraphicsForTier(manual: CityGraphicsSettings, tier: number): CityGraphicsSettings {
-    const preset = cityQualityTiers[tier] ?? cityQualityTiers[0];
-    return { ...manual, ...preset, shadows: manual.shadows && preset.shadows };
+export function cityGraphicsForTier(manual: CityGraphicsSettings, tier: number,
+    deviceScale = globalThis.devicePixelRatio || 1): CityGraphicsSettings {
+    const preset = cityQualityTiers[tier] ?? maximumCityTier;
+    const scale = preset.shadowSize === maximumCityTier.shadowSize
+        ? maximumCityGraphics(manual, deviceScale).scale : preset.scale;
+    return { ...manual, ...preset, scale, shadows: manual.shadows && preset.shadows };
 }
 
 export interface CityFrameStats {
@@ -92,7 +98,7 @@ export class CityQualityGovernor {
         }
         // A single frozen frame is reported via maxMs, but cannot lower quality.
         const budget = 1000 / target;
-        if (p90Ms > budget * 1.28) {
+        if (p90Ms > budget * (this.tier === 0 ? 1.36 : 1.28)) {
             this.slow++;
             this.fast = 0;
             if (this.slow >= 2 && this.tier < cityQualityTiers.length - 1) {
@@ -165,8 +171,8 @@ export function installCityGraphics(
             if (saved === "economy" || saved === "maximum") visitorMode.value = saved;
         } catch { /* a private window can still change this session */ }
     }
-    const automatic = () => mode ? mode.value === "auto"
-        : visitorMode?.value !== "economy" && visitorMode?.value !== "maximum";
+    const automatic = () => visitorMode?.value !== "economy" && visitorMode?.value !== "maximum" &&
+        (!mode || mode.value === "auto");
     const apply = () => {
         const effective = visitorMode?.value === "maximum" ? maximumCityGraphics(settings)
             : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, cityQualityTiers.length - 1)
@@ -203,10 +209,14 @@ export function installCityGraphics(
     apply();
 
     let reported: CityFrameStats | undefined;
+    let firstVisibleFrame: number | undefined;
     return {
         pauseSampling(): void { governor.resetWindow(); },
         update(now: number): void {
-            if (governor.sample(now, !document.hidden, automatic(), target?.value === '30' ? 30 : 60)) apply();
+            if (!document.hidden && firstVisibleFrame === undefined) firstVisibleFrame = now;
+            // Deferred exterior art and cold shader work make the first few seconds unrepresentative.
+            const warmedUp = firstVisibleFrame !== undefined && now - firstVisibleFrame >= 5000;
+            if (governor.sample(now, !document.hidden, automatic() && warmedUp, target?.value === '30' ? 30 : 60)) apply();
             if (governor.stats && reported !== governor.stats) {
                 reported = governor.stats;
                 const summary = automatic() ? String(governor.tier + 1) + '/' + cityQualityTiers.length : '—';
