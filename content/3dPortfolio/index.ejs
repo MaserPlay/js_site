@@ -243,6 +243,33 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
   }
 
 
+  #city-camera-guide {
+    position: fixed; inset: 9.75rem 1rem auto auto; z-index: 100;
+    display: none; box-sizing: border-box; width: 13.25rem; padding: .55rem .65rem .6rem;
+    border: 1px solid #77899b; border-radius: .45rem;
+    background: radial-gradient(#aab8c3 0 1px,#101820 2px,transparent 3px) 96% .36rem / .5rem .5rem no-repeat,
+      repeating-linear-gradient(168deg,#ffffff09 0 1px,transparent 1px 5px), linear-gradient(150deg,#354450,#1a232e 42%,#151e28);
+    box-shadow: inset 0 0 0 2px #0a121b, inset 0 0 0 3px #54657580, 0 5px 14px #080b1590;
+    color: #ecf2f7; font: 500 .72rem/1.25 system-ui, sans-serif; pointer-events: none;
+  }
+  @media (any-hover: hover) and (any-pointer: fine) and (min-height: 26rem) and (min-width: 26rem) {
+    body:has(#city-loading[data-state="ready"]):not(:has(#leave-building:not([hidden]), #city-walk-hud:not([hidden]), #debug:not([hidden])))
+      #city-settings:not([open]):not([hidden]) + #city-camera-guide { display: block; }
+  }
+  #city-camera-guide h2 { margin: 0 0 .37rem; font-size: .75rem; font-weight: 700; }
+  #city-camera-guide ul { display: grid; gap: .17rem; padding: 0; margin: 0; list-style: none; }
+  #city-camera-guide li { display: grid; grid-template-columns: 4.3rem minmax(0,1fr); align-items: center; gap: .4rem; }
+  #city-camera-guide kbd {
+    display: flex; align-items: center; gap: .19rem; padding: .12rem .24rem;
+    background: linear-gradient(#0b171d,#172731); border: 1px solid #65798975; border-radius: .25rem;
+    color: #eff4fa; font: inherit; font-weight: 650;
+  }
+  #city-camera-guide svg { width: 1.28rem; height: 1.3rem; flex: none; }
+  #city-camera-guide .camera-guide-action { display: flex; align-items: center; gap: .28rem; min-width: 0; }
+  #city-camera-guide .camera-guide-action svg { width: 1.28rem; height: 1.3rem; }
+  #city-camera-guide .camera-guide-move svg { color: #86dbc3; }
+  #city-camera-guide .camera-guide-rotate svg { color: #ff9b9e; }
+  #city-camera-guide .camera-guide-zoom svg { color: #c3e5ec; }
   #debug { width: 290px; }
   #debug>summary { cursor: pointer; user-select: none; }
 
@@ -1118,6 +1145,23 @@ const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserv
     </fieldset>
   </div>
 </details>
+<aside id="city-camera-guide" aria-labelledby="city-camera-guide-title">
+  <h2 id="city-camera-guide-title"><%= __("City camera guide") %></h2>
+  <ul>
+    <li class="camera-guide-move">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2h.5a6 6 0 0 1 6 6v1.2H9.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera right mouse") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="4.2" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 6.1 3.5-1.7v6l-3.5-1.7"/></g><path d="M2 15h20M5 12l-3 3 3 3m14-6 3 3-3 3" transform="translate(0 1)"/></svg><span><%= __("City camera pan") %></span></span>
+    </li>
+    <li class="camera-guide-rotate">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2H9a6 6 0 0 0-6 6v1.2h6.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera left mouse") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M19 7a8.5 6.8 0 1 0-5 12.4m5-12.4V2.7m0 4.3-4.3-1"/></svg><span><%= __("City camera rotate") %></span></span>
+    </li>
+    <li class="camera-guide-zoom">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.1" y="4" width="2.8" height="5.2" rx="1.35" fill="currentColor" stroke="#111c27" stroke-width=".6"/><path d="M20 3v15m-2-13 2-2 2 2m-4 11 2 2 2-2" stroke="currentColor" stroke-width="1.2"/></svg><%= __("City camera wheel") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M1.4 8.4V4.3h4.1M1.5 4.4l4 4m17.1 6v4.1h-4.1m4-0.1-4-4M18 4h4.3v4.3m-.1-4.2-4.1 4.1M6 19H1.7v-4.3m.1 4.2 4.1-4.1"/></svg><span><%= __("City camera zoom") %></span></span>
+    </li>
+  </ul>
+</aside>
 <div id="city-walk-hud" hidden>
   <strong><%= __("City walk start") %></strong>
   <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
