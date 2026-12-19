@@ -17,6 +17,8 @@ import { StaticCityBatches } from './static-city-batches.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { ParcelSwapAccess } from './project-parcel-access.mjs';
+import { CityParcelLift } from './city-parcel-lift.mjs';
+import { fetchParcelOrder } from './project-parcel-sort.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
@@ -67,6 +69,10 @@ function loop(delta: DeltaTime, sContext: SceneContext, crowd: StreetCrowd): num
 export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     const rContext = viewer.getContext();
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const params = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+    const debugPair = params.get("debug") === "1" && params.get("project-swap") === "1";
+    const initialOrder = !debugPair && typeof document !== "undefined" && document.getElementById("city-project-sort")
+        ? fetchParcelOrder({key: "created", descending: true}).catch(() => undefined) : undefined;
 
     const { vehicleCatalog, roadNetwork, simulationZones, buildPlacements,
         cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
@@ -137,12 +143,15 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     SContext.projectsManager.setup()
     SContext.roadManager.setup(setup, gltf.scene, astraStage1?.byJunction)
 
-    // Night lights and overview colliders integrated with ChatGPT assistance.
-    const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
-
     const swap = typeof location === 'undefined' ? undefined
         : ProjectParcelSwap.create(location.search, SContext.projectBuildings, buildPlacements.buildings);
-    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, swap?.projects));
+    const lift = swap || typeof document === 'undefined' ? undefined
+        : CityParcelLift.create(SContext.projectBuildings, buildPlacements.buildings, gltf.scene);
+    // Place before lighting, camera collision, pedestrians and the first rendered frame.
+    const initialSortApplied = lift?.placeInitial(await initialOrder) ?? false;
+    const lighting = new NightLighting(rContext.scene, gltf.scene, SContext.projectBuildings);
+    const movable = (swap ?? lift)?.projects;
+    rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, SContext.projectBuildings, movable));
     // Scene-wide render-only fog culling integrated with ChatGPT assistance.
     new StaticCityBatches(gltf.scene);
     const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
@@ -151,9 +160,9 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
     let hiddenFor: string | undefined;
     const fogCulling = new CityFogCulling();
     fogCulling.trackStatic(gltf.scene);
-    if (!swap) fogCulling.trackStatic(projectsGroup);
+    if (!movable) fogCulling.trackStatic(projectsGroup);
     else for (const project of SContext.projectBuildings) {
-        if (!swap.projects.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
+        if (!movable.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
     }
     if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
     if (astraStage1 && typeof location !== "undefined" && new URLSearchParams(location.search).get("city-banners") !== "0") {
@@ -172,7 +181,7 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
                 // Keep the queue moving even on frames with no browser idle time.
                 await new Promise<void>(resolve => setTimeout(resolve,260));
                 void project.addFacadeArtwork(root => {
-                    if (!swap?.projects.includes(project)) fogCulling.trackStatic(root);
+                    if (!movable?.includes(project)) fogCulling.trackStatic(root);
                 });
             }
         }, {once:true});
@@ -216,6 +225,10 @@ export async function setup(viewer:Viewer, setup:ViewerSetupData) {
             access.finish();
             lighting.refreshRoomLocations();
         }, () => access.prepare());
+    } else if (lift) {
+        lift.connect(crowd, gltf.scene);
+        installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
+            () => lift.prepare(), () => lift.cancel(), initialSortApplied);
     }
     SContext.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
         crowd.traffic.readyPriorityCrosswalks);

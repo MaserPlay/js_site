@@ -248,6 +248,7 @@ class Footpath {
 }
 
 export type ParcelArrival = { route: string; distance: number; offset: number };
+export type ParcelLanding = { arrival: ParcelArrival; pose: StreetPose };
 
 export interface StreetAgent {
     readonly kind: StreetUser;
@@ -305,6 +306,7 @@ export class SidewalkTraffic {
     private readonly clearing = new WeakMap<StreetAgent, { id: string; landing: Landing }>();
     private readonly reservedLandings = new Map<StreetAgent, Landing>();
     private parcelGate?: (agent: StreetAgent, here: StreetPose, next: StreetPose) => boolean;
+    private parcelRiders: ReadonlySet<StreetAgent> = new Set();
     readonly agents: StreetAgent[] = [];
     readonly occupiedCrosswalks = new Set<string>();
 
@@ -593,6 +595,46 @@ export class SidewalkTraffic {
         this.parcelGate = gate;
     }
 
+    setParcelRiders(riders: ReadonlySet<StreetAgent> = new Set()): void {
+        this.parcelRiders = riders;
+        for (const agent of riders) agent.speed = agent.vx = agent.vz = 0;
+    }
+
+    canBoardParcel(agent: StreetAgent): boolean {
+        return !agent.crossing && !this.clearing.has(agent) && this.paths.get(agent.edgeId)?.edge.kind === 'sidewalk';
+    }
+
+    /** Rejoin an audited exit, not the old route at a different world position. */
+    planCityParcelLanding(agent: StreetAgent, point: StreetPoint, valid: (pose: StreetPose) => boolean,
+        reserved: (pose: StreetPose) => boolean, maxError: number, portalOnly: boolean): ParcelLanding | undefined {
+        let result: ParcelLanding | undefined, best = Infinity;
+        for (const [id, path] of this.paths) {
+            if (path.edge.kind !== 'sidewalk' || this.destinations.has(id)) continue;
+            const portal = id.startsWith('trip:visit:');
+            if (portal ? agent.kind !== 'walk' : portalOnly || this.portalTrips.has(id) || id.startsWith('edge.walk.s1.')) continue;
+            const from = portal ? (this.portalStops.get(id)?.[0]?.at ?? path.length) + .015 : 0;
+            const to = Math.min(path.length - .85, portal ? from + 16 : Infinity);
+            if (to <= from) continue;
+            const near = path.project(point, from, to);
+            if (near.error > maxError) continue;
+            for (const delta of [0, .74, -.74, 1.5, -1.5, 2.4, -2.4, 3.4, -3.4]) {
+                const distance = clip(near.distance + delta, from, to);
+                if (path.crossings.some(span => distance >= span.start - 1.1 && distance <= span.end + 1.1)) continue;
+                const center = path.pose(distance);
+                const [lo, hi] = path.bounds(distance, agent.radius);
+                const lateral = (point[0] - center.x) * Math.cos(center.yaw) - (point[2] - center.z) * Math.sin(center.yaw);
+                const offset = clip(lateral, lo, hi);
+                const pose = path.pose(distance, offset);
+                const error = Math.hypot(pose.x - point[0], pose.z - point[2]);
+                const score = error + (portal ? 0 : .4);
+                if (error > maxError || score >= best || !valid(pose) || reserved(pose)) continue;
+                best = score;
+                result = { arrival: { route: id, distance, offset }, pose };
+            }
+        }
+        return result;
+    }
+
     planParcelArrival(agent: StreetAgent, point: StreetPoint, target: string): ParcelArrival | undefined {
         const source = this.portalStops.get(agent.edgeId)?.[0];
         if (!source || agent.crossing || this.clearing.has(agent) || !agent.edgeId.startsWith('trip:visit:')) return;
@@ -616,11 +658,20 @@ export class SidewalkTraffic {
         return best;
     }
 
-    applyParcelArrival(agent: StreetAgent, arrival: ParcelArrival): void {
+    applyParcelArrival(agent: StreetAgent, arrival: ParcelArrival, yaw?: number): void {
         agent.edgeId = arrival.route;
         agent.distance = arrival.distance;
         agent.offset = arrival.offset;
         agent.speed = agent.vx = agent.vz = 0;
+        if (yaw !== undefined) {
+            agent.yaw = yaw;
+            this.visualYaws.set(agent, yaw);
+            this.explicitRoutes.delete(agent);
+            this.upperDepartures.delete(agent);
+            this.lowerExits.delete(agent);
+            this.upperBacking.delete(agent);
+            this.reservedLandings.delete(agent);
+        }
         this.activeVisits.delete(agent);
         this.streetAfterVisit.delete(agent);
         this.blockedVisitors.delete(agent);
@@ -631,7 +682,7 @@ export class SidewalkTraffic {
     }
 
     finishedPortalTrip(agent: StreetAgent): boolean {
-        return this.portalTrips.has(agent.edgeId) && agent.distance >= this.paths.get(agent.edgeId)!.length;
+        return !this.parcelRiders.has(agent) && this.portalTrips.has(agent.edgeId) && agent.distance >= this.paths.get(agent.edgeId)!.length;
     }
     pose(agent: StreetAgent): StreetPose {
         return { ...this.paths.get(agent.edgeId)!.pose(agent.distance, agent.offset), yaw: agent.yaw };
@@ -705,6 +756,20 @@ export class SidewalkTraffic {
         for (const agent of this.agents) {
             this.positions.set(agent, this.pose(agent));
             this.updateLanding(agent);
+            // A stalled return from a project can pin the street queue on
+            // both sides of a marked crossing. Request room on the sidewalk,
+            // without giving anyone access to the road on red.
+            const visit = this.activeVisits.get(agent);
+            if (visit && this.priorityCrossings.size > 0 && visit.outing.edge.widthMetres === 0 &&
+                !agent.crossing && !this.clearing.has(agent) && visit.outing.length - agent.distance <= 1.25 && (this.blockedVisitors.get(agent) ?? 0) > .5) {
+                const green = visit.street.crossings.some(span => span.start >= visit.returnDistance &&
+                    span.start - visit.returnDistance < 2.7 && this.mayCross(span.id));
+                if (green) this.yieldRequests.set(agent, [{
+                    approach: visit.outing.pose(agent.distance, agent.offset),
+                    curb: visit.street.pose(visit.returnDistance),
+                    pavement: visit.street.pose(visit.returnDistance + .78),
+                }]);
+            }
             if (!this.portalStops.has(agent.edgeId)) continue;
             const path = this.paths.get(agent.edgeId)!;
             const s = agent.distance;
@@ -733,11 +798,13 @@ export class SidewalkTraffic {
                 Number(this.reservedLandings.has(b)) - Number(this.reservedLandings.has(a)) || b.distance - a.distance;
         });
         for (const agent of ordered) {
+            if (this.parcelRiders.has(agent)) continue;
             this.move(agent, step);
             this.positions.set(agent, this.pose(agent));
             this.updateLanding(agent);
-            if (this.portalStops.has(agent.edgeId))
+            if (this.portalStops.has(agent.edgeId) || this.activeVisits.has(agent))
                 this.blockedVisitors.set(agent, agent.speed < .15 ? Math.min(2, (this.blockedVisitors.get(agent) ?? 0) + step) : 0);
+            else this.blockedVisitors.delete(agent);
         }
         this.updateOccupancy();
     }
@@ -1281,6 +1348,7 @@ export class SidewalkTraffic {
             for (const u of targets) {
                 const lateral = clip(u, minOffset, maxOffset);
                 const there = path.pose(s, lateral);
+                if (!committed && this.parcelGate?.(agent, here, there)) continue;
                 if (protectedLanes.some(({ entrant, landing, before }) =>
                     landingClearance(there, agent, landing, entrant) < Math.min(before, 1) - 1e-4)) continue;
                 if (landingStops.some(({ entrant, landing, before }) =>
@@ -1358,6 +1426,7 @@ export class SidewalkTraffic {
         agent.distance = distance;
 
         if (visit && distance >= visit.at && Math.abs(agent.offset) < 0.18 && !agent.crossing) {
+            if (this.parcelGate?.(agent, arrived, visit.outing.pose(0))) return;
             this.activeVisits.set(agent, visit);
             agent.edgeId = visit.outing.edge.id;
             agent.distance = 0;
@@ -1367,6 +1436,7 @@ export class SidewalkTraffic {
         if (distance < path.length) return;
         if (active) {
             const joining = active.street.pose(active.returnDistance);
+            if (!committed && this.parcelGate?.(agent, arrived, joining)) return;
             if (neighbors.some(({ position }) => Math.hypot(position.x - joining.x, position.z - joining.z) < 0.7)) return;
             this.activeVisits.delete(agent);
             this.streetAfterVisit.set(agent, active.street.edge.id);
@@ -1375,7 +1445,7 @@ export class SidewalkTraffic {
             agent.offset = 0;
             return;
         }
-        if (!next || !canEnterNext) return;
+        if (!next || !canEnterNext || (!committed && this.parcelGate?.(agent, arrived, next.pose(0)))) return;
         const blocked = this.agents.some(other => other !== agent && other.edgeId === next.edge.id &&
             other.distance < agent.halfLength + other.halfLength + 0.18);
         if (blocked) {

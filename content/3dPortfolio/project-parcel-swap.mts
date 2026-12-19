@@ -1,6 +1,7 @@
 // Opt-in proof for two compatible parcels. Project identity is never tied to a lot.
 import type { ProjectBuilding } from './buildings.mjs';
 import type { Viewer } from './index.mjs';
+import { defaultParcelSort, fetchParcelOrder, parcelSortKeys, parseParcelSortChoice } from './project-parcel-sort.mjs';
 
 const dropSeconds = 1.15;
 const travelSeconds = 2.2;
@@ -51,9 +52,9 @@ export class ProjectParcelSwap {
     }
 
     static create(search: string, projects: readonly ProjectBuilding[],
-                  placements: readonly BuildingPlacementData[]): ProjectParcelSwap | undefined {
+                  placements: readonly BuildingPlacementData[], allowPublicSort = false): ProjectParcelSwap | undefined {
         const params = new URLSearchParams(search);
-        if (params.get('debug') !== '1' || params.get('project-swap') !== '1') return;
+        if (!allowPublicSort && (params.get('debug') !== '1' || params.get('project-swap') !== '1')) return;
         const app = projects.find(p => p.technical_name?.toLowerCase() === 'appai');
         const arcade = projects.find(p => p.technical_name?.toLowerCase() === 'arcadegames');
         if (!app || !arcade || [app, arcade].some(p => p.boudingBox.isEmpty())) return;
@@ -95,6 +96,7 @@ export class ProjectParcelSwap {
     }
 
     get active(): boolean { return this.elapsed !== undefined; }
+    get isReversed(): boolean { return this.reversed; }
 
     receivePositions(projectIndex: 0 | 1) {
         return {
@@ -150,37 +152,170 @@ export class ProjectParcelSwap {
     }
 }
 
-export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap,
-                                         onSettled: () => void, preflight?: () => boolean): void {
-    const button = document.querySelector<HTMLButtonElement>('#city-project-swap');
-    if (!button) return;
+type CitySortLift = {
+    readonly active: boolean;
+    plan(order: readonly string[]): boolean;
+    start(animate: boolean): boolean;
+    advance(seconds: number): boolean;
+};
+
+export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap | CitySortLift,
+                                         onSettled: () => void, preflight?: () => boolean, cancel?: () => void, initialSortApplied = true): void {
+    const wantsDebug = new URLSearchParams(location.search).get('project-swap') === '1' &&
+        new URLSearchParams(location.search).get('debug') === '1';
+    const button = wantsDebug ? document.querySelector<HTMLButtonElement>('#city-project-swap') : null;
+    const slider = button ? null : document.querySelector<HTMLInputElement>('#city-project-sort');
+    const steps = document.querySelector<HTMLDataListElement>('#city-project-sort-steps');
+    const sortLabel = document.querySelector<HTMLOutputElement>('#city-project-sort-label');
+    const status = document.querySelector<HTMLElement>('#city-project-sort-status');
+    const direction = document.querySelector<HTMLButtonElement>('#city-project-sort-direction');
+    if (!button && !slider) return;
     const { cameraController } = viewer.getContext();
-    button.hidden = false;
-    const label = button.textContent;
-    let pending = false;
+    if (button) button.hidden = false;
+    const label = button?.textContent ?? '';
+    const copy = document.documentElement.lang.toLowerCase().startsWith('en') ? {
+        wait: 'Waiting for the walkway…', loading: 'Loading project order…',
+        failed: 'Could not load the city project order.',
+        retry: 'Try again from the city overview.',
+        timeout: 'The walkway is busy. Try again in a moment.',
+    } : {
+        wait: 'Ждём, пока пешеходы выйдут с участков…', loading: 'Загружаем порядок проектов…',
+        failed: 'Не удалось загрузить порядок проектов.',
+        retry: 'Повтори из общего вида города.',
+        timeout: 'На участке остались пешеходы. Сортировка не изменилась.',
+    };
+    const announce = (message = '') => { if (status) status.textContent = message; };
+    let pending: { sortValue: string; seconds: number } | undefined;
+    let activeSort: string | undefined;
+    let settledSort = defaultParcelSort;
+    let descending = true;
+    const renderChoice = () => {
+        if (slider) {
+            const criterion = steps?.options[slider.valueAsNumber]?.label;
+            if (criterion) {
+                slider.setAttribute('aria-valuetext', criterion);
+                if (sortLabel) sortLabel.textContent = criterion;
+            }
+        }
+        if (direction) {
+            direction.setAttribute('aria-pressed', String(descending));
+            if (direction.firstElementChild) direction.firstElementChild.textContent = descending ? '\u2193' : '\u2191';
+        }
+    };
+    const restoreChoice = () => {
+        const choice = parseParcelSortChoice(settledSort);
+        if (!choice || !slider) return;
+        slider.valueAsNumber = parcelSortKeys.indexOf(choice.key);
+        descending = choice.descending;
+        renderChoice();
+    };
+    let requestId = 0;
+    let request: AbortController | undefined;
+    const finish = () => {
+        if (activeSort !== undefined) settledSort = activeSort;
+        activeSort = undefined;
+        onSettled();
+    };
     const dispatch = () => {
         if (!pending || preflight?.() === false) return;
-        pending = false;
-        button.textContent = label;
+        activeSort = pending.sortValue;
+        pending = undefined;
+        if (button) button.textContent = label;
+        announce();
         const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (swap.start(animate) && !swap.active) onSettled();
+        if (swap.start(animate) && !swap.active) finish();
     };
-    button.addEventListener('click', () => {
-        if (!cameraController.canInteractOverview || swap.active || pending) return;
-        pending = true;
+    const queue = (sortValue: string) => {
+        pending = { sortValue, seconds: 0 };
         dispatch();
-        if (pending) button.textContent = button.dataset.waiting || 'Waiting for the walkway';
-        button.disabled = pending || swap.active;
+        if (pending) {
+            if (button) button.textContent = button.dataset.waiting || copy.wait;
+            announce(copy.wait);
+        }
+    };
+    const synchronizeControls = () => {
+        const blocked = swap.active || !cameraController.canInteractOverview;
+        if (slider) slider.disabled = blocked;
+        if (direction) direction.disabled = blocked || !slider;
+        if (button) button.disabled = blocked || Boolean(pending) || Boolean(request);
+    };
+    button?.addEventListener('click', () => {
+        if (!cameraController.canInteractOverview || swap.active || pending || request) return;
+        queue(settledSort);
+        synchronizeControls();
     });
+    const applyChoice = async () => {
+        if (!slider || !cameraController.canInteractOverview || swap.active) return;
+        const key = parcelSortKeys[slider.valueAsNumber];
+        if (!key) return;
+        renderChoice();
+        request?.abort();
+        cancel?.();
+        request = undefined;
+        pending = undefined;
+        if (button) button.textContent = label;
+        const id = ++requestId;
+        const choice = { key, descending };
+        const value = key + (descending ? '-desc' : '-asc');
+        let wanted: boolean;
+        {
+            request = new AbortController();
+            announce(copy.loading);
+            synchronizeControls();
+            try {
+                const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
+                const order = await fetchParcelOrder(choice, fetch, signal);
+                if (id !== requestId) return;
+                if (!('plan' in swap)) return;
+                wanted = swap.plan(order);
+            } catch {
+                if (id === requestId) {
+                    restoreChoice();
+                    announce(copy.failed);
+                }
+                return;
+            } finally {
+                if (id === requestId) {
+                    request = undefined;
+                    synchronizeControls();
+                }
+            }
+        }
+        if (!cameraController.canInteractOverview) {
+            restoreChoice();
+            announce(copy.retry);
+            return;
+        }
+        if (wanted) queue(value);
+        else {
+            settledSort = value;
+            announce();
+        }
+        synchronizeControls();
+    };
+    direction?.addEventListener('click', () => {
+        if (direction.disabled) return;
+        descending = !descending;
+        void applyChoice();
+    });
+    slider?.addEventListener('input', () => void applyChoice());
     viewer.addEventListener('loop', ({ realDelta }) => {
-        if (!cameraController.canInteractOverview && pending) {
-            pending = false;
-            button.textContent = label;
+        if (pending) {
+            pending.seconds += Math.min(realDelta, .15);
+            if (!cameraController.canInteractOverview || pending.seconds >= 22) {
+                pending = undefined;
+                cancel?.();
+                if (button) button.textContent = label;
+                restoreChoice();
+                announce(cameraController.canInteractOverview ? copy.timeout : copy.retry);
+            }
         }
         dispatch();
         // A cold GPU shader or a resumed tab must not skip the visible travel phase.
-        if (swap.advance(Math.min(realDelta, .15))) onSettled();
-        const blocked = pending || swap.active || !cameraController.canInteractOverview;
-        if (button.disabled !== blocked) button.disabled = blocked;
+        if (swap.advance(Math.min(realDelta, .15))) finish();
+        synchronizeControls();
     });
+    restoreChoice();
+    synchronizeControls();
+    if (slider && !initialSortApplied) announce(copy.failed);
 }

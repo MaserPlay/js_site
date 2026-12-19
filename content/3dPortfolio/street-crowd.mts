@@ -115,6 +115,8 @@ export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): numbe
     return Number.isFinite(rate) ? rate : 0;
 }
 
+type ParcelOffset = { x: number; y: number; z: number; yaw?: number; hidden?: boolean };
+
 export class StreetCrowd {
     readonly group = new THREE.Group();
     private readonly views: ActorView[] = [];
@@ -429,9 +431,9 @@ export class StreetCrowd {
     }
 
     private readonly frameTravel = new Map<StreetAgent, number>();
-    private parcelOffsets?: (agent: StreetAgent) => { x: number; y: number; z: number } | undefined;
+    private parcelOffsets?: (agent: StreetAgent) => ParcelOffset | undefined;
 
-    setParcelOffsets(offsets?: (agent: StreetAgent) => { x: number; y: number; z: number } | undefined): void {
+    setParcelOffsets(offsets?: (agent: StreetAgent) => ParcelOffset | undefined): void {
         this.parcelOffsets = offsets;
     }
 
@@ -491,8 +493,9 @@ export class StreetCrowd {
         const shift = this.parcelOffsets?.(agent);
         root.position.set(pose.x + (shift?.x ?? 0), pose.y + (shift?.y ?? 0), pose.z + (shift?.z ?? 0));
         // Finish the same smooth turn toward the zebra even after the feet stop.
-        const angle = pose.yaw - root.rotation.y;
+        const angle = (shift?.yaw ?? pose.yaw) - root.rotation.y;
         root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-delta * 9));
-        root.visible = fogFar === undefined || Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) <= fogFar + 2;
+        root.visible = !shift?.hidden && (fogFar === undefined ||
+            Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) <= fogFar + 2);
     }
 }

@@ -23,8 +23,8 @@ export class ParcelSwapAccess {
         this.boxes = swap.projects.map(project => project.boudingBox.clone());
         this.setPromenadeOpen = installParcelPromenadeOpenings(scene, swap.shafts);
         this.shafts.name = 'City parcel lift shafts';
-        const steel = new T.MeshBasicMaterial({ color: 0x31343a });
-        const edge = new T.MeshBasicMaterial({ color: 0xb28a4c });
+        const steel = new T.MeshBasicMaterial({ color: 0x20232b, fog: false, toneMapped: false });
+        const edge = new T.MeshBasicMaterial({ color: 0xb28a4c, fog: false });
         const gates: {mesh: T.Mesh; atRest: number}[] = [];
         swap.shafts.forEach(({minX,maxX,minZ,maxZ,rimY,liningBottom}, index) => {
             const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
@@ -54,12 +54,12 @@ export class ParcelSwapAccess {
             }
         });
         // A dark visual backing below/outside both swept volumes; nothing crosses the passage.
-        const tunnelMaterial = new T.MeshBasicMaterial({ color: 0x141d24, fog: false, toneMapped: false, side: T.BackSide });
+        const tunnelMaterial = new T.MeshBasicMaterial({ color: 0x020304, fog: false, toneMapped: false, side: T.BackSide });
         const minX = Math.min(...swap.shafts.map(s => s.minX)) - .3;
         const maxX = Math.max(...swap.shafts.map(s => s.maxX)) + .3;
         const minZ = Math.min(...swap.shafts.map(s => s.minZ)) - .3;
         const maxZ = Math.max(...swap.shafts.map(s => s.maxZ)) + .3;
-        const top = Math.min(...swap.shafts.map(s => s.liningBottom)) + .25;
+        const top = Math.max(...swap.shafts.map(s => s.liningBottom)) + .85;
         const bottom = swap.tunnelFloorY;
         const geometry = new T.BoxGeometry(maxX - minX, top - bottom, maxZ - minZ);
         // Keep only the interior side walls and floor, with no roof across the lift path.
@@ -70,6 +70,7 @@ export class ParcelSwapAccess {
         backing.name = 'City parcel tunnel backing';
         backing.position.set((minX + maxX) / 2, (top + bottom) / 2, (minZ + maxZ) / 2);
         this.shafts.add(backing);
+        this.shadeDepth(this.shafts);
         this.shafts.visible = false;
         const setBakedGateOffset = installBakedDividerOpening(scene, swap.shafts);
         swap.setGateMotion(offset => {
