@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "kind": "city-pedestrian-catalog",
+  "exportId": "actors-runtime-candidate-v13-native-vehicles",
+  "coordinates": {
+    "units": "metres",
+    "up": "+Y",
+    "forward": "+Z",
+    "space": "rig-local"
+  },
+  "cloneScope": "complete-rig-subtree",
+  "models": [
+    {
+      "id": "city-people.amara.default.high",
+      "url": "pedestrians.glb",
+      "sha256": "e843e8c6e4b53cd16bf1c68e478654adf7629f21645f7798dbb1366ffdb4d10c",
+      "nodeId": "city-people.rig.v1",
+      "meshNodeId": "city-people.amara.default.high",
+      "forwardAxis": "+Z",
+      "upAxis": "+Y",
+      "basisRotation": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "origin": "rig-root",
+      "footprint": {
+        "halfLengthMetres": 0.41848012804985046,
+        "halfWidthMetres": 0.262712299823761,
+        "heightMetres": 1.751187889603898,
+        "centerOffset": [
+          -0.000567018985748291,
+          0.8749209201196209,
+          0.006443411111831665
+        ]
+      },
+      "animations": {
+        "walk": "Walk",
+        "idle": "Idle",
+        "walkSource": "amara-motion.glb",
+        "idleSource": "amara-motion.glb",
+        "walkCycleSpeedMps": 1.1,
+        "plantedIdle": true
+      }
+    },
+    {
+      "id": "city-people.daniel.tint0.high",
+      "url": "pedestrians.glb",
+      "sha256": "e843e8c6e4b53cd16bf1c68e478654adf7629f21645f7798dbb1366ffdb4d10c",
+      "nodeId": "city-people.rig.v1",
+      "meshNodeId": "city-people.daniel.tint0.high",
+      "forwardAxis": "+Z",
+      "upAxis": "+Y",
+      "basisRotation": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "origin": "rig-root",
+      "footprint": {
+        "halfLengthMetres": 0.4290141612291336,
+        "halfWidthMetres": 0.3412081301212311,
+        "heightMetres": 1.743558461574139,
+        "centerOffset": [
+          0.0003395974636077881,
+          0.8715625727636507,
+          0.036923959851264954
+        ]
+      },
+      "animations": {
+        "walk": "Walk",
+        "idle": "Idle",
+        "idleSource": "daniel-motion.glb",
+        "walkSource": "daniel-motion.glb",
+        "plantedIdle": true,
+        "walkCycleSpeedMps": 1.3
+      }
+    },
+    {
+      "id": "city-people.daniel.tint1.high",
+      "url": "pedestrians.glb",
+      "sha256": "e843e8c6e4b53cd16bf1c68e478654adf7629f21645f7798dbb1366ffdb4d10c",
+      "nodeId": "city-people.rig.v1",
+      "meshNodeId": "city-people.daniel.tint1.high",
+      "forwardAxis": "+Z",
+      "upAxis": "+Y",
+      "basisRotation": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "origin": "rig-root",
+      "footprint": {
+        "halfLengthMetres": 0.4290141612291336,
+        "halfWidthMetres": 0.3412081301212311,
+        "heightMetres": 1.8282623838458676,
+        "centerOffset": [
+          0.0003395974636077881,
+          0.9139145338995149,
+          0.036923959851264954
+        ]
+      },
+      "animations": {
+        "walk": "Walk",
+        "idle": "Idle",
+        "idleSource": "daniel-motion.glb",
+        "walkSource": "daniel-motion.glb",
+        "plantedIdle": true,
+        "walkCycleSpeedMps": 1.3
+      }
+    },
+    {
+      "id": "city-people.daniel.tint2.high",
+      "url": "pedestrians.glb",
+      "sha256": "e843e8c6e4b53cd16bf1c68e478654adf7629f21645f7798dbb1366ffdb4d10c",
+      "nodeId": "city-people.rig.v1",
+      "meshNodeId": "city-people.daniel.tint2.high",
+      "forwardAxis": "+Z",
+      "upAxis": "+Y",
+      "basisRotation": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "origin": "rig-root",
+      "footprint": {
+        "halfLengthMetres": 0.4290141612291336,
+        "halfWidthMetres": 0.3412081301212311,
+        "heightMetres": 1.8586619447742123,
+        "centerOffset": [
+          0.0003395974636077881,
+          0.9291143143636873,
+          0.036923959851264954
+        ]
+      },
+      "animations": {
+        "walk": "Walk",
+        "idle": "Idle",
+        "idleSource": "daniel-motion.glb",
+        "walkSource": "daniel-motion.glb",
+        "plantedIdle": true,
+        "walkCycleSpeedMps": 1.3
+      }
+    }
+  ],
+  "idleQuality": "Both feet planted, per-character motion overrides",
+  "footprintSpace": "after basisRotation, relative to the unchanged rig origin"
+}

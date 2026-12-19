@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 1,
+  "enabledByDefault": false,
+  "policy": "reserve-before-junction",
+  "axisOverlapReference": "metres along movement polyline, excludes vehicle body",
+  "crossings": [
+    {
+      "junctionId": "junction.city.y0",
+      "crossingId": "zebra.y0.E",
+      "vehicleApproaches": [
+        {
+          "incomingEdgeId": "edge.city.avenue.south.after18",
+          "movementEdgeId": "edge.city.junction.y0.N.E",
+          "outgoingEdgeId": "edge.city.east.y0.forward",
+          "axisOverlapMetres": [
+            16.1286,
+            18.1686
+          ],
+          "gateNode": "node.city.edge.city.avenue.south.after18.to",
+          "gatePosition": [
+            -1.6699999570846558,
+            0.005998092703521252,
+            -9.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.avenue.back0.forward",
+          "movementEdgeId": "edge.city.junction.y0.S.E",
+          "outgoingEdgeId": "edge.city.east.y0.forward",
+          "axisOverlapMetres": [
+            9.5384,
+            11.5795
+          ],
+          "gateNode": "node.city.edge.city.avenue.back0.forward.to",
+          "gatePosition": [
+            1.6699999570846558,
+            0.006000000052154064,
+            9.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.east.y0.reverse",
+          "movementEdgeId": "edge.city.junction.y0.E.N",
+          "outgoingEdgeId": "edge.city.avenue.north.before18",
+          "axisOverlapMetres": [
+            2.6806,
+            4.7216
+          ],
+          "gateNode": "node.city.edge.city.east.y0.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006001907400786877,
+            -1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.east.y0.reverse",
+          "movementEdgeId": "edge.city.junction.y0.E.S",
+          "outgoingEdgeId": "edge.city.avenue.back0.reverse",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.east.y0.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006001907400786877,
+            -1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.east.y0.reverse",
+          "movementEdgeId": "edge.city.junction.y0.E.W",
+          "outgoingEdgeId": "edge.city.west.river0.reverse",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.east.y0.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006001907400786877,
+            -1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.west.river0.forward",
+          "movementEdgeId": "edge.city.junction.y0.W.E",
+          "outgoingEdgeId": "edge.city.east.y0.forward",
+          "axisOverlapMetres": [
+            13.281,
+            15.321
+          ],
+          "gateNode": "node.city.edge.city.west.river0.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.07028718292713165,
+            1.6699999570846558
+          ]
+        }
+      ],
+      "pedestrianApproaches": [
+        {
+          "edgeId": "edge.y0.crosswalk.E.0",
+          "waitNode": "node.walk.s1.y0.E.N",
+          "position": [
+            5.3,
+            0.16,
+            -5.3
+          ],
+          "approachIds": [
+            "edge.walk.s1.E.to24.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.E.apron.0"
+          ]
+        },
+        {
+          "edgeId": "edge.y0.crosswalk.E.1",
+          "waitNode": "node.walk.s1.y0.E.S",
+          "position": [
+            5.3,
+            0.16,
+            5.4
+          ],
+          "approachIds": [
+            "edge.walk.s1.E.apron.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.E.to24.0"
+          ]
+        }
+      ]
+    },
+    {
+      "junctionId": "junction.city.y85back",
+      "crossingId": "zebra.y85back.E",
+      "vehicleApproaches": [
+        {
+          "incomingEdgeId": "edge.city.avenue.back0.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.N.E",
+          "outgoingEdgeId": "edge.city.y85back.east.forward",
+          "axisOverlapMetres": [
+            16.1286,
+            18.1686
+          ],
+          "gateNode": "node.city.edge.city.avenue.back0.reverse.to",
+          "gatePosition": [
+            -1.6699999570846558,
+            0.006000000052154064,
+            76.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.avenue.back1.forward",
+          "movementEdgeId": "edge.city.junction.y85back.S.E",
+          "outgoingEdgeId": "edge.city.y85back.east.forward",
+          "axisOverlapMetres": [
+            9.5384,
+            11.5795
+          ],
+          "gateNode": "node.city.edge.city.avenue.back1.forward.to",
+          "gatePosition": [
+            1.6699999570846558,
+            0.006000000052154064,
+            94.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.east.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.E.N",
+          "outgoingEdgeId": "edge.city.avenue.back0.forward",
+          "axisOverlapMetres": [
+            2.6806,
+            4.7216
+          ],
+          "gateNode": "node.city.edge.city.y85back.east.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006000000052154064,
+            83.33000183105469
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.east.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.E.S",
+          "outgoingEdgeId": "edge.city.avenue.back1.reverse",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.y85back.east.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006000000052154064,
+            83.33000183105469
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.east.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.E.W",
+          "outgoingEdgeId": "edge.city.y85back.west.reverse",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.y85back.east.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006000000052154064,
+            83.33000183105469
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.west.forward",
+          "movementEdgeId": "edge.city.junction.y85back.W.E",
+          "outgoingEdgeId": "edge.city.y85back.east.forward",
+          "axisOverlapMetres": [
+            13.28,
+            15.32
+          ],
+          "gateNode": "node.city.edge.city.y85back.west.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.006000000052154064,
+            86.66999816894531
+          ]
+        }
+      ],
+      "pedestrianApproaches": [
+        {
+          "edgeId": "edge.y85back.crosswalk.E.0",
+          "waitNode": "node.walk.s1.y85back.E.N",
+          "position": [
+            5.3,
+            0.16,
+            79.7
+          ],
+          "approachIds": [
+            "edge.walk.s1.E.spine.0",
+            "edge.walk.s1.E.73.0"
+          ],
+          "exitIds": [
+            "edge.walk.s1.E.south.0"
+          ]
+        },
+        {
+          "edgeId": "edge.y85back.crosswalk.E.1",
+          "waitNode": "node.walk.s1.y85back.E.S",
+          "position": [
+            4.6,
+            0.16,
+            90.4
+          ],
+          "approachIds": [
+            "edge.walk.s1.E.south.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.E.spine.1",
+            "edge.walk.s1.E.73.1"
+          ]
+        }
+      ]
+    },
+    {
+      "junctionId": "junction.city.y0",
+      "crossingId": "zebra.y0.W",
+      "vehicleApproaches": [
+        {
+          "incomingEdgeId": "edge.city.avenue.south.after18",
+          "movementEdgeId": "edge.city.junction.y0.N.W",
+          "outgoingEdgeId": "edge.city.west.river0.reverse",
+          "axisOverlapMetres": [
+            9.5384,
+            11.5795
+          ],
+          "gateNode": "node.city.edge.city.avenue.south.after18.to",
+          "gatePosition": [
+            -1.6699999570846558,
+            0.005998092703521252,
+            -9.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.avenue.back0.forward",
+          "movementEdgeId": "edge.city.junction.y0.S.W",
+          "outgoingEdgeId": "edge.city.west.river0.reverse",
+          "axisOverlapMetres": [
+            16.1286,
+            18.1686
+          ],
+          "gateNode": "node.city.edge.city.avenue.back0.forward.to",
+          "gatePosition": [
+            1.6699999570846558,
+            0.006000000052154064,
+            9.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.east.y0.reverse",
+          "movementEdgeId": "edge.city.junction.y0.E.W",
+          "outgoingEdgeId": "edge.city.west.river0.reverse",
+          "axisOverlapMetres": [
+            13.28,
+            15.32
+          ],
+          "gateNode": "node.city.edge.city.east.y0.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006001907400786877,
+            -1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.west.river0.forward",
+          "movementEdgeId": "edge.city.junction.y0.W.N",
+          "outgoingEdgeId": "edge.city.avenue.north.before18",
+          "axisOverlapMetres": [
+            2.681,
+            4.721
+          ],
+          "gateNode": "node.city.edge.city.west.river0.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.07028718292713165,
+            1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.west.river0.forward",
+          "movementEdgeId": "edge.city.junction.y0.W.S",
+          "outgoingEdgeId": "edge.city.avenue.back0.reverse",
+          "axisOverlapMetres": [
+            2.6816,
+            4.7227
+          ],
+          "gateNode": "node.city.edge.city.west.river0.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.07028718292713165,
+            1.6699999570846558
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.west.river0.forward",
+          "movementEdgeId": "edge.city.junction.y0.W.E",
+          "outgoingEdgeId": "edge.city.east.y0.forward",
+          "axisOverlapMetres": [
+            2.681,
+            4.721
+          ],
+          "gateNode": "node.city.edge.city.west.river0.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.07028718292713165,
+            1.6699999570846558
+          ]
+        }
+      ],
+      "pedestrianApproaches": [
+        {
+          "edgeId": "edge.y0.crosswalk.W.0",
+          "waitNode": "node.walk.s1.y0.W.N",
+          "position": [
+            -5.3,
+            0.16,
+            -5.3
+          ],
+          "approachIds": [
+            "edge.walk.s1.W.to24.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.W.apron.0"
+          ]
+        },
+        {
+          "edgeId": "edge.y0.crosswalk.W.1",
+          "waitNode": "node.walk.s1.y0.W.S",
+          "position": [
+            -5.3,
+            0.16,
+            5.4
+          ],
+          "approachIds": [
+            "edge.walk.s1.W.apron.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.W.to24.0"
+          ]
+        }
+      ]
+    },
+    {
+      "junctionId": "junction.city.y85back",
+      "crossingId": "zebra.y85back.W",
+      "vehicleApproaches": [
+        {
+          "incomingEdgeId": "edge.city.avenue.back0.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.N.W",
+          "outgoingEdgeId": "edge.city.y85back.west.reverse",
+          "axisOverlapMetres": [
+            9.5384,
+            11.5795
+          ],
+          "gateNode": "node.city.edge.city.avenue.back0.reverse.to",
+          "gatePosition": [
+            -1.6699999570846558,
+            0.006000000052154064,
+            76.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.avenue.back1.forward",
+          "movementEdgeId": "edge.city.junction.y85back.S.W",
+          "outgoingEdgeId": "edge.city.y85back.west.reverse",
+          "axisOverlapMetres": [
+            16.1285,
+            18.1685
+          ],
+          "gateNode": "node.city.edge.city.avenue.back1.forward.to",
+          "gatePosition": [
+            1.6699999570846558,
+            0.006000000052154064,
+            94.0
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.east.reverse",
+          "movementEdgeId": "edge.city.junction.y85back.E.W",
+          "outgoingEdgeId": "edge.city.y85back.west.reverse",
+          "axisOverlapMetres": [
+            13.28,
+            15.32
+          ],
+          "gateNode": "node.city.edge.city.y85back.east.reverse.to",
+          "gatePosition": [
+            9.0,
+            0.006000000052154064,
+            83.33000183105469
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.west.forward",
+          "movementEdgeId": "edge.city.junction.y85back.W.N",
+          "outgoingEdgeId": "edge.city.avenue.back0.forward",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.y85back.west.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.006000000052154064,
+            86.66999816894531
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.west.forward",
+          "movementEdgeId": "edge.city.junction.y85back.W.S",
+          "outgoingEdgeId": "edge.city.avenue.back1.reverse",
+          "axisOverlapMetres": [
+            2.6806,
+            4.7216
+          ],
+          "gateNode": "node.city.edge.city.y85back.west.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.006000000052154064,
+            86.66999816894531
+          ]
+        },
+        {
+          "incomingEdgeId": "edge.city.y85back.west.forward",
+          "movementEdgeId": "edge.city.junction.y85back.W.E",
+          "outgoingEdgeId": "edge.city.y85back.east.forward",
+          "axisOverlapMetres": [
+            2.68,
+            4.72
+          ],
+          "gateNode": "node.city.edge.city.y85back.west.forward.to",
+          "gatePosition": [
+            -9.0,
+            0.006000000052154064,
+            86.66999816894531
+          ]
+        }
+      ],
+      "pedestrianApproaches": [
+        {
+          "edgeId": "edge.y85back.crosswalk.W.0",
+          "waitNode": "node.walk.s1.y85back.W.N",
+          "position": [
+            -5.3,
+            0.16,
+            79.7
+          ],
+          "approachIds": [
+            "edge.walk.s1.W.spine.0",
+            "edge.walk.s1.W.73.0"
+          ],
+          "exitIds": [
+            "edge.walk.s1.W.south.0"
+          ]
+        },
+        {
+          "edgeId": "edge.y85back.crosswalk.W.1",
+          "waitNode": "node.walk.s1.y85back.W.S",
+          "position": [
+            -4.6,
+            0.16,
+            90.4
+          ],
+          "approachIds": [
+            "edge.walk.s1.W.south.1"
+          ],
+          "exitIds": [
+            "edge.walk.s1.W.spine.1",
+            "edge.walk.s1.W.73.1"
+          ]
+        }
+      ]
+    }
+  ]
+}

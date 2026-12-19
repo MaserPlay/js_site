@@ -1,0 +1,6 @@
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.blend filter=lfs diff=lfs merge=lfs -text
+# Preserve the byte digest declared in the 3D city asset manifest.
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/pedestrian-catalog.json text eol=lf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/actor-motion-2026-12-12-compact/shared-images/*.png filter=lfs diff=lfs merge=lfs -text
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/actor-motion-2026-12-12-compact/pedestrian-catalog.json text eol=lf

@@ -1,0 +1,151 @@
+{
+  "id": "arrival-traffic-v1",
+  "role": "staticOverlay",
+  "url": "arrival.glb",
+  "sha256": "01c7db5f92b81138c7777ec1fd4731ca2f9a0db2c39a8c29449a75de38900ad4",
+  "bytes": 1678588,
+  "requires": {
+    "citySha256": "a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab",
+    "northSha256": "2dcb5db88d095e7fd58c05d24fd9da1fe947b0b951b6bc5f4bb1b1723fedfbbe",
+    "extension": "EXT_mesh_gpu_instancing"
+  },
+  "coordinates": "Three.js [x, elevation, z] m",
+  "position": [
+    0,
+    0,
+    0
+  ],
+  "quaternion": [
+    0,
+    0,
+    0,
+    1
+  ],
+  "scale": [
+    1,
+    1,
+    1
+  ],
+  "changesSimulation": true,
+  "zones": [
+    {
+      "id": "hospital",
+      "xz": [
+        27.19,
+        -146.39,
+        52.76,
+        -118.28
+      ],
+      "waiting": [
+        35.63,
+        0.03,
+        -122.91
+      ],
+      "sign": [
+        45.55,
+        0.03,
+        -122.51
+      ],
+      "entrance": [
+        41,
+        0.03,
+        -143.78
+      ]
+    },
+    {
+      "id": "south",
+      "xz": [
+        -24.63,
+        7.3,
+        25.54,
+        53.16
+      ],
+      "flowers": [
+        -13.51,
+        -0.005,
+        9.26
+      ],
+      "racks": [
+        8.56,
+        -0.005,
+        13.27
+      ]
+    },
+    {
+      "id": "corner",
+      "xz": [
+        -25.93,
+        -10.09,
+        23.56,
+        -7.72
+      ]
+    },
+    {
+      "id": "east",
+      "xz": [
+        64,
+        -9.35,
+        220,
+        9.35
+      ],
+      "visualOnly": false,
+      "joinX": 83,
+      "endX": 220,
+      "heading": [
+        1,
+        0,
+        0
+      ],
+      "corridorZ": 0,
+      "transverseWalks": [
+        {
+          "fromX": 106.083,
+          "toX": 108.7,
+          "side": "positiveZ"
+        },
+        {
+          "fromX": 138,
+          "toX": 140,
+          "side": "both"
+        }
+      ],
+      "edges": [
+        "edge.city.east.y0.forward",
+        "edge.city.east.y0.reverse"
+      ]
+    },
+    {
+      "id": "east-back85",
+      "xz": [
+        130,
+        78.3,
+        220,
+        91.7
+      ],
+      "joinX": 143,
+      "endX": 220,
+      "corridorZ": 85,
+      "edges": [
+        "edge.city.y85back.east.forward",
+        "edge.city.y85back.east.reverse"
+      ]
+    }
+  ],
+  "guardXZ": {
+    "finalContact": [
+      -7.5,
+      -116,
+      7.5,
+      -106
+    ],
+    "hospitalDrive": [
+      55,
+      -157,
+      65,
+      -111
+    ]
+  },
+  "meshes": 13,
+  "instancedGroups": 27,
+  "instances": 250
+}

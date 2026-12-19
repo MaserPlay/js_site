@@ -1,0 +1,480 @@
+<div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+
+<link rel="stylesheet" href="/content/3dPortfolio/Public/city.css">
+<style><%- cityActionStyles %></style>
+
+<template id="city-contact-labels" data-links="<%= __("City cafe links") %>"
+    data-close="<%= __("Close") %>" data-email="<%= __("City cafe email") %>" data-docs="<%= __("City cafe docs") %>"
+    data-previous="<%= __("City previous banner") %>" data-next="<%= __("City next banner") %>"
+    data-open="<%= __("City cafe all links") %>" data-unavailable="<%= __("City cafe unavailable") %>"></template>
+
+<template id="city-billboard-labels"
+    data-close="<%= __("Close") %>" data-banners="<%= __("City banners") %>"
+    data-details="<%= __("City banner details") %>" data-previous="<%= __("City previous banner") %>"
+    data-next="<%= __("City next banner") %>" data-open="<%= __("City open banner link") %>"></template>
+
+<template id="city-project-info"
+    data-about="<%= __("City about project") %>"
+    data-archive="<%= __("City project archive") %>"
+    data-created="<%= __("City project created") %>"
+    data-updated="<%= __("City project updated") %>"
+    data-full="<%= __("City full description") %>"
+    data-site="<%= __("City project page") %>"
+    data-links="<%= __("City project links") %>"></template>
+
+<canvas id="canvas" aria-label="<%= __("City: 3D city") %>" aria-busy="true"></canvas>
+<div id="city-loading" data-state="loading">
+  <div class="city-load-panel">
+    <svg viewBox="0 0 1280 720" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="city-load-neon" x1="0" x2="0" y1="1" y2="0">
+          <stop stop-color="#7cb5c3"/><stop offset="1" stop-color="#c1d9fa"/>
+        </linearGradient>
+        <radialGradient id="city-load-atmosphere">
+          <stop stop-color="#4686a5" stop-opacity=".27"/><stop offset="1" stop-color="#4686a5" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="642" cy="369" rx="662" ry="329" fill="url(#city-load-atmosphere)"/>
+      <g fill="none" stroke-width="1.5" stroke="#7695ab" stroke-opacity=".52">
+        <path d="M470 682 607 187H657L801 682 M449 677 596 187m76 0 153 490"/>
+        <path d="M0 530h518m235 0h527M0 563h505m257 0h518M0 663h476m320 0h484" stroke-opacity=".64"/>
+        <path d="M0 478l349 23 203-31m170 0 173 30 385-25 M80 418l275 24 208-24m144 0 179 28 324-30" stroke-opacity=".37"/>
+        <path d="M228 253q168 12 363-9m94 0q225 18 372-2M191 268q182 18 395-7m104 0q218 25 420 1" stroke="#79a7cf" stroke-opacity=".66"/>
+        <path d="M576 238h123m-126 31h129M566 337h148m-151 11h154M528 476h226m-229 13h232"/>
+      </g>
+      <!-- Left edge tower -->
+      <g opacity=".29"><g style="--wake:0.19s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M-0.4 180.4L111.4 195.6L111.4 436.6L-0.4 421.4Z" fill="#20374b"/>
+      <path d="M111.4 195.6L145.2 189.5L145.2 430.5L111.4 436.6Z" fill="#263e55"/>
+      <path d="M145.2 189.5L213.8 153.5L213.8 394.5L145.2 430.5Z" fill="#192d40"/>
+      <path d="M-0.4 180.4L111.4 195.6L145.2 189.5L213.8 153.5L216.2 141.2L128.8 116.8L91.1 124.7L5.9 166.3Z" fill="#243d56"/>
+      <path d="M23 176.2L110.2 188.1L136.5 183.4L190.1 155.2L192 145.6L123.8 126.7L94.3 132.8L28 165.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M-0.4 367L111.4 382.2 M145.2 376.1L213.8 340.1 M-0.4 332.6L111.4 347.8 M145.2 341.7L213.8 305.7 M-0.4 298.1L111.4 313.3 M145.2 307.3L213.8 271.2 M-0.4 263.7L111.4 278.9 M145.2 272.8L213.8 236.8 M-0.4 229.3L111.4 244.5 M145.2 238.4L213.8 202.4 M-0.4 194.9L111.4 210.1 M145.2 204L213.8 167.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.40s">
+      <path d="M6.1 394.4L17.2 395.9 M34 398.2L45.2 399.7 M89.9 405.8L101 407.3 M149.1 400.6L156 397 M183.4 382.5L190.3 378.9 M200.6 373.5L207.5 369.9 M6.1 360L17.2 361.5 M61.9 367.6L73.1 369.1 M89.9 371.4L101 372.9 M166.3 357.1L173.1 353.5 M183.4 348.1L190.3 344.5 M34 329.3L45.2 330.8 M61.9 333.1L73.1 334.6 M149.1 331.7L156 328.1 M166.3 322.7L173.1 319.1 M200.6 304.7L207.5 301.1 M6.1 291.1L17.2 292.6 M34 294.9L45.2 296.4 M89.9 302.5L101 304 M149.1 297.3L156 293.7 M183.4 279.3L190.3 275.7 M200.6 270.2L207.5 266.6 M6.1 256.7L17.2 258.2 M61.9 264.3L73.1 265.8 M89.9 268.1L101 269.6 M166.3 253.8L173.1 250.2 M183.4 244.8L190.3 241.2 M34 226L45.2 227.6 M61.9 229.8L73.1 231.4 M149.1 228.4L156 224.8 M166.3 219.4L173.1 215.8 M200.6 201.4L207.5 197.8 M6.1 187.8L17.2 189.3 M34 191.6L45.2 193.1 M89.9 199.2L101 200.7 M149.1 194L156 190.4 M183.4 176L190.3 172.4 M200.6 167L207.5 163.4" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Left inner tower -->
+      <g opacity=".29"><g style="--wake:0.23s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M180 123.8L281 135.2L281 333.2L180 321.8Z" fill="#20374b"/>
+      <path d="M281 135.2L309.6 128.8L309.6 326.8L281 333.2Z" fill="#263e55"/>
+      <path d="M309.6 128.8L363.4 94.2L363.4 292.2L309.6 326.8Z" fill="#192d40"/>
+      <path d="M180 123.8L281 135.2L309.6 128.8L363.4 94.2L360.8 81.9L264.2 56.1L233.7 64.6L179.3 109.4Z" fill="#243d56"/>
+      <path d="M199.8 119.4L278.6 128.3L300.9 123.4L342.8 96.3L340.8 86.8L265.5 66.6L241.7 73.3L199.3 108.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M180 277.1L281 288.5 M309.6 282.1L363.4 247.5 M180 248.8L281 260.2 M309.6 253.9L363.4 219.2 M180 220.5L281 231.9 M309.6 225.6L363.4 190.9 M180 192.3L281 203.7 M309.6 197.3L363.4 162.6 M180 164L281 175.4 M309.6 169L363.4 134.3 M180 135.7L281 147.1 M309.6 140.7L363.4 106" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.44s">
+      <path d="M185.8 299.5L195.9 300.7 M211 302.4L221.2 303.5 M261.6 308.1L271.7 309.2 M312.7 301.9L318.1 298.5 M339.6 284.6L345 281.1 M353 275.9L358.4 272.5 M185.8 271.3L195.9 272.4 M236.3 277L246.4 278.1 M261.6 279.8L271.7 280.9 M326.2 265L331.5 261.5 M339.6 256.3L345 252.8 M211 245.8L221.2 247 M236.3 248.7L246.4 249.8 M312.7 245.4L318.1 241.9 M326.2 236.7L331.5 233.2 M353 219.4L358.4 215.9 M185.8 214.7L195.9 215.8 M211 217.5L221.2 218.7 M261.6 223.2L271.7 224.4 M312.7 217.1L318.1 213.6 M339.6 199.7L345 196.3 M353 191.1L358.4 187.6 M185.8 186.4L195.9 187.5 M236.3 192.1L246.4 193.2 M261.6 195L271.7 196.1 M326.2 180.1L331.5 176.7 M339.6 171.5L345 168 M211 161L221.2 162.1 M236.3 163.8L246.4 165 M312.7 160.5L318.1 157 M326.2 151.8L331.5 148.4 M353 134.5L358.4 131 M185.8 129.8L195.9 131 M211 132.7L221.2 133.8 M261.6 138.4L271.7 139.5 M312.7 132.2L318.1 128.8 M339.6 114.9L345 111.4 M353 106.2L358.4 102.7" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Right inner tower -->
+      <g opacity=".29"><g style="--wake:0.3s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M888 109.5L996 125.5L996 320.5L888 304.5Z" fill="#20374b"/>
+      <path d="M996 125.5L1036.4 120.2L1036.4 315.2L996 320.5Z" fill="#263e55"/>
+      <path d="M1036.4 120.2L1135.6 86.8L1135.6 281.8L1036.4 315.2Z" fill="#192d40"/>
+      <path d="M888 109.5L996 125.5L1036.4 120.2L1135.6 86.8L1142.9 75.5L1041.1 53.5L997.3 60.3L898.7 96.7Z" fill="#243d56"/>
+      <path d="M916 105.9L1000.1 118.3L1031.7 114.2L1109.1 88.2L1114.8 79.4L1035.3 62.2L1001.2 67.5L924.3 95.9Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M888 260.5L996 276.5 M1036.4 271.1L1135.6 237.8 M888 232.6L996 248.6 M1036.4 243.3L1135.6 210 M888 204.8L996 220.8 M1036.4 215.4L1135.6 182.1 M888 176.9L996 192.9 M1036.4 187.6L1135.6 154.3 M888 149.1L996 165 M1036.4 159.7L1135.6 126.4 M888 121.2L996 137.2 M1036.4 131.9L1135.6 98.5" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.51s">
+      <path d="M894.2 282.9L905 284.5 M921.2 286.9L932 288.5 M975.2 294.8L986 296.4 M1042.1 290.7L1052 287.3 M1091.7 274L1101.6 270.7 M1116.5 265.7L1126.5 262.4 M894.2 255L905 256.6 M948.2 263L959 264.6 M975.2 267L986 268.6 M1066.9 254.5L1076.8 251.2 M1091.7 246.2L1101.6 242.8 M921.2 231.1L932 232.7 M948.2 235.1L959 236.7 M1042.1 235L1052 231.6 M1066.9 226.6L1076.8 223.3 M1116.5 210L1126.5 206.6 M894.2 199.3L905 200.9 M921.2 203.3L932 204.9 M975.2 211.3L986 212.9 M1042.1 207.1L1052 203.8 M1091.7 190.4L1101.6 187.1 M1116.5 182.1L1126.5 178.8 M894.2 171.4L905 173 M948.2 179.4L959 181 M975.2 183.4L986 185 M1066.9 170.9L1076.8 167.6 M1091.7 162.6L1101.6 159.3 M921.2 147.6L932 149.2 M948.2 151.6L959 153.2 M1042.1 151.4L1052 148.1 M1066.9 143.1L1076.8 139.7 M1116.5 126.4L1126.5 123.1 M894.2 115.7L905 117.3 M921.2 119.7L932 121.3 M975.2 127.7L986 129.3 M1042.1 123.5L1052 120.2 M1091.7 106.9L1101.6 103.5 M1116.5 98.5L1126.5 95.2" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Right edge tower -->
+      <g opacity=".29"><g style="--wake:0.28s" stroke="#7999b4" stroke-width="1.55" stroke-linejoin="round">
+      <path d="M1070.8 197L1190.2 216L1190.2 440L1070.8 421Z" fill="#20374b"/>
+      <path d="M1190.2 216L1232.8 209.6L1232.8 433.6L1190.2 440Z" fill="#263e55"/>
+      <path d="M1232.8 209.6L1334.2 169.4L1334.2 393.4L1232.8 433.6Z" fill="#192d40"/>
+      <path d="M1070.8 197L1190.2 216L1232.8 209.6L1334.2 169.4L1341.7 156.3L1238.3 132.7L1191.4 140.7L1082.6 182.3Z" fill="#243d56"/>
+      <path d="M1100.4 192.6L1193.4 207.4L1226.7 202.4L1305.7 171.1L1311.6 160.8L1231 142.5L1194.4 148.7L1109.5 181.1Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M1070.8 370.4L1190.2 389.4 M1232.8 383L1334.2 342.9 M1070.8 338.4L1190.2 357.4 M1232.8 351L1334.2 310.9 M1070.8 306.4L1190.2 325.4 M1232.8 319L1334.2 278.9 M1070.8 274.4L1190.2 293.4 M1232.8 287L1334.2 246.9 M1070.8 242.4L1190.2 261.4 M1232.8 255L1334.2 214.9 M1070.8 210.4L1190.2 229.4 M1232.8 223L1334.2 182.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g opacity=".23"><g style="--wake:0.49s">
+      <path d="M1077.7 396.2L1089.6 398.1 M1107.5 400.9L1119.5 402.8 M1167.2 410.4L1179.1 412.3 M1238.7 405.3L1248.8 401.3 M1289.3 385.3L1299.5 381.3 M1314.7 375.2L1324.8 371.2 M1077.7 364.2L1089.6 366.1 M1137.4 373.7L1149.3 375.6 M1167.2 378.4L1179.1 380.3 M1264 363.3L1274.1 359.3 M1289.3 353.3L1299.5 349.3 M1107.5 336.9L1119.5 338.8 M1137.4 341.7L1149.3 343.6 M1238.7 341.3L1248.8 337.3 M1264 331.3L1274.1 327.3 M1314.7 311.2L1324.8 307.2 M1077.7 300.2L1089.6 302.1 M1107.5 304.9L1119.5 306.8 M1167.2 314.4L1179.1 316.3 M1238.7 309.3L1248.8 305.3 M1289.3 289.3L1299.5 285.3 M1314.7 279.2L1324.8 275.2 M1077.7 268.2L1089.6 270.1 M1137.4 277.7L1149.3 279.6 M1167.2 282.4L1179.1 284.3 M1264 267.3L1274.1 263.3 M1289.3 257.3L1299.5 253.3 M1107.5 240.9L1119.5 242.8 M1137.4 245.7L1149.3 247.6 M1238.7 245.3L1248.8 241.3 M1264 235.3L1274.1 231.3 M1314.7 215.2L1324.8 211.2 M1077.7 204.2L1089.6 206.1 M1107.5 208.9L1119.5 210.8 M1167.2 218.4L1179.1 220.3 M1238.7 213.3L1248.8 209.3 M1289.3 193.3L1299.5 189.3 M1314.7 183.2L1324.8 179.2" fill="none" stroke="#9bdbc9" stroke-width="2" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far west parcel -->
+      <g class="city-load-buildings" style="--wake:0.75s"><g style="--wake:0.75s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M409.3 163.3L461.7 171.7L461.7 225.7L409.3 217.3Z" fill="#20374b"/>
+      <path d="M461.7 171.7L476.1 169L476.1 223L461.7 225.7Z" fill="#263e55"/>
+      <path d="M476.1 169L501.9 152L501.9 206L476.1 223Z" fill="#192d40"/>
+      <path d="M409.3 163.3L461.7 171.7L476.1 169L501.9 152L501.8 146.6L462.2 137.4L446.1 140.7L410.9 157.3Z" fill="#243d56"/>
+      <path d="M419.2 161.5L460.1 168L471.3 165.9L491.5 152.7L491.4 148.4L460.5 141.3L447.9 143.8L420.5 156.8Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M409.3 174.7L461.7 183 M476.1 180.3L501.9 163.3" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.96s">
+      <path d="M412.3 195.9L417.5 196.8 M425.4 198L430.6 198.9 M451.6 202.2L456.9 203 M477.6 200.2L480.1 198.5 M490.5 191.7L493.1 190 M496.9 187.4L499.5 185.7 M412.3 168.9L417.5 169.8 M438.5 173.1L443.8 173.9 M451.6 175.2L456.9 176 M484 168.9L486.6 167.2 M490.5 164.7L493.1 163" fill="none" stroke="#a7c7f5" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far east parcel -->
+      <g class="city-load-buildings" style="--wake:0.82s"><g style="--wake:0.82s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M785.3 161.2L831.7 168.8L831.7 225.8L785.3 218.2Z" fill="#20374b"/>
+      <path d="M831.7 168.8L845.2 165.8L845.2 222.8L831.7 225.8Z" fill="#263e55"/>
+      <path d="M845.2 165.8L871.8 148.2L871.8 205.2L845.2 222.8Z" fill="#192d40"/>
+      <path d="M785.3 161.2L831.7 168.8L845.2 165.8L871.8 148.2L871.8 142.7L832.2 134.3L817.4 137.9L786.6 155.1Z" fill="#243d56"/>
+      <path d="M794.7 159.2L830.9 165.1L841.4 162.8L862.1 149L862.1 144.7L831.3 138.2L819.7 141L795.7 154.4Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M785.3 173.2L831.7 180.8 M845.2 177.8L871.8 160.1" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:1.03s">
+      <path d="M788 195.6L792.6 196.3 M799.6 197.5L804.2 198.2 M822.8 201.3L827.4 202 M846.8 198.7L849.4 197 M860 189.9L862.7 188.1 M866.7 185.5L869.3 183.7 M788 167.1L792.6 167.8 M811.2 170.9L815.8 171.6 M822.8 172.8L827.4 173.5 M853.4 165.8L856 164.1 M860 161.4L862.7 159.6" fill="none" stroke="#abd3ef" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Upper west parcel -->
+      <g class="city-load-buildings" style="--wake:0.64s"><g style="--wake:0.64s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M499.6 189L541.4 195L541.4 233L499.6 227Z" fill="#20374b"/>
+      <path d="M541.4 195L552.5 193.1L552.5 231.1L541.4 233Z" fill="#263e55"/>
+      <path d="M552.5 193.1L571.5 180.9L571.5 218.9L552.5 231.1Z" fill="#192d40"/>
+      <path d="M499.6 189L541.4 195L552.5 193.1L571.5 180.9L569.8 176.6L530.2 167.4L518.4 170L498.6 184Z" fill="#243d56"/>
+      <path d="M507.3 187.6L539.9 192.4L548.5 190.9L563.4 181.3L562 178L531.2 170.9L522 172.8L506.5 183.8Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M499.6 196.9L541.4 203 M552.5 201.1L571.5 188.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.85s">
+      <path d="M502 211.9L506.2 212.5 M512.5 213.4L516.6 214 M533.4 216.5L537.5 217.1 M553.6 215L555.5 213.8 M563.1 208.9L565 207.7 M567.9 205.8L569.8 204.6 M502 192.9L506.2 193.5 M522.9 196L527.1 196.6 M533.4 197.5L537.5 198.1 M558.3 193L560.2 191.7 M563.1 189.9L565 188.7" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Far cafe -->
+      <g class="city-load-buildings" style="--wake:0.92s"><g style="--wake:0.92s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M601.1 162.4L645.9 164.6L645.9 189.6L601.1 187.4Z" fill="#20374b"/>
+      <path d="M645.9 164.6L656.7 163.4L656.7 188.4L645.9 189.6Z" fill="#263e55"/>
+      <path d="M656.7 163.4L672.3 156.6L672.3 181.6L656.7 188.4Z" fill="#192d40"/>
+      <path d="M601.1 162.4L645.9 164.6L656.7 163.4L672.3 156.6L669 154.2L625 148.8L613.7 150.5L598.3 159.5Z" fill="#243d56"/>
+      <path d="M608.5 161.5L643.5 163.3L651.9 162.3L664.1 157L661.6 155.1L627.2 151L618.4 152.3L606.4 159.3Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M612 159l24-12 25 14" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:1.13s">
+      <path d="M603.7 167.2L608.1 167.5 M614.9 167.8L619.4 168 M637.3 169L641.8 169.2 M657.6 167.8L659.1 167.1 M665.4 164.4L667 163.7 M669.3 162.7L670.9 162" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Mid west parcel -->
+      <g class="city-load-buildings" style="--wake:0.47s"><g style="--wake:0.47s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M460 220.2L517 227.8L517 286.8L460 279.2Z" fill="#20374b"/>
+      <path d="M517 227.8L532.2 224.5L532.2 283.5L517 286.8Z" fill="#263e55"/>
+      <path d="M532.2 224.5L558.8 205.5L558.8 264.5L532.2 283.5Z" fill="#192d40"/>
+      <path d="M460 220.2L517 227.8L532.2 224.5L558.8 205.5L556.8 199.9L505.2 193.1L488.7 196.9L459.3 214.1Z" fill="#243d56"/>
+      <path d="M470.6 218L515 223.9L526.9 221.3L547.6 206.5L546.1 202.1L505.8 196.8L493 199.8L470 213.2Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M460 232.6L517 240.2 M532.2 236.9L558.8 217.9" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.68s">
+      <path d="M463.3 255.7L469 256.5 M477.5 257.6L483.2 258.4 M506 261.4L511.7 262.2 M533.8 258.5L536.4 256.6 M547 249L549.7 247.1 M553.7 244.3L556.3 242.3 M463.3 226.2L469 227 M491.8 230L497.5 230.8 M506 231.9L511.7 232.7 M540.4 224.3L543 222.4 M547 219.5L549.7 217.6" fill="none" stroke="#adcdf4" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Mid east parcel -->
+      <g class="city-load-buildings" style="--wake:0.53s"><g style="--wake:0.53s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M715.8 221.4L771.2 230.6L771.2 287.6L715.8 278.4Z" fill="#20374b"/>
+      <path d="M771.2 230.6L786.1 227.5L786.1 284.5L771.2 287.6Z" fill="#263e55"/>
+      <path d="M786.1 227.5L811.9 208.5L811.9 265.5L786.1 284.5Z" fill="#192d40"/>
+      <path d="M715.8 221.4L771.2 230.6L786.1 227.5L811.9 208.5L809.5 202.6L755.5 193.4L739.8 197L714.2 215Z" fill="#243d56"/>
+      <path d="M726 219.4L769.3 226.5L780.9 224.1L801 209.3L799.1 204.6L757.1 197.5L744.8 200.3L724.8 214.3Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M715.8 233.4L771.2 242.5 M786.1 239.5L811.9 220.5" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.74s">
+      <path d="M719 255.9L724.5 256.8 M732.8 258.2L738.4 259.1 M760.6 262.7L766.1 263.6 M787.6 260.3L790.1 258.4 M800.5 250.8L803.1 248.9 M806.9 246.1L809.5 244.2 M719 227.4L724.5 228.3 M746.7 231.9L752.2 232.9 M760.6 234.2L766.1 235.1 M794 227.1L796.6 225.2 M800.5 222.3L803.1 220.4" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Front west parcel: low chamfered roof and two continuous glass floors -->
+      <g class="city-load-buildings" style="--wake:0.15s"><g style="--wake:0.15s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M273.8 314.3L393.2 347.7L393.2 445.7L273.8 412.3Z" fill="#20374b"/>
+      <path d="M393.2 347.7L427 342.6L427 440.6L393.2 445.7Z" fill="#263e55"/>
+      <path d="M427 342.6L491 298.4L491 396.4L427 440.6Z" fill="#192d40"/>
+      <path d="M273.8 314.3L393.2 347.7L427 342.6L491 298.4L489.4 282.8L384.6 250.2L347.7 256.5L275.3 297.5Z" fill="#243d56"/>
+      <path d="M297.3 310.8L390.4 336.9L416.8 332.9L466.7 298.4L465.5 286.3L383.7 260.8L354.9 265.8L298.5 297.7Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M312 318l32-24 38 11-27 21z M406 306l22-16 29 9-21 17z" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="M273.8 334.9L393.2 368.3 M427 363.2L491 319" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.36s">
+      <path d="M280.7 374.5L292.6 377.9 M310.5 382.9L322.5 386.2 M370.2 399.6L382.1 402.9 M430.7 398.4L437.1 393.9 M462.7 376.3L469.1 371.8 M478.7 365.2L485 360.8 M280.7 325.5L292.6 328.9 M340.4 342.2L352.3 345.6 M370.2 350.6L382.1 353.9 M446.7 338.3L453.1 333.9 M462.7 327.3L469.1 322.8" fill="none" stroke="#9bdbc9" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <!-- Front east parcel: chamfered glass frontage and round rooftop plant -->
+      <g class="city-load-buildings" style="--wake:0.26s"><g style="--wake:0.26s" stroke="#7999b4" stroke-width="2.05" stroke-linejoin="round">
+      <path d="M778.3 293.2L900.7 344.8L900.7 442.8L778.3 391.2Z" fill="#20374b"/>
+      <path d="M900.7 344.8L941.9 344.8L941.9 442.8L900.7 442.8Z" fill="#263e55"/>
+      <path d="M941.9 344.8L1035.1 310.2L1035.1 408.2L941.9 442.8Z" fill="#192d40"/>
+      <path d="M778.3 293.2L900.7 344.8L941.9 344.8L1035.1 310.2L1037.2 295.3L911.8 252.7L868.1 253L782.9 278Z" fill="#243d56"/>
+      <path d="M806.8 293.2L902.3 333.5L934.5 333.5L1007.1 306.5L1008.8 294.9L911 261.7L876.8 261.9L810.5 281.4Z" fill="#182939" stroke-opacity=".48"/>
+      <path d="M863 289a40 17 10 1 1 80 11 40 17 10 1 1-80-11z" fill="none" stroke="#8eb8c9" stroke-opacity=".64"/>
+      <path d="M778.3 313.7L900.7 365.4 M941.9 365.4L1035.1 330.7" fill="none" stroke="#7392ae" stroke-width="1" stroke-opacity=".48"/>
+      </g></g>
+      <g class="city-load-lights"><g style="--wake:0.47s">
+      <path d="M785.4 354.4L797.6 359.6 M815.9 367.4L828.2 372.5 M877.1 393.2L889.4 398.4 M947.3 401.2L956.6 397.7 M993.9 383.8L1003.2 380.3 M1017.1 375.1L1026.5 371.7 M785.4 305.4L797.6 310.6 M846.5 331.3L858.8 336.4 M877.1 344.2L889.4 349.4 M970.6 343.5L979.9 340 M993.9 334.8L1003.2 331.3" fill="none" stroke="#a8d1f4" stroke-width="3" stroke-linecap="round"/>
+      </g></g>
+      <path d="M632 674 635 184" fill="none" stroke="#6b849a" stroke-dasharray="3 9" stroke-width="1.5"/>
+      <path class="city-load-draw" d="M632 674 635 184" pathLength="1" fill="none" stroke="url(#city-load-neon)" stroke-width="2.4"/>
+      <path class="city-load-scan" d="M632 674 635 184" pathLength="1" fill="none" stroke="#dcfff8" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+    <div class="city-load-caption">
+    <p class="city-load-status" role="status"><span data-loading-copy><%= __("City loading scene") %></span>
+      <span data-loading-error><%= __("City loading failed") %></span></p>
+    <a class="city-load-retry" href=""><%= __("City loading retry") %></a>
+    </div>
+  </div>
+</div>
+
+<%# Back to city control added with ChatGPT assistance. %>
+<button type="button" class="btn btn-dark position-fixed bottom-0 start-0 m-3"
+        id="leave-building" hidden><%= __("Back to city") %></button>
+
+<div id="city-interior-controls"></div>
+
+<details id="city-settings">
+  <summary>
+    <svg class="city-settings-housing" viewBox="0 0 152 72" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="city-settings-steel" x2="0" y2="1">
+          <stop stop-color="#637180"/>
+          <stop offset=".26" stop-color="#333d48"/>
+          <stop offset=".72" stop-color="#1b222a"/>
+          <stop offset="1" stop-color="#42505e"/>
+        </linearGradient>
+      </defs>
+      <path class="city-settings-rim" d="M20 13H136L150 25V47L136 59H20Z"/>
+      <path d="M26 18H134L145 27V45L134 54H26Z" fill="#172029" stroke="#677482"/>
+      <g class="city-settings-train" fill-rule="evenodd">
+        <path class="city-settings-pinion" style="--gear-period: 3.2s"
+              d="<%= settingsPinionPaths[0] %>M61 35a5 5 0 1 0-10 0 5 5 0 1 0 10 0Z"/>
+        <path class="city-settings-pinion" style="--gear-period: 2.67s; --gear-direction: reverse"
+              d="<%= settingsPinionPaths[1] %>M84 41a4 4 0 1 0-8 0 4 4 0 1 0 8 0Z"/>
+        <path class="city-settings-pinion" style="--gear-period: 2.13s"
+              d="<%= settingsPinionPaths[2] %>M101 31a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z"/>
+      </g>
+      <path d="M86 49h43l6-5M91 23h39l5 4" fill="none" stroke="#708193" stroke-opacity=".65"/>
+    </svg>
+    <svg class="city-settings-wheel" viewBox="0 0 72 72" aria-hidden="true" focusable="false">
+      <circle cx="36" cy="36" r="26" fill="#1e2832" stroke="#8998a7"/>
+      <g class="city-settings-ring" style="--gear-direction: reverse">
+        <path class="city-settings-rim" fill-rule="evenodd" d="<%= settingsRingPath %>"/>
+        <circle cx="36" cy="36" r="27" fill="none" stroke="#b8c5d0" stroke-opacity=".48" stroke-dasharray="2 5"/>
+      </g>
+      <circle cx="36" cy="36" r="19" fill="none" stroke="#526372"/>
+    </svg>
+    <svg class="city-settings-gear" viewBox="0 1 24 24" aria-hidden="true" focusable="false">
+      <path fill-rule="evenodd" d="<%= settingsGearPath %>"/>
+    </svg>
+    <span><%= __("Settings") %></span>
+  </summary>
+  <div class="city-settings-panel">
+    <fieldset class="city-settings-module">
+      <legend><label for="city-public-quality"><%= __("City graphics quality") %></label></legend>
+      <select id="city-public-quality" aria-describedby="city-quality-help">
+        <option value="auto"><%= __("City automatic quality") %></option>
+        <option value="economy"><%= __("City economy quality") %></option>
+        <option value="maximum"><%= __("City maximum quality") %></option>
+      </select>
+      <p id="city-quality-help"><%= __("City quality help") %></p>
+    </fieldset>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-project-sort"><%= __("City: Sort by") %></label></legend>
+      <div class="city-settings-sort-row">
+        <div class="city-settings-selector">
+          <output id="city-project-sort-label" for="city-project-sort"><%= __("City: Creation date") %></output>
+          <input id="city-project-sort" type="range" min="0" max="2" step="1" value="0" list="city-project-sort-steps"
+                 aria-valuetext="<%= __("City: Creation date") %>" aria-describedby="city-project-sort-status" disabled>
+          <datalist id="city-project-sort-steps">
+            <option value="0" label="<%= __("City: Creation date") %>"></option>
+            <option value="1" label="<%= __("City: Last update") %>"></option>
+            <option value="2" label="<%= __("City: Name") %>"></option>
+          </datalist>
+        </div>
+        <button id="city-project-sort-direction" class="city-settings-sort-direction" type="button" disabled
+                aria-label="<%= __("City reverse order") %>" title="<%= __("City reverse order") %>"
+                aria-pressed="true"><span aria-hidden="true">&#8595;</span></button>
+      </div>
+      <p id="city-project-sort-status" role="status" aria-live="polite"></p>
+    </fieldset>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-photo-view"><%= __("City screenshots and reviews") %></label></legend>
+      <select id="city-photo-view" data-focus-unavailable="<%= __("City camera unavailable") %>">
+        <option value="auto" selected><%= __("City automatic quality") %></option>
+        <option value="scene"><%= __("City camera approach") %></option>
+        <option value="fullscreen"><%= __("City fullscreen view") %></option>
+      </select>
+    </fieldset>
+    <fieldset class="city-settings-module">
+      <legend><label for="city-transition-speed"><%= __("City transition speed") %></label></legend>
+      <select id="city-transition-speed" aria-describedby="city-transition-speed-help">
+        <option value="1" selected><%= __("City transition normal") %></option>
+        <option value="1.5"><%= __("City transition faster") %></option>
+        <option value="2"><%= __("City transition fastest") %></option>
+      </select>
+      <p id="city-transition-speed-help"><%= __("City transition speed help") %></p>
+    </fieldset>
+    <fieldset id="city-settings-panel-experiment" class="city-settings-module">
+      <legend><%= __("City walk experiments") %></legend>
+      <button id="city-walk-start" type="button" class="btn btn-sm btn-outline-light" aria-describedby="city-walk-help" disabled><%= __("City walk start") %></button>
+      <p id="city-walk-help"><%= __("City walk help") %></p>
+      <p id="city-walk-status" role="status" data-unavailable="<%= __("City walk unavailable") %>"></p>
+    </fieldset>
+  </div>
+</details>
+<aside id="city-camera-guide" aria-labelledby="city-camera-guide-title">
+  <h2 id="city-camera-guide-title"><%= __("City camera guide") %></h2>
+  <ul>
+    <li class="camera-guide-move">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2h.5a6 6 0 0 1 6 6v1.2H9.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera right mouse") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="4.2" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 6.1 3.5-1.7v6l-3.5-1.7"/></g><path d="M2 15h20M5 12l-3 3 3 3m14-6 3 3-3 3" transform="translate(0 1)"/></svg><span><%= __("City camera pan") %></span></span>
+    </li>
+    <li class="camera-guide-rotate">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2H9a6 6 0 0 0-6 6v1.2h6.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera left mouse") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M19 7a8.5 6.8 0 1 0-5 12.4m5-12.4V2.7m0 4.3-4.3-1"/></svg><span><%= __("City camera rotate") %></span></span>
+    </li>
+    <li class="camera-guide-zoom">
+      <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.1" y="4" width="2.8" height="5.2" rx="1.35" fill="currentColor" stroke="#111c27" stroke-width=".6"/><path d="M20 3v15m-2-13 2-2 2 2m-4 11 2 2 2-2" stroke="currentColor" stroke-width="1.2"/></svg><%= __("City camera wheel") %></kbd>
+      <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M1.4 8.4V4.3h4.1M1.5 4.4l4 4m17.1 6v4.1h-4.1m4-0.1-4-4M18 4h4.3v4.3m-.1-4.2-4.1 4.1M6 19H1.7v-4.3m.1 4.2 4.1-4.1"/></svg><span><%= __("City camera zoom") %></span></span>
+    </li>
+  </ul>
+</aside>
+<div id="city-walk-hud" hidden>
+  <strong><%= __("City walk start") %></strong>
+  <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
+  <button type="button" id="city-walk-action" class="btn btn-sm btn-info" hidden></button>
+  <button type="button" id="city-walk-capture" class="btn btn-sm btn-outline-light" hidden></button>
+  <button type="button" id="city-walk-exit" class="btn btn-sm btn-outline-light"><%= __("Back to city") %></button>
+</div>
+<span id="city-walk-reticle" aria-hidden="true" hidden></span>
+
+<details id="debug" class="card shadow" hidden open>
+  <summary class="card-header fw-semibold">
+    <%= __("City debug panel") %>
+  </summary>
+
+  <div class="card-body d-grid gap-3">
+    <fieldset id="city-button-look">
+      <legend><%= __("City button comparison") %></legend>
+      <label class="city-button-choice">
+        <input id="city-look-default" type="radio" name="city-button-look" value="default" checked>
+        <span><%= __("City button current") %></span>
+      </label>
+      <% for (const look of cityButtonLooks) { %>
+        <label class="city-button-choice">
+          <input id="city-look-<%= look.id %>" type="radio" name="city-button-look" value="<%= look.id %>">
+          <span class="city-button-sample" data-look="<%= look.id %>">
+            <% if (look.id === 'roofline') { %><%- cityRoofFrame %><% } %>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
+            <span class="city-button-sample-text"><%= __(look.name) %></span>
+          </span>
+        </label>
+      <% } %>
+      <details id="city-debug-button-example">
+        <summary>
+          <%- cityRoofFrame %>
+          <% for (const look of cityButtonLooks) { %>
+            <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
+          <% } %>
+          <span><%= __("Settings") %></span>
+        </summary>
+        <p class="small mt-2 mb-0"><%= __("City button comparison note") %></p>
+      </details>
+    </fieldset>
+    <section>
+      <dl class="row small mb-0">
+        <dt class="col-7">FPS</dt>
+        <dd id="debug-fps" class="col-5 text-end">—</dd>
+      </dl>
+    </section>
+    <section>
+      <dl class="row small mb-0">
+        <dt class="col-7"><%= __("City simulation speed") %></dt>
+        <dd class="col-5 text-end">
+          <input id="simulation-speed" class="form-range flex-grow-1" type="range" min="0.5" max="3" step="0.1"
+            value="1">
+
+          <output for="simulation-speed" class="text-nowrap" style="min-width: 3rem">1×</output>
+        </dd>
+      </dl>
+    </section>
+    <section>
+      <dl class="row small mb-0">
+        <dt class="col-7"><%= __("City starting vehicles") %></dt>
+        <dd class="col-5 text-end">
+          <input id="starting-vehicles-count" class="form-range flex-grow-1" type="range" min="2" max="90" step="1"
+            value="10">
+
+          <output for="starting-vehicles-count" class="text-nowrap" style="min-width: 3rem">--</output>
+        </dd>
+      </dl>
+    </section>
+    <section>
+      <dl class="row small mb-0">
+        <%# Live crowd density control developed with ChatGPT assistance. %>
+        <dt class="col-7"><label for="pedestrian-count"><%= __("City pedestrian density") %></label></dt>
+        <dd class="col-5 text-end">
+          <input id="pedestrian-count" class="form-range flex-grow-1" type="range" min="0" max="36" step="1" value="6">
+          <output for="pedestrian-count" class="text-nowrap" style="min-width: 3rem">6</output>
+        </dd>
+      </dl>
+    </section>
+    <section>
+      <dl class="row small mb-0">
+        <dt class="col-7"><%= __("City debug markers") %></dt>
+        <dd class="col-5 text-end">
+          <%# Debug labels are opt-in with ChatGPT assistance. %>
+          <input id="debug-labels" class="form-check-input"
+                type="checkbox">
+        </dd>
+      </dl>
+    </section>
+    <%# Live graphics controls and frame timing developed with ChatGPT assistance. %>
+    <details id="city-graphics" class="border rounded p-2 small">
+      <summary class="fw-semibold"><%= __("City graphics lighting and shadows") %></summary>
+      <div class="d-grid gap-2 mt-2">
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= __("City quality") %>
+          <select data-city-auto class="form-select form-select-sm w-auto">
+            <option value="auto"><%= __("City automatic quality") %></option>
+            <option value="manual"><%= __("City manual quality") %></option>
+          </select>
+        </label>
+        <label class="d-flex justify-content-between align-items-center gap-2"><%= __("City target FPS") %>
+          <select data-city-target class="form-select form-select-sm w-auto">
+            <option value="60">60</option><option value="30">30</option>
+          </select>
+        </label>
+        <div class="text-secondary"><%= __("City tier and frame time") %>:
+          <output data-city-frame-stats>—</output>
+        </div>
+        <label><%= __("City ambient light") %> <input data-city-setting="ambient" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City moon light") %> <input data-city-setting="moon" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City street lights") %> <input data-city-setting="street" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City interior lights") %> <input data-city-setting="rooms" type="range" min="0" max="2" step="0.05" value="1" class="form-range"></label>
+        <label><%= __("City shadow strength") %> <input data-city-setting="shadowStrength" type="range" min="0" max="1" step="0.05" value="0.85" class="form-range"></label>
+        <fieldset data-city-manual class="border-top pt-2 d-grid gap-2" disabled>
+          <legend class="visually-hidden"><%= __("City manual graphics") %></legend>
+          <label><input data-city-setting="shadows" type="checkbox" class="form-check-input" checked> <%= __("City shadows") %></label>
+          <label><%= __("City render resolution") %>
+            <select data-city-setting="scale" class="form-select form-select-sm"><option value="1">100%</option><option value="0.85">85%</option><option value="0.7">70%</option><option value="0.55">55%</option></select>
+          </label>
+          <label><%= __("City shadow map") %>
+            <select data-city-setting="shadowSize" class="form-select form-select-sm"><option value="256">256</option><option value="512">512</option><option value="1024" selected>1024</option><option value="2048">2048</option></select>
+          </label>
+          <label><%= __("City shadow updates") %>
+            <select data-city-setting="shadowHz" class="form-select form-select-sm"><option value="5">5 Hz</option><option value="12">12 Hz</option><option value="30" selected>30 Hz</option><option value="60">60 Hz</option></select>
+          </label>
+          <label><%= __("City shadow range") %>
+            <select data-city-setting="shadowRange" class="form-select form-select-sm"><option value="24">24 m</option><option value="38" selected>38 m</option><option value="55">55 m</option></select>
+          </label>
+        </fieldset>
+      </div>
+    </details>
+    <button id="simulation-pause" type="button" class="btn btn-outline-secondary btn-sm">
+      <%= __("City pause simulation") %>
+    </button>
+    <button id="city-project-swap" data-waiting="<%= __("City clearing lift") %>" type="button" class="btn btn-outline-secondary btn-sm" hidden>
+      <%= __("City swap project buildings") %>
+    </button>
+    <%# Local diagnostic snapshot and movement history developed with ChatGPT assistance. %>
+    <button id="download-city-diagnostics" type="button" class="btn btn-outline-secondary btn-sm" disabled
+            title="<%= __("City diagnostics hint") %>">
+      <%= __("City download diagnostics") %>
+    </button>
+  </div>
+</details>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.186.1/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.186.1/examples/jsm/"
+  }
+}
+</script>
+<script id="city-viewer-entry" type="module" src="<%= js_module_include('Public/index') %>"></script>
+<script>
+  // Import or network errors can happen before the viewer module begins.
+  document.getElementById("city-viewer-entry")?.addEventListener("error", () => {
+    const loading = document.getElementById("city-loading");
+    if (loading?.dataset.state === "loading") loading.dataset.state = "error";
+    document.getElementById("canvas")?.setAttribute("aria-busy", "false");
+  }, { once: true });
+</script>

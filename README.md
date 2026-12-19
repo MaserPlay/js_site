@@ -12,8 +12,8 @@ and run following commands:
 
 - `git clone https://github.com/MaserPlay/js_site.git`  To clone git repository
 - `npm ci`  To install the locked project dependencies
-- `npm run build -- ` To build server to build dir. Add the following args, if need: `--clear` to clear build repo *or* `--watch` to enable incremental watch mode *or* `--start` to start server
-- `npm start` To run server
+- `npm run build -- ` To build server to build dir. Add the following args, if need: `--clear` to clear build repo *or* `--watch` to enable incremental watch mode *or* `--start` to start server *or* `--open` to open browser with server.
+- `npm start` To run server. Add the following args, if need: `--open` to open browser with server.
 
 # Main website
 My main website is [maserplay.ru](https://maserplay.ru).

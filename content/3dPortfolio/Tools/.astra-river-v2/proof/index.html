@@ -1,0 +1,16 @@
+<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Фикус · Сравнение воды</title>
+<style>body{margin:3vw auto;width:94%;max-width:1800px;background:#0a1321;color:#eff4fb;font:16px system-ui}h1{font-size:clamp(23px,3vw,36px);margin-bottom:6px}p{color:#abc0d5;margin-top:0}nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:24px 0}button{padding:9px 16px;font:inherit;border:0;border-radius:20px;background:#23384d;color:white;cursor:pointer}button.on{color:#032321;background:#8ce5d2}main{display:grid;grid-template-columns:1fr 1fr;gap:14px}img{width:100%;display:block;border-radius:10px;margin:10px 0 16px}a{color:#9ee3d5}b{color:#92e5d3}i{width:15px}@media(max-width:750px){main{grid-template-columns:1fr}}</style>
+<h1>Как меняется вода у моста</h1><p>Один ракурс и освещение для обеих версий. Снимки из локального стенда Three.js на Фикусе.</p>
+<nav><button>Строго сверху</button><button>У воды</button><i></i><button>12 с</button><button>14 с</button><button>16 с</button><button>Сменять кадры</button></nav>
+<main><div>Прежний кандидат<a><img alt="Прежняя вода"></a></div><div><b>Новый кандидат</b><a><img alt="Новая вода"></a></div></main>
+<p>Сверху проследите за участком слева под мостом и за гребнями ниже по центру. В новом варианте направление мелкой ряби отличается от направления длинных волн. Щелчок по снимку открывает его в полном размере.</p>
+<script>
+const buttons=[...document.querySelectorAll('button')];let angle=0,frame=0,timer;
+function show(){
+ document.querySelectorAll('main a').forEach((a,i)=>{a.href=(angle?'bridge':'top')+'-'+(12+frame*2)+'-'+(i?'new':'old')+'.png';a.firstChild.src=a.href});
+ buttons.forEach((b,i)=>b.classList.toggle('on',i===angle||i===frame+2||i===5&&!!timer));
+ buttons[5].textContent=timer?'Пауза':'Сменять кадры';
+}
+buttons.forEach((b,i)=>b.onclick=()=>{if(i<2)angle=i;else if(i<5)frame=i-2;else if(timer){clearInterval(timer);timer=null}else timer=setInterval(()=>{frame=(frame+1)%3;show()},1150);show()});
+show();
+</script></html>

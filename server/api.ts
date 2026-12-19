@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { getVisibleContent } from './content-registry';
 
+
 export const apiRouter = Router();
 
 apiRouter.get('/locale', (req, res, next) => {

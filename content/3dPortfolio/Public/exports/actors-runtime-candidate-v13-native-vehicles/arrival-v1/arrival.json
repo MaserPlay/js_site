@@ -1,0 +1,135 @@
+{
+  "id": "arrival-v1",
+  "role": "staticOverlay",
+  "url": "arrival.glb",
+  "sha256": "0294d968066a495b975d652ad5feb693015021d996e0fd77c7ffa997dc49bc0d",
+  "bytes": 1754504,
+  "requires": {
+    "citySha256": "a70456fbe82fac2d71c0eaf99440e51a5ecf8c572600e0068f6c422725b900ab",
+    "northSha256": "2dcb5db88d095e7fd58c05d24fd9da1fe947b0b951b6bc5f4bb1b1723fedfbbe",
+    "extension": "EXT_mesh_gpu_instancing"
+  },
+  "coordinates": "Three.js [x, elevation, z] m",
+  "position": [
+    0,
+    0,
+    0
+  ],
+  "quaternion": [
+    0,
+    0,
+    0,
+    1
+  ],
+  "scale": [
+    1,
+    1,
+    1
+  ],
+  "changesSimulation": false,
+  "zones": [
+    {
+      "id": "hospital",
+      "xz": [
+        27.19,
+        -146.39,
+        52.76,
+        -118.28
+      ],
+      "waiting": [
+        35.63,
+        0.03,
+        -122.91
+      ],
+      "sign": [
+        45.55,
+        0.03,
+        -122.51
+      ],
+      "entrance": [
+        41,
+        0.03,
+        -143.78
+      ]
+    },
+    {
+      "id": "south",
+      "xz": [
+        -24.63,
+        7.3,
+        25.54,
+        53.16
+      ],
+      "flowers": [
+        -13.51,
+        -0.005,
+        9.26
+      ],
+      "racks": [
+        8.56,
+        -0.005,
+        13.27
+      ]
+    },
+    {
+      "id": "corner",
+      "xz": [
+        -25.93,
+        -10.09,
+        23.56,
+        -7.72
+      ]
+    },
+    {
+      "id": "east",
+      "xz": [
+        80.75,
+        -9.35,
+        220,
+        9.35
+      ],
+      "visualOnly": true,
+      "joinX": 83,
+      "endX": 220,
+      "heading": [
+        1,
+        0,
+        0
+      ],
+      "corridorZ": 0,
+      "transverseWalks": [
+        {
+          "fromX": 106.08,
+          "toX": 108.7,
+          "side": "positiveZ"
+        },
+        {
+          "fromX": 138,
+          "toX": 140,
+          "side": "both"
+        }
+      ],
+      "unchangedEdges": [
+        "edge.city.east.y0.forward",
+        "edge.city.east.y0.reverse"
+      ]
+    }
+  ],
+  "guardXZ": {
+    "finalContact": [
+      -7.5,
+      -116,
+      7.5,
+      -106
+    ],
+    "hospitalDrive": [
+      55,
+      -157,
+      65,
+      -111
+    ]
+  },
+  "meshes": 11,
+  "instancedGroups": 27,
+  "instances": 250
+}
