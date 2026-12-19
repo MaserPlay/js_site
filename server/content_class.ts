@@ -44,6 +44,7 @@ export interface IContent{
     createdAt() : Date;
     style(req: Readonly<Request>) : Style;
     fileExists(file_name:string) : boolean;
+    publicAssetDirectory(): string | undefined;
 }
 export class Content implements IContent{
     name : string;
@@ -70,6 +71,9 @@ export class Content implements IContent{
     }
     style(_req: Readonly<Request>): Style {
         return Style.Standart;
+    }
+    publicAssetDirectory(): string | undefined {
+        return undefined;
     }
     fileExists(file_name:string) {
         return fs.existsSync(`./content/${this.name}/${file_name}`)

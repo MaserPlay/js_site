@@ -17,6 +17,13 @@ const startScript = "index.js"
 const ignoredFiles = new Set(["readme.md", "tsconfig.json", "build.js", "js_final.zip", "update_and_release.bat", ".gitignore"]);
 const ignoredDirs = new Set([".git", "build", "node_modules", "test", "images_for_readme", ".github"]);
 
+const privateContentDirs = new Set(['Tests', 'Tools', '\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u044b']);
+
+function isPrivateContentPath(file: string): boolean {
+  const [scope, project, group] = path.relative(srcDir, file).split(path.sep);
+  return scope === 'content' && !!project && !!group && privateContentDirs.has(group);
+}
+
 const args = {
   watch: processThis.argv.some((e) => e == "--watch" || e == "-w"),
   clear: processThis.argv.some((e) => e == "--clear" || e == "-c"),
@@ -69,7 +76,7 @@ async function copyFiles(src: string, dest: string) {
   const entries = await fs.promises.readdir(src, { withFileTypes: true });
 
   for (const entry of entries) {
-    if (entry.isDirectory() && ignoredDirs.has(entry.name)) {
+    if (entry.isDirectory() && (ignoredDirs.has(entry.name) || isPrivateContentPath(path.join(src, entry.name)))) {
       continue;
     }
 
@@ -145,7 +152,7 @@ const minPathFor = (file: string) => file.replace(jsExt, '.min.$1');
 function isClientScript(file: string): boolean {
   const parts = path.relative(destDir, file).split(path.sep);
   return ['static', 'content'].includes(parts[0]) &&
-    !parts.includes('scripts') && !/^server\.(m?js)$/.test(path.basename(file)) &&
+    !parts.includes('scripts') && !parts.includes('Server') && !/^server\.(m?js)$/.test(path.basename(file)) &&
     jsExt.test(file) && !minJsExt.test(file);
 }
 
@@ -161,10 +168,14 @@ async function browserEntries(): Promise<string[]> {
   for (const page of await fs.promises.readdir(contentDir, { withFileTypes: true })) {
     if (!page.isDirectory()) continue;
     const pageDir = path.join(contentDir, page.name);
-    for (const entry of await fs.promises.readdir(pageDir, { withFileTypes: true })) {
+    const locations = [pageDir, path.join(pageDir, 'Public')];
+    for (const entryDir of locations) {
+      if (!fs.existsSync(entryDir)) continue;
+      for (const entry of await fs.promises.readdir(entryDir, { withFileTypes: true })) {
       // The shared layout loads index.js; pages may also load index.mjs or a browser bundle.
       if (entry.isFile() && /^(index\.(m?js)|[^.]+\.bundle\.js)$/.test(entry.name)) {
-        entries.push(path.join(pageDir, entry.name));
+          entries.push(path.join(entryDir, entry.name));
+        }
       }
     }
   }
@@ -282,6 +293,7 @@ function clearBuildDir() {
     runTscWatch();
     const watcher = chokidar.watch(srcDir, {
       ignored: [
+        isPrivateContentPath,
         ...Array.from(ignoredDirs).map(d => `**/${d}/**`),
         ...Array.from(ignoredFiles).map(f => `**/${f}`)
       ],
@@ -297,7 +309,7 @@ function clearBuildDir() {
       const destPath = path.join(destDir, relativePath);
       // Проверяем игнорирование
       const parts = relativePath.split(path.sep);
-      if (parts.some(part => ignoredDirs.has(part))) return;
+      if (parts.some(part => ignoredDirs.has(part)) || isPrivateContentPath(srcPath)) return;
       if (ignoredFiles.has(path.basename(srcPath).toLowerCase())) return;
 
       try {

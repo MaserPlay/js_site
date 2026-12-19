@@ -4,7 +4,7 @@
   "description": "Js things",
   "main": "index.js",
   "scripts": {
-    "test": "tsc -p tsconfig.json --outDir node_modules/.city-tests && mocha ./test/*.test.js",
+    "test": "tsc -p tsconfig.json --outDir node_modules/.city-tests && mocha ./test/*.test.js ./content/3dPortfolio/Tests/*.test.js",
     "build": "tsc -p tsconfig.build.json && node build.js",
     "start": "cd build && node index.js"
   },

@@ -1,0 +1,109 @@
+// ChatGPT-assisted regressions for FPS-driven quality and shadow changes.
+const assert = require('node:assert/strict');
+
+describe('City graphics quality', () => {
+    let T, api, Shadow;
+    before(async () => {
+        T = await import('three');
+        api = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-quality.mjs');
+        ({CityShadowMap: Shadow} = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-shadows.mjs'));
+    });
+
+    function run(subject, start, duration, fps, automatic = true, target = 60) {
+        const tiers = [];
+        for (let t = start, end = start + duration; t < end; t += 1000 / fps) {
+            if (subject.sample(t, true, automatic, target)) tiers.push(subject.tier);
+        }
+        return tiers;
+    }
+
+    it('starts Auto at Maximum, then lowers shadow cadence without softening the picture',()=>{
+        const seed={...api.defaultCityGraphics};
+        for (const [dpr,scale] of [[1,1],[1.5,1.5],[3,2]]) {
+            const full=api.cityGraphicsForTier(seed,0,dpr);
+            const firstStep=api.cityGraphicsForTier(seed,1,dpr);
+            assert.deepEqual([full.scale, full.shadowHz, full.shadowSize, full.shadowRange], [scale,60,2048,55]);
+            assert.deepEqual(firstStep,{...full,shadowHz:24});
+        }
+        const g=new api.CityQualityGovernor();
+        assert.deepEqual(run(g,0,18000,47),[]);
+        assert.equal(g.tier,0);
+    });
+
+    it('lowers one tier at a time during sustained low FPS, at 10 and 30 FPS', () => {
+        for (const fps of [10, 30]) {
+            const g = new api.CityQualityGovernor();
+            assert.deepEqual(run(g, 0, 22000, fps), [1, 2, 3, 4]);
+            assert.ok(Math.abs(g.stats.fps - fps) < .1);
+        }
+    });
+
+    it('does not degrade at a stable 60 or 200 FPS, nor at target 30 on a 30 FPS panel', () => {
+        for (const [fps, goal] of [[60,60],[200,60],[30,30]]) {
+            const g = new api.CityQualityGovernor();
+            assert.deepEqual(run(g, 0, 18000, fps, true, goal), []);
+            assert.equal(g.tier, 0);
+        }
+    });
+
+    it('ignores a single stall for quality decisions but reports its duration', () => {
+        const g = new api.CityQualityGovernor();
+        run(g, 0, 900, 60);
+        assert.equal(g.sample(3300, true, true, 60), false);
+        assert.ok(g.stats.maxMs > 2200);
+        assert.deepEqual(run(g, 3317, 10000, 60), []);
+    });
+
+    it('drops no tiers in Manual; time spent in the background is not a frame', () => {
+        const g = new api.CityQualityGovernor();
+        assert.deepEqual(run(g, 0, 12000, 10, false), []);
+        g.sample(13000, false, true, 60);
+        assert.deepEqual(run(g, 40000, 5000, 60), []);
+        assert.ok(g.stats.maxMs < 18);
+    });
+
+    it('waits for stable recovery instead of immediately raising quality', () => {
+        const g = new api.CityQualityGovernor();
+        assert.deepEqual(run(g, 0, 4600, 20), [1]);
+        assert.deepEqual(run(g, 4600, 18000, 60), []);
+        assert.deepEqual(run(g, 22600, 12000, 60), [0]);
+    });
+
+    it('does not change light intensity choices when Auto lowers the shadows', () => {
+        const current = { ...api.defaultCityGraphics, street: .35, ambient: 1.4 };
+        const preset = api.cityGraphicsForTier(current, 4);
+        assert.equal(preset.street, .35);
+        assert.equal(preset.ambient, 1.4);
+        assert.equal(preset.shadows, false);
+        assert.equal(api.cityGraphicsForTier({...current, shadows: false}, 0).shadows, false);
+    });
+
+    it('changes shadow map cadence, coverage and resolution without changing shader cast flags', () => {
+        const scene = new T.Scene();
+        const moon = new T.DirectionalLight();
+        scene.add(moon);
+        const shadows = new Shadow(scene, moon);
+        moon.shadow.map = new T.WebGLRenderTarget(1024, 1024);
+        try {
+            shadows.setQuality({...api.defaultCityGraphics, shadows: false, shadowSize: 512, shadowRange: 24});
+            assert.equal(moon.castShadow, true);
+            assert.equal(moon.shadow.intensity, 0);
+            assert.equal(moon.shadow.needsUpdate, false);
+            assert.equal(moon.shadow.mapSize.x, 512);
+            assert.equal(moon.shadow.camera.right, 24);
+            const now = performance.now() + 1000;
+            shadows.update(new T.Vector3(), now);
+            assert.equal(moon.shadow.needsUpdate, false);
+            shadows.setQuality({...api.defaultCityGraphics, shadowHz: 5});
+            assert.equal(moon.shadow.needsUpdate, true);
+            shadows.update(new T.Vector3(), now);
+            moon.shadow.needsUpdate = false;
+            shadows.update(new T.Vector3(), now + 100);
+            assert.equal(moon.shadow.needsUpdate, false);
+            shadows.update(new T.Vector3(), now + 205);
+            assert.equal(moon.shadow.needsUpdate, true);
+        } finally {
+            moon.shadow.map.dispose();
+        }
+    });
+});

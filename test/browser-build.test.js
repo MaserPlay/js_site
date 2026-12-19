@@ -28,6 +28,13 @@ describe('Browser build', () => {
             make('content/demo/nested/lazy.mjs', 'export const value = 43;');
             make('content/demo/server.js', 'module.exports = {};');
             make('content/demo/scripts/tool.mjs', 'export const utility = true;');
+            make('content/city/Public/index.mjs', 'export { value } from "./nested/lib.mjs";');
+            make('content/city/Public/nested/lib.mjs', 'export const value = 44;');
+            make('content/city/Server/router.js', 'module.exports = {};');
+            for (const folder of ['Tests', 'Tools', 'Документы']) {
+                make(`content/city/${folder}/index.mjs`, 'export const internal = true;');
+                make(`content/city/${folder}/nested/example.json`, '{}');
+            }
 
             const repo = path.resolve(__dirname, '..');
             const build = path.join(repo, 'node_modules/.city-tests/build.js');
@@ -57,6 +64,15 @@ describe('Browser build', () => {
             assert(!exists('server.min.js'));
             assert(!exists('content/demo/server.min.js'));
             assert(!exists('content/demo/scripts/tool.min.mjs'));
+
+            assert.match(read('content/city/Public/index.mjs'), /\.\/nested\/lib\.mjs/);
+            assert.match(read('content/city/Public/index.min.mjs'), /\.\/nested\/lib\.min\.mjs/);
+            assert(exists('content/city/Public/nested/lib.min.mjs'));
+            assert(exists('content/city/Server/router.js'));
+            assert(!exists('content/city/Server/router.min.js'));
+            for (const folder of ['Tests', 'Tools', 'Документы']) {
+                assert(!exists(`content/city/${folder}`), folder + ' leaked into the build');
+            }
         } finally {
             const resolved = fs.realpathSync(fixture);
             assert.equal(path.dirname(resolved), temp);
