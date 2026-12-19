@@ -114,7 +114,7 @@ function runTscWatch() {
     [path.resolve("node_modules/typescript/bin/tsc"), "--watch"], { stdio: 'inherit' })
 }
 
-function runServer() {
+function runServer(open: boolean) {
 
   const startLambda = () => {
     console.log("Run server...")
@@ -343,7 +343,7 @@ function clearBuildDir() {
         args.start &&
         path.resolve(srcPath) === path.resolve(destDir, startScript)
       ) {
-        runServer()
+        runServer(false)
       }
     }
 
@@ -354,7 +354,7 @@ function clearBuildDir() {
     buildWatcher.on('add', onBuildChange);
 
     if (args.start) {
-      runServer()
+      runServer(args.open)
     }
 
   } else {
@@ -365,7 +365,7 @@ function clearBuildDir() {
   }
 
   if (args.start) {
-    runServer()
+    runServer(args.open)
   }
 
 })().catch((error) => {
