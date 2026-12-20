@@ -5,10 +5,12 @@ import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
-import { installCityGraphics } from './city-quality.mjs';
+import { cityUsesMobileGraphics, installCityGraphics } from './city-quality.mjs';
+import { CityMobileGlass } from './city-mobile-glass.mjs';
 import { installPhotoViewSetting } from './project-exhibits.mjs';
 import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
 import { cityStartupScreen } from './city-startup-screen.mjs';
+import { cityStartupPack } from './city-early-load.mjs';
 import { installCityProjectPress } from './city-project-press.mjs';
 import { installCityStreetWalk, type StreetAction } from './city-street-walk-input.mjs';
 
@@ -84,8 +86,14 @@ export class Viewer extends EventTarget {
             const context = this.context!
 
             this.addRenderer(renderer);
-            const graphics = installCityGraphics(scene, renderer, document.getElementById('city-graphics'));
-            this.prepareRenderAssets = createRenderAssetPreparation(renderer, camera, scene);
+            const glass = cityUsesMobileGraphics() ? new CityMobileGlass() : undefined;
+            const graphics = installCityGraphics(scene, renderer, document.getElementById('city-graphics'),
+                enabled => glass?.setSimple(enabled));
+            const prepare = createRenderAssetPreparation(renderer, camera, scene);
+            this.prepareRenderAssets = roots => {
+                if (glass) for (const root of roots) glass.track(root);
+                return prepare(roots);
+            };
             window.addEventListener('resize', async () => {
                 this.dispatchEvent(new ViewerEvent("resize"))
 
@@ -153,6 +161,7 @@ export class Viewer extends EventTarget {
             await Promise.resolve().then(() => DEBUG.setup(this)).catch(NOTIFICATIONS.error);
             const city = await import('./scene.mjs');
             await city.setup(this, setupData);
+            glass?.track(scene);
 
             const area = await panArea;
             if (area !== undefined && !cameraController.setPanArea(area)) {
@@ -254,7 +263,7 @@ export class Viewer extends EventTarget {
 NOTIFICATIONS.addExecptionListeners()
 export const viewer = new Viewer({
     canvasSelector: "#canvas", 
-    initialCityPackUrl: "Public/exports/actors-runtime-candidate-v13-native-vehicles",
+    initialCityPackUrl: cityStartupPack,
     simulationSpeedModificator: DEBUG.modificateDelta,
     startingVehiclesCountGetter: DEBUG.getStartingVehiclesCount,
     pedestrianCountGetter: DEBUG.getPedestrianCount

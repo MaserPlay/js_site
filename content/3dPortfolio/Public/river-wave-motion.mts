@@ -1,6 +1,7 @@
 // Shared wave and moored-hull motion, developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { riverBankAttribute } from './river-wave-geometry.mjs';
+import { keepCityTransformLive } from './city-static-world.mjs';
 import { authoredBoatReach, riverBoatRoute } from './river-boat-route.mjs';
 import { riverBoatSurface } from './river-boat-surface.mjs';
 import { buildBoatWake, finishAuthoredBoat } from './river-boat-style.mjs';
@@ -113,6 +114,8 @@ export function navigatingRiverBoats(city: THREE.Object3D, surfaces: THREE.Mesh[
         finishAuthoredBoat(boat, yacht);
         const wake = buildBoatWake(city, route, heightAt, rest, Math.abs(footprint.max.z), across - 0.6, yacht);
         wakes.push(wake.mesh);
+        keepCityTransformLive(boat);
+        keepCityTransformLive(wake.mesh);
         let started = false;
         boats.push((camera, waterTime, trafficTime) => {
             if (!started) {

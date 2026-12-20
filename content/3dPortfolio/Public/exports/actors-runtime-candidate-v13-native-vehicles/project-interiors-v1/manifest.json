@@ -5,6 +5,7 @@
       "sha256": "9493c66eb3114efe8d3c6f520c845024702176578d160b2e850eee551f29a296",
       "shell": "QuickVox.shell.glb",
       "interior": "QuickVox.interior.glb",
+      "preview": "QuickVox.preview.glb",
       "revision": {
         "id": "astra-r1",
         "sourceSha256": "998384a8efbcbe4711b4d04d1d1ff2c76840cf076ade1b5fc908ca4133f33805",
@@ -115,7 +116,7 @@
     },
     "building.avenue.06": {
       "shell": "QuickVox.shell.glb",
-      "shellSha256": "184d9f2a1086feb7ccfa3dbe40c0427deb47b1e88acf3395304d5d9335bc8a29",
+      "shellSha256": "e9525a6e22fd4970503753b7a0fca13f5c4fec8ca27980d7c98e01c9575b1cea",
       "file": "QuickVox.sign.glb"
     },
     "building.avenue.07": {

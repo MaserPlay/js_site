@@ -1038,7 +1038,9 @@ export class SidewalkTraffic {
             if (agent.speed > 0.20) continue;
             const position = agent.distance;
             const end = Math.min(position + 1.25, span.start - agent.halfLength - 0.32);
-            if (end - position < 0.40) continue;
+            // A long scooter leaves less usable space in the audited east taper.
+            const eastScooter = span.band && span.id === 'edge.y55.crosswalk.E.0' && agent.kind === 'scooter';
+            if (end - position < (eastScooter ? 0.28 : 0.40)) continue;
             // Keep the entire request on the near pavement, clear of the curb.
             const lane = (distance: number) => {
                 if (!this.yieldingUpperZebras.has(span.id)) return path.pose(distance);
@@ -1055,9 +1057,10 @@ export class SidewalkTraffic {
             }
             if (!blocked) continue;
             const previous = this.greenApproachWait.get(agent);
-            const seconds = Math.min(0.55, (previous?.crossing === span.id && previous.tick === tick - 1 ? previous.seconds : 0) + step);
+            const delay = eastScooter ? 1.5 : .45;
+            const seconds = Math.min(delay + .1, (previous?.crossing === span.id && previous.tick === tick - 1 ? previous.seconds : 0) + step);
             this.greenApproachWait.set(agent, { crossing: span.id, seconds, tick });
-            if (seconds >= 0.45) {
+            if (seconds >= delay) {
                 this.yieldRequests.set(agent, [approach]);
                 // A short retreat gives both squeezed sidewalk users room to pass.
                 // Limit it to one attempt per approach; never sweep a settled queue.
@@ -1065,11 +1068,12 @@ export class SidewalkTraffic {
                     this.upperBacking.set(agent, { edge: agent.edgeId, id: span.id, target: Math.max(0, agent.distance - .62), seconds: 2.4 });
                     this.yieldingTaper.add(agent);
                 }
-                // The verified W.0 taper can wedge two bodies side by side
+                // The matching E.0 and W.0 curb tapers can wedge two bodies side by side
                 // even with a clear far exit. Let the following part of this
                 // queue make a short backstep first; never reserve the street
                 // or alter either body clearance or authored pavement.
-                if (span.id === 'edge.y55.crosswalk.W.0' && this.canEnter(agent, span.id, span.landing)) {
+                if ((span.id === 'edge.y55.crosswalk.W.0' || eastScooter) &&
+                    this.canEnter(agent, span.id, span.landing)) {
                     const neighbor = this.agents.find(other => other !== agent && other.edgeId === agent.edgeId &&
                         !other.crossing && !this.clearing.has(other) && other.speed <= .19 &&
                         other.distance <= agent.distance && agent.distance - other.distance < .35 &&

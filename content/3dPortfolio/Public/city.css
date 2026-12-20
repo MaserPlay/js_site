@@ -69,7 +69,8 @@
     box-shadow: inset 0 0 0 2px #0a121b, inset 0 0 0 3px #54657580, 0 5px 14px #080b1590;
     color: #ecf2f7; font: 500 .72rem/1.25 system-ui, sans-serif; pointer-events: none;
   }
-  @media (any-hover: hover) and (any-pointer: fine) and (min-height: 26rem) and (min-width: 26rem) {
+  @media (any-hover: hover) and (any-pointer: fine) and (min-height: 26rem) and (min-width: 26rem),
+         (hover: none) and (pointer: coarse) and (min-height: 20rem) {
     body:has(#city-loading[data-state="ready"]):not(:has(#leave-building:not([hidden]), #city-walk-hud:not([hidden]), #debug:not([hidden])))
       #city-settings:not([open]):not([hidden]) + #city-camera-guide { display: block; }
   }
@@ -81,6 +82,14 @@
     background: linear-gradient(#0b171d,#172731); border: 1px solid #65798975; border-radius: .25rem;
     color: #eff4fa; font: inherit; font-weight: 650;
   }
+  #city-camera-guide .camera-guide-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    #city-camera-guide { width: min(15rem, calc(100vw - 2rem)); }
+    #city-camera-guide li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    #city-camera-guide li > kbd:not(.camera-guide-touch) { display: none; }
+    #city-camera-guide .camera-guide-touch { display: flex; font-size: .72rem; line-height: 1.15; }
+    #city-camera-guide .camera-guide-touch svg { width: 1.75rem; height: 1.65rem; }
+  }
   #city-camera-guide svg { width: 1.28rem; height: 1.3rem; flex: none; }
   #city-camera-guide .camera-guide-action { display: flex; align-items: center; gap: .28rem; min-width: 0; }
   #city-camera-guide .camera-guide-action svg { width: 1.28rem; height: 1.3rem; }
@@ -90,9 +99,9 @@
   #debug { width: 290px; }
   #debug>summary { cursor: pointer; user-select: none; }
 
-  :is(#city-debug-button-example > summary, #leave-building, .city-interior-stair,
+  :is(#leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
-      .city-billboard-links button, .city-button-sample) {
+      .city-billboard-links button) {
     min-height: 2.65rem; padding: .48rem .85rem;
     border: var(--city-look-outline, 1px solid) var(--city-look-border, #8496ae60);
     border-radius: var(--city-look-radius, .65rem);
@@ -104,13 +113,13 @@
     font-weight: var(--city-look-weight, 600); line-height: 1.25;
     letter-spacing: var(--city-look-tracking, normal); text-transform: var(--city-look-case, none);
   }
-  :is(#city-debug-button-example > summary, #leave-building, .city-interior-stair,
+  :is(#leave-building, .city-interior-stair,
       .city-contact-access, .city-exhibit-controls button, .city-exhibit-dialog button,
       .city-billboard-links button):hover {
     background-color: var(--city-look-hover, #303a47);
     color: var(--city-look-text, #eef2f8); border-color: var(--city-look-border, #a0b0c1a8);
   }
-  :is(#city-settings > summary, #city-debug-button-example > summary, #leave-building, .city-interior-stair, .city-contact-access,
+  :is(#city-settings > summary, #leave-building, .city-interior-stair, .city-contact-access,
       .city-exhibit-controls button, .city-billboard-links button):focus-visible {
     outline: 2px solid #a6cafe; outline-offset: 3px;
   }
@@ -133,89 +142,17 @@
   #city-walk-status:empty { display: none; }
   #city-settings-panel-experiment { margin-bottom: 0; }
   .city-settings-panel { max-height: min(80vh, 42rem); overflow-y: auto; }
-  @media (hover: none) and (pointer: coarse) { #city-settings-panel-experiment { display: none; } }
-  :is(#city-settings, #city-debug-button-example) > summary {
+  @media (hover: none) and (pointer: coarse) { #city-settings-panel-experiment, .snow-main { display: none; } }
+  #city-settings > summary {
     display: flex; align-items: center; gap: .55rem;
     width: max-content; cursor: pointer; user-select: none; list-style: none;
   }
-  :is(#city-settings, #city-debug-button-example) > summary::-webkit-details-marker { display: none; }
-  #city-debug-button-example > summary svg, .city-button-sample svg {
-    width: 1rem; height: 1rem; flex: none; color: var(--city-look-icon, #b8c5d5);
-  }
-  #city-debug-button-example .city-look-icon:not([data-look="console"]) { display: none; }
-  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example .city-look-icon { display: none; }
-  body:has(#debug:not([hidden]) #city-look-plate:checked) #city-debug-button-example [data-look="plate"] { display: block; }
-  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example .city-look-icon { display: none; }
-  body:has(#debug:not([hidden]) #city-look-skyline:checked) #city-debug-button-example [data-look="skyline"] { display: block; }
-  body:has(#debug:not([hidden]) #city-look-plate:checked), .city-button-sample[data-look="plate"] {
-    /* Enamel street plaque: a real double rule, crisp corners, and sign lettering. */
-    --city-look-bg: #12355f; --city-look-hover: #204875; --city-look-border: #d3e7fb;
-    --city-look-outline: 3px double; --city-look-radius: .15rem; --city-look-icon: #d3e7fb;
-    --city-look-surface: linear-gradient(180deg, #a5cdff30, #10244100 58%);
-    --city-look-shadow: 0 3px 0 #091d37, 0 5px 13px #050c1b90;
-    --city-look-font: "Bahnschrift", "Arial Narrow", sans-serif;
-    --city-look-weight: 700; --city-look-tracking: .065em; --city-look-case: uppercase;
-  }
-  body:has(#debug:not([hidden]) #city-look-console:checked), .city-button-sample[data-look="console"] {
-    /* Equipment key: light face, cut inset, dark mono label, and a visible key bed. */
-    --city-look-bg: #dee4e9; --city-look-hover: #fafcff; --city-look-border: #939fae;
-    --city-look-outline: 2px solid; --city-look-radius: .42rem; --city-look-icon: #2f4d65;
-    --city-look-surface: linear-gradient(155deg, #ffffff9e, #8b9db943);
-    --city-look-shadow: inset 0 2px 0 #ffffffca, inset 0 -2px 0 #63748b56, 0 4px 0 #455366, 0 7px 12px #081626ad;
-    --city-look-text: #10233a; --city-look-font: "Cascadia Mono", Consolas, monospace;
-    --city-look-weight: 700; --city-look-tracking: -.025em;
-  }
-  body:has(#debug:not([hidden]) #city-look-skyline:checked), .city-button-sample[data-look="skyline"] {
-    /* Night skyline: a hairline, rounded glass, and softer editorial type. */
-    --city-look-bg: #093638; --city-look-hover: #194c4a; --city-look-border: #80c4b8;
-    --city-look-outline: 1px solid; --city-look-radius: 100vmax; --city-look-icon: #acf4e1;
-    --city-look-surface: radial-gradient(ellipse at 18% 0%, #82c8bc62, #103f4200 64%), linear-gradient(180deg, #d6fffc12, #070a1229);
-    --city-look-shadow: inset 0 1px 1px #d4ffef5c, 0 0 13px #75dec146, 0 4px 12px #071315aa;
-    --city-look-font: Georgia, "Times New Roman", serif;
-    --city-look-text: #f0fff9; --city-look-weight: 700;
-  }
-  .city-roof-frame { display: none; }
-  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example .city-look-icon { display: none; }
-  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example [data-look="roofline"] { display: block; }
-  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example > summary,
-  .city-button-sample[data-look="roofline"] {
-    --city-look-bg: #102a4b91; --city-look-hover: #173659a8; --city-look-border: transparent;
-    --city-look-outline: 1px solid; --city-look-radius: .2rem; --city-look-shadow: none;
-    --city-look-text: #f0f7ff; --city-look-font: "Bahnschrift", "Arial Narrow", sans-serif;
-    --city-look-weight: 700; --city-look-tracking: .06em; --city-look-case: uppercase;
-    position: relative; isolation: isolate;
-    margin-top: .55rem;
-    background: #102a4b91; border: 1px solid transparent; border-radius: .2rem;
-    color: #f0f7ff; box-shadow: none; text-shadow: 0 1px 5px #071625, 0 1px 2px #071625;
-    font-family: "Bahnschrift", "Arial Narrow", sans-serif;
-    font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  }
-  body:has(#debug:not([hidden]) #city-look-roofline:checked) #city-debug-button-example > summary .city-roof-frame,
-  .city-button-sample[data-look="roofline"] .city-roof-frame {
-    display: block; position: absolute; z-index: -1; pointer-events: none;
-    left: -.22rem; top: -.78rem; width: calc(100% + .44rem); height: calc(100% + .95rem);
-    filter: drop-shadow(0 3px 1px #050f23ca);
-  }
-  :is(#city-debug-button-example, .city-button-sample[data-look="roofline"]) .city-roof-frame path {
-    stroke-linejoin: round; vector-effect: non-scaling-stroke;
-  }
-  .city-roof-rim { fill: #142e50ab; stroke: #bddef5; stroke-width: 1.65px; }
-  .city-roof-inset { fill: none; stroke: #9dc5e481; stroke-width: .8px; }
-  .city-roof-distance { fill: #81b9de39; }
-  .city-roof-near { fill: #659fce53; }
-  .city-roof-windows { fill: none; stroke: #adddffad; stroke-width: .75px; }
-  #city-button-look { display: grid; min-width: 0; gap: .45rem; }
-  #city-button-look legend { font: 650 .85rem/1.3 system-ui, sans-serif; margin-bottom: .35rem; }
-  .city-button-choice { display: flex; align-items: center; gap: .55rem; cursor: pointer; }
-  .city-button-choice input { accent-color: #93c9ef; flex: none; }
-  .city-button-sample {
-    display: inline-flex; gap: .5rem; align-items: center; white-space: nowrap;
-  }
-  :is(#city-settings, #city-debug-button-example) > summary::after {
+  #city-settings > summary::-webkit-details-marker { display: none; }
+  #city-settings > summary::after {
     content: ''; width: .38rem; height: .38rem; margin-left: .1rem;
     border-right: 1px solid; border-bottom: 1px solid; transform: rotate(45deg) translateY(-2px);
   }
-  :is(#city-settings, #city-debug-button-example)[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
+  #city-settings[open] > summary::after { transform: rotate(225deg) translateY(-2px); }
 
   #city-settings > summary {
     position: relative; isolation: isolate;

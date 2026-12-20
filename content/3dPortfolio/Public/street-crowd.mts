@@ -144,7 +144,8 @@ export class StreetCrowd {
     }
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
-        prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1): StreetCrowd {
+        prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1,
+        loadSceneryActors?: () => Promise<THREE.Object3D>): StreetCrowd {
         const paved = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
         const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, paved), stage1?.crossingIds),
@@ -152,7 +153,7 @@ export class StreetCrowd {
         for (const visit of cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
-        if (footpaths.length) crowd.addScooters(city);
+        if (footpaths.length) crowd.addScooters(city, loadSceneryActors);
         return crowd;
     }
 
@@ -188,7 +189,7 @@ export class StreetCrowd {
         }
     }
 
-    private addScooters(city: THREE.Object3D): void {
+    private addScooters(city: THREE.Object3D, loadSceneryActors?: () => Promise<THREE.Object3D>): void {
         const base = this.actorPack;
         if (!base) {
             scooterPrototypes(city).forEach((visual, index) => {
@@ -200,7 +201,7 @@ export class StreetCrowd {
         const models = ([6, 7] as const).map((id, index) => ({ id, index, rider: this.addRider(index) }));
         // These are an optional visual sidecar, not a dependency of the first city frame.
         this.scheduleScooterModels = async () => {
-            let legacy: THREE.Group[] | undefined;
+            let legacy: Promise<THREE.Group[]> | undefined;
             await Promise.all(models.map(async ({ id, index, rider }) => {
                 if (!rider) return;
                 try {
@@ -214,8 +215,11 @@ export class StreetCrowd {
                     rider.root.add(visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
-                    legacy ??= scooterPrototypes(city);
-                    const fallback = legacy[index];
+                    legacy ??= (loadSceneryActors?.() ?? Promise.resolve(city)).then(scooterPrototypes).catch(error => {
+                        console.warn('Authored scooter fallback unavailable:', error);
+                        return [];
+                    });
+                    const fallback = (await legacy)[index];
                     if (fallback) {
                         markCityShadowMeshes(fallback);
                         rider.root.add(fallback);

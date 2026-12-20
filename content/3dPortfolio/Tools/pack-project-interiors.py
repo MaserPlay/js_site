@@ -146,6 +146,10 @@ def split(model):
     outside, inside = [], []
     for i, prim in enumerate(doc['meshes'][0]['primitives']):
         node = prim['extras']['sourceNode']
+        if source.stem == 'FinalContact' and re.fullmatch(
+                r'CP • (label |link_)(api|email|github)', node):
+            # The live contact board behind the counter replaces these three exterior plaques.
+            continue
         mat = doc['materials'][prim['material']]['name']
         defer = re.search(INTERIOR[source.stem], node, re.IGNORECASE)
         if source.stem == 'FenesyyySupport' and '• screens' in node and not mat.endswith('• icon'):

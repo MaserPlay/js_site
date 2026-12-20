@@ -10,6 +10,17 @@ export const cityQualityTiers = [
     { scale: 0.65, shadows: false, shadowHz: 5, shadowSize: 512, shadowRange: 26 },
 ] as const;
 
+const mobileCityTiers = [
+    { scale: 0.9, shadows: true, shadowHz: 8, shadowSize: 512, shadowRange: 30, transmissionScale: 0.5, fogDistance: 124 },
+    { scale: 0.75, shadows: true, shadowHz: 5, shadowSize: 512, shadowRange: 24, transmissionScale: 0.5, fogDistance: 105 },
+    { scale: 0.65, shadows: false, shadowHz: 5, shadowSize: 512, shadowRange: 24, transmissionScale: 0.4, fogDistance: 87 },
+    { scale: 0.5, shadows: false, shadowHz: 5, shadowSize: 512, shadowRange: 24, transmissionScale: 0.4, fogDistance: 71 },
+] as const;
+
+export function cityUsesMobileGraphics(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+}
+
 export interface CityGraphicsSettings {
     scale: number;
     shadows: boolean;
@@ -17,6 +28,11 @@ export interface CityGraphicsSettings {
     shadowSize: number;
     shadowRange: number;
     shadowStrength: number;
+    transmissionScale?: number;
+    simpleGlass?: boolean;
+    fogDistance?: number;
+    streetLightLimit?: number;
+    roomLightLimit?: number;
     ambient: number;
     moon: number;
     street: number;
@@ -34,7 +50,13 @@ function maximumCityGraphics(base: CityGraphicsSettings, deviceScale = globalThi
 }
 
 export function cityGraphicsForTier(manual: CityGraphicsSettings, tier: number,
-    deviceScale = globalThis.devicePixelRatio || 1): CityGraphicsSettings {
+    deviceScale = globalThis.devicePixelRatio || 1, mobile = false): CityGraphicsSettings {
+    if (mobile) {
+        const preset = mobileCityTiers[tier] ?? mobileCityTiers[0];
+        // Keep mobile Auto on one lighting shader across quality transitions.
+        return { ...manual, ...preset, shadows: manual.shadows && preset.shadows,
+            simpleGlass: true, streetLightLimit: 4, roomLightLimit: 2 };
+    }
     const preset = cityQualityTiers[tier] ?? maximumCityTier;
     const scale = preset.shadowSize === maximumCityTier.shadowSize
         ? maximumCityGraphics(manual, deviceScale).scale : preset.scale;
@@ -58,6 +80,8 @@ export class CityQualityGovernor {
     private slow = 0;
     private fast = 0;
     private nextRise = 0;
+
+    constructor(private readonly mobile = false) {}
 
     resetWindow(): void {
         this.previous = undefined;
@@ -83,7 +107,7 @@ export class CityQualityGovernor {
         const ms = now - previous;
         this.samples.push(ms);
         this.elapsed += ms;
-        if (this.elapsed < 2000 || this.samples.length < 8) return false;
+        if (this.elapsed < (this.mobile ? 1250 : 2000) || this.samples.length < 8) return false;
 
         const sorted = this.samples.sort((a, b) => a - b);
         const p90Ms = sorted[Math.ceil(sorted.length * 0.9) - 1]!;
@@ -98,16 +122,20 @@ export class CityQualityGovernor {
         }
         // A single frozen frame is reported via maxMs, but cannot lower quality.
         const budget = 1000 / target;
-        if (p90Ms > budget * (this.tier === 0 ? 1.36 : 1.28)) {
+        const tooSlow = this.mobile
+            ? fps < target * 0.985 || p90Ms > budget * 1.3
+            : p90Ms > budget * (this.tier === 0 ? 1.36 : 1.28);
+        const tierCount = this.mobile ? mobileCityTiers.length : cityQualityTiers.length;
+        if (tooSlow) {
             this.slow++;
             this.fast = 0;
-            if (this.slow >= 2 && this.tier < cityQualityTiers.length - 1) {
+            if (this.slow >= 2 && this.tier < tierCount - 1) {
                 this.tier++;
                 this.nextRise = now + 24000;
                 this.resetWindow();
                 return true;
             }
-        } else if (p90Ms <= budget * 1.12 && fps >= target * 0.9) {
+        } else if (p90Ms <= budget * 1.12 && fps >= target * (this.mobile && target === 30 ? 1.2 : 0.9)) {
             this.slow = 0;
             this.fast++;
             if (this.fast >= 6 && now >= this.nextRise && this.tier > 0) {
@@ -126,17 +154,17 @@ export class CityQualityGovernor {
 type CityGraphicsListener = (settings: Readonly<CityGraphicsSettings>) => void;
 
 class CityGraphicsState {
-    private listener?: CityGraphicsListener;
+    private readonly listeners = new Set<CityGraphicsListener>();
     constructor(public settings: Readonly<CityGraphicsSettings>) {}
 
     register(listener: CityGraphicsListener): void {
-        this.listener = listener;
+        this.listeners.add(listener);
         listener(this.settings);
     }
 
     apply(settings: Readonly<CityGraphicsSettings>): void {
         this.settings = settings;
-        this.listener?.(settings);
+        for (const listener of this.listeners) listener(settings);
     }
 }
 
@@ -146,17 +174,21 @@ export function observeCityGraphics(scene: object, listener: CityGraphicsListene
     cities.get(scene)?.register(listener);
 }
 
-type ResolutionRenderer = { getPixelRatio(): number; setPixelRatio(value: number): void };
+type ResolutionRenderer = { getPixelRatio(): number; setPixelRatio(value: number): void; transmissionResolutionScale?: number };
 
 export function installCityGraphics(
     scene: object,
     renderer: ResolutionRenderer,
     root: HTMLElement | null,
+    setSimpleGlass?: (enabled: boolean) => void,
 ) {
-    const governor = new CityQualityGovernor();
+    const mobile = cityUsesMobileGraphics();
+    const tierCount = mobile ? mobileCityTiers.length : cityQualityTiers.length;
+    const governor = new CityQualityGovernor(mobile);
     const settings = { ...defaultCityGraphics };
     const mode = root?.querySelector<HTMLSelectElement>('[data-city-auto]');
     const target = root?.querySelector<HTMLSelectElement>('[data-city-target]');
+    if (mobile && target) target.value = '30';
     const manual = root?.querySelector<HTMLFieldSetElement>('[data-city-manual]');
     const stats = root?.querySelector<HTMLOutputElement>('[data-city-frame-stats]');
     const fpsDisplay = root?.closest('#debug')?.querySelector<HTMLElement>('#debug-fps');
@@ -175,9 +207,11 @@ export function installCityGraphics(
         (!mode || mode.value === "auto");
     const apply = () => {
         const effective = visitorMode?.value === "maximum" ? maximumCityGraphics(settings)
-            : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, cityQualityTiers.length - 1)
-            : automatic() ? cityGraphicsForTier(settings, governor.tier) : { ...settings };
+            : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, tierCount - 1, undefined, mobile)
+            : automatic() ? cityGraphicsForTier(settings, governor.tier, undefined, mobile) : { ...settings };
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
+        renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
+        setSimpleGlass?.(effective.simpleGlass === true);
         state.apply(effective);
         if (manual) manual.disabled = automatic();
         if (root) root.dataset.cityQualityTier = automatic() ? String(governor.tier) : 'manual';
@@ -188,7 +222,7 @@ export function installCityGraphics(
         if (!Object.hasOwn(settings, key)) continue;
         input.addEventListener('change', () => {
             if (key === 'shadows') settings.shadows = (input as HTMLInputElement).checked;
-            else {
+            else if (key !== 'simpleGlass') {
                 const value = Number(input.value);
                 if (Number.isFinite(value)) settings[key] = value;
             }
@@ -215,11 +249,12 @@ export function installCityGraphics(
         update(now: number): void {
             if (!document.hidden && firstVisibleFrame === undefined) firstVisibleFrame = now;
             // Deferred exterior art and cold shader work make the first few seconds unrepresentative.
-            const warmedUp = firstVisibleFrame !== undefined && now - firstVisibleFrame >= 5000;
-            if (governor.sample(now, !document.hidden, automatic() && warmedUp, target?.value === '30' ? 30 : 60)) apply();
+            const warmedUp = firstVisibleFrame !== undefined && now - firstVisibleFrame >= (mobile ? 2500 : 5000);
+            const goal = (target?.value ?? (mobile ? '30' : '60')) === '30' ? 30 : 60;
+            if (governor.sample(now, !document.hidden, automatic() && warmedUp, goal)) apply();
             if (governor.stats && reported !== governor.stats) {
                 reported = governor.stats;
-                const summary = automatic() ? String(governor.tier + 1) + '/' + cityQualityTiers.length : '—';
+                const summary = automatic() ? String(governor.tier + 1) + '/' + tierCount : '—';
                 if (stats) stats.value = summary + ' · ' + reported.p90Ms.toFixed(1) + ' / ' + reported.maxMs.toFixed(0) + ' ms';
                 if (fpsDisplay) fpsDisplay.textContent = reported.fps.toFixed(1);
             }

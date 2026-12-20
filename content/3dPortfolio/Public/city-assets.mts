@@ -8,6 +8,7 @@ import { applyCityGrass } from './city-grass.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit, installCityFog } from './city-fog.mjs';
 import type { Object3D } from 'three';
 import { prepareAstraSUV } from './vehicle-appearance.mjs';
+import { brightenProjectFacades, dimBackgroundBuildings } from './city-building-light.mjs';
 
 // Optional Meshopt transfer for this exact export; the original is still the fallback.
 // Developed with ChatGPT assistance.
@@ -17,6 +18,7 @@ type CityAssetLoadOptions = {
     meshopt?: boolean;
     allowFogPack?: boolean;
     astraStage1?: boolean;
+    splitStartup?: boolean;
     deferInteriors?: boolean;
     onBuildingCatalog?: (catalog: BuildingsCatalog) => void;
 };
@@ -31,7 +33,7 @@ async function matchesAuditedFogLayout(layout: [unknown, unknown, unknown]): Pro
 }
 
 // The bundle is optional and tied to the exact original building in the catalog.
-type ProjectSplit = { shell: string; interior: string; detail?: string; facade?: string };
+type ProjectSplit = { shell: string; interior: string; detail?: string; facade?: string; preview?: string };
 
 function findProjectSplits(raw: unknown, building: BuildingModel): ProjectSplit[] {
     if (!raw || typeof raw !== 'object') return [];
@@ -48,34 +50,47 @@ function findProjectSplits(raw: unknown, building: BuildingModel): ProjectSplit[
     if (!stem || !pair || !/^[0-9a-f]{64}$/.test(building.sha256) || pair.sha256 !== building.sha256 ||
         pair.shell !== stem + '.shell.glb' || pair.interior !== stem + '.interior.glb') return [];
     const detailName = stem + '.detail.glb';
+    const preview = pair.preview === stem + '.preview.glb' ? pair.preview : undefined;
     const sign = manifest.facades?.[building.id];
     const facade = (shell: string) => sign && sign.shell === shell && /^[0-9a-f]{64}$/.test(sign.shellSha256 ?? '') &&
         sign.file === stem + '.sign.glb' ? sign.file : undefined;
     const result: ProjectSplit[] = [{ shell: pair.shell, interior: pair.interior,
-        detail: pair.detail === detailName ? detailName : undefined, facade: facade(pair.shell) }];
+        detail: pair.detail === detailName ? detailName : undefined, facade: facade(pair.shell), preview }];
     const revision = pair.revision;
     if (revision && typeof revision.id === 'string' && /^[a-z0-9-]{1,24}$/.test(revision.id) &&
         (revision.shell === pair.shell || revision.shell === stem + '.' + revision.id + '.shell.glb') &&
         revision.interior === stem + '.' + revision.id + '.interior.glb') {
         result.unshift({ shell: revision.shell, interior: revision.interior,
-            detail: revision.detail === detailName ? detailName : undefined, facade: facade(revision.shell) });
+            detail: revision.detail === detailName ? detailName : undefined, facade: facade(revision.shell),
+            preview: revision.shell === pair.shell ? preview : undefined });
     }
     return result;
 }
 
 // The ordinary city URL uses the approved stage; retain a deliberate rollback switch.
-export function usesAstraStage1(search: string): boolean {
-    return new URLSearchParams(search).get('astra-stage1') !== '0';
+export { usesAstraStage1 } from './city-early-load.mjs';
+
+// The exact stage-1 export from split-city-startup.mjs groups these decorative actors
+// well away from the initial avenue. Load them only if a visitor approaches.
+const sceneryAreas = [
+    [-40, 104, -218, -202], [114, 115, -190, -21], [31, 96, 62, 122],
+    [260, 317, 205, 218], [180, 230, 175, 236],
+];
+
+export function nearCityScenery(x: number, z: number): boolean {
+    return sceneryAreas.some(([x0, x1, z0, z1]) =>
+        Math.hypot(Math.max(0, x0 - x, x - x1), Math.max(0, z0 - z, z - z1)) < 48);
 }
 
 export async function loadCityAssets<Model extends { scene: Object3D }>(
     base: string,
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
-        allowFogPack = typeof document !== 'undefined', astraStage1 = false, deferInteriors = false, onBuildingCatalog }: CityAssetLoadOptions = {},
+        allowFogPack = typeof document !== 'undefined', astraStage1 = false, splitStartup = false,
+        deferInteriors = false, onBuildingCatalog }: CityAssetLoadOptions = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
-        'arrival-v1/arrival.glb','priority-approaches.json']);
+        'city.startup.meshopt.glb', 'city.actors.meshopt.glb', 'arrival-v1/arrival.glb','priority-approaches.json']);
     const path = (file: string) => `${base}/${astraStage1 && staged.has(file) ? 'astra-stage1/' : ''}${file}`;
     const network = readJson<RoadNetworkData>(path('road-network.json'));
     const stage = astraStage1 ? Promise.all([network, readJson<unknown>(path('priority-approaches.json'))])
@@ -90,10 +105,21 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         ? Promise.all([readJson<unknown>(path('camera-area.json')), placementData, catalog])
             .then(matchesAuditedFogLayout).catch(() => false)
         : false;
+    let loadSceneryActors: (() => Promise<Object3D>) | undefined;
     const original = () => loadModel(path('city.glb'));
     const city = meshopt ? network.then(async data => {
         if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
             if (await fogLayout) {
+                if (astraStage1 && splitStartup) {
+                    try {
+                        const model = await loadModel(path('city.startup.meshopt.glb'));
+                        let scenery: Promise<Object3D> | undefined;
+                        loadSceneryActors = () => scenery ??= loadModel(path('city.actors.meshopt.glb')).then(asset => asset.scene);
+                        return model;
+                    } catch (error) {
+                        console.warn('Split city could not load; using the intact fog pack:', error);
+                    }
+                }
                 try {
                     return await loadModel(path('city.fog.meshopt.glb'));
                 } catch (error) {
@@ -142,6 +168,13 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
             for (const pair of pairs) {
                 try {
                     const model = await loadModel(path(splitDirectory + pair.shell));
+                    if (pair.preview) {
+                        try {
+                            model.scene.userData.windowPreview = (await loadModel(path(splitDirectory + pair.preview))).scene;
+                        } catch (error) {
+                            console.warn('Project window preview unavailable; using the lightweight fallback:', error);
+                        }
+                    }
                     const loadInterior = async () => {
                         const room = loadModel(path(splitDirectory + pair.interior));
                         if (!pair.detail) return room;
@@ -186,6 +219,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         if (gardenModel?.scene) cityModel.scene.add(gardenModel.scene);
         applyCityPavingPalette(cityModel.scene, roadNetwork.citySha256, maps);
         applyCityGrass(cityModel.scene);
+        dimBackgroundBuildings(cityModel.scene);
         registerActorMotionPack(cityModel.scene, base, roadNetwork);
         applyCityRiverWater(cityModel.scene);
     }
@@ -193,8 +227,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     for (const { data, model } of projectModels) {
         if (model.scene) applyCityPavingPalette(model.scene, undefined, maps, placements.get(data.id));
     }
+    brightenProjectFacades(projectModels.flatMap(({ data, model }) => data.technical_name && model.scene ? [model.scene] : []));
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, vehicleAppearance, astraStage1: stageProfile,
+        cityModel, vehicleModels, projectModels, vehicleAppearance, astraStage1: stageProfile, loadSceneryActors,
         // Keep the render-only layer out of the city tree used for routing and collision.
         arrivalOverlay: astraStage1 || gardenModel?.scene ? arrivalModel?.scene : undefined };
 }

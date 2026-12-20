@@ -110,6 +110,10 @@ export class NightLighting {
         observeCityGraphics(scene, settings => {
             if (this.graphics.street !== settings.street) this.lastFocus.setScalar(Infinity);
             this.graphics = settings;
+            for (const [i, light] of this.streetLights.entries())
+                light.visible = i < (settings.streetLightLimit ?? outdoorLightBudget);
+            for (const [i, light] of this.roomLights.entries())
+                light.visible = i < (settings.roomLightLimit ?? indoorLightBudget);
             ambient.intensity = 0.55 * settings.ambient;
             moon.intensity = 0.36 * settings.moon;
             this.shadows.setQuality(settings);

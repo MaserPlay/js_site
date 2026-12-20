@@ -1,15 +1,15 @@
 // Static vegetation batching developed with ChatGPT assistance.
 import * as THREE from 'three';
 
-const tileSize = 24;
-const vegetation = /(?:^|\/\s*)road_(?:trunk|leaf_\d+|grass_\w+|weed_\w+)$/i;
+const staticDetail = /(?:^|\/\s*)(?:road_(?:trunk|leaf_\d+|grass_\w+|weed_\w+|seed_head)|river_(?:trunk|leaf_\d+))$/i;
+const staticFurniture = /^(?:v20 \/ (?:lamp footing|lamp base stainless|courtyard lamp powdercoat|warm opal diffuser)|v13 \/ (?:oiled oak|cast bench frame|bench hardware) 0\.001)$/i;
 
 type Source = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 
-function isStaticPlant(object: THREE.Object3D): object is Source {
+function isStaticDetail(object: THREE.Object3D): object is Source {
     if (!(object instanceof THREE.Mesh) || object.type !== 'Mesh' || object.children.length ||
         !(object.material instanceof THREE.MeshStandardMaterial) ||
-        !vegetation.test(object.material.name) ||
+        !(staticDetail.test(object.material.name) || staticFurniture.test(object.material.name)) ||
         object.material.transparent || !object.material.depthWrite || !object.frustumCulled ||
         object.morphTargetInfluences?.length || object.matrixWorld.determinant() <= 0) return false;
     for (let ancestor: THREE.Object3D | null = object; ancestor; ancestor = ancestor.parent) {
@@ -20,19 +20,37 @@ function isStaticPlant(object: THREE.Object3D): object is Source {
 
 /** Share draws between copies of the same geometry/material, but only within one tile. */
 export class StaticCityBatches {
-    constructor(city: THREE.Object3D) {
+    constructor(city: THREE.Object3D, combinePlantTints = false) {
+        const tileSize = combinePlantTints ? 48 : 24;
+        const tintKey = new WeakMap<THREE.MeshStandardMaterial, string | undefined>();
+        const tinted = new Map<string, THREE.MeshStandardMaterial>();
+        function plantTintKey(material: THREE.MeshStandardMaterial): string | undefined {
+            if (!combinePlantTints || !staticDetail.test(material.name)) return;
+            if (!tintKey.has(material)) {
+                let key: string | undefined;
+                if (material.constructor === THREE.MeshStandardMaterial &&
+                    material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile &&
+                    material.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey &&
+                    !Object.values(material).some(value => value instanceof THREE.Texture)) {
+                    const { metadata, uuid, name, color, ...settings } = material.toJSON();
+                    key = JSON.stringify(settings);
+                }
+                tintKey.set(material, key);
+            }
+            return tintKey.get(material);
+        }
         city.updateWorldMatrix(true, true);
         const groups = new Map<string, Source[]>();
         const center = new THREE.Vector3();
         city.traverse(object => {
-            if (!isStaticPlant(object)) return;
+            if (!isStaticDetail(object)) return;
             if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
             const bounds = object.geometry.boundingBox;
             if (!bounds || bounds.isEmpty()) return;
             bounds.getCenter(center).applyMatrix4(object.matrixWorld);
             const x = Math.floor(center.x / tileSize);
             const z = Math.floor(center.z / tileSize);
-            const key = [object.geometry.uuid, object.material.uuid, x, z, object.layers.mask,
+            const key = [object.geometry.uuid, plantTintKey(object.material) ?? object.material.uuid, x, z, object.layers.mask,
                 object.renderOrder, +object.castShadow, +object.receiveShadow].join(':');
             const sources = groups.get(key);
             if (sources) sources.push(object);
@@ -47,7 +65,14 @@ export class StaticCityBatches {
 
         for (const [first, ...others] of groups.values()) {
             if (!first || !others.length) continue;
-            const instances = new THREE.InstancedMesh(first.geometry, first.material, others.length + 1);
+            const tint = plantTintKey(first.material);
+            let material = first.material;
+            if (tint !== undefined) {
+                material = tinted.get(tint) ?? first.material.clone();
+                material.color.setRGB(1, 1, 1);
+                tinted.set(tint, material);
+            }
+            const instances = new THREE.InstancedMesh(first.geometry, material, others.length + 1);
             instances.name = first.name + ' (tile instances)';
             instances.layers.mask = first.layers.mask;
             instances.renderOrder = first.renderOrder;
@@ -56,10 +81,13 @@ export class StaticCityBatches {
 
             [first, ...others].forEach((source, i) => {
                 instances.setMatrixAt(i, transform.multiplyMatrices(toCity, source.matrixWorld));
+                if (tint !== undefined) instances.setColorAt(i, source.material.color);
                 // Keep the original glTF hierarchy available to scene logic.
                 source.visible = false;
+                source.matrixAutoUpdate = false;
             });
             instances.instanceMatrix.needsUpdate = true;
+            if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
             instances.computeBoundingSphere(); // Three.js frustum-culls each tile batch.
             root.add(instances);
         }

@@ -41,6 +41,17 @@ describe('Project interior streaming', function () {
         assert.equal((await building.loadInterior()).url, 'pack/' + sidecar + pair.interior);
         assert.equal(urls.filter(url => url.endsWith('.interior.glb')).length, 1);
     });
+    it('loads the approved distant preview without loading the room', async () => {
+        const preview = 'EscapeFromLava.preview.glb';
+        const { building, urls } = await setup({...pair, preview});
+        assert.equal(building.model.scene.userData.windowPreview.name, 'pack/' + sidecar + preview);
+        assert(!urls.some(url => url.endsWith('.interior.glb')));
+        const missing = await setup({...pair, preview}, preview);
+        assert.equal(missing.building.model.scene.userData.windowPreview, undefined);
+        assert.equal(missing.building.model.url, 'pack/' + sidecar + pair.shell);
+        const malformed = await setup({...pair, preview:'../bad.glb'});
+        assert(!malformed.urls.some(url => url.endsWith('bad.glb')));
+    });
     it('uses the original model for an absent, mismatched or untrusted sidecar', async () => {
         for (const bad of [undefined, {...pair,sha256:'b'.repeat(64)}, {...pair,shell:'../erased.glb'}]) {
             const {building, urls} = await setup(bad);
@@ -165,7 +176,7 @@ describe('Project interior streaming', function () {
         assert(inside.materials.filter(m=>m.name.startsWith('Display_review_03_')).every(m=>!m.pbrMetallicRoughness.baseColorTexture));
         assert(outside.meshes.every(m=>!m.name.includes('Sun gate')));
     });
-    it('keeps every primitive exactly once and parses all eight true export pairs in Three', async function () {
+    it('preserves the original export geometry except for audited QuickVox repairs and removed cafe plaques', async function () {
         const [{GLTFLoader}, three] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three')]);
         const original = { self:global.self, createImageBitmap:global.createImageBitmap };
         const split = JSON.parse((await fromDisk(sidecar+'manifest.json')).toString());
@@ -185,7 +196,27 @@ describe('Project interior streaming', function () {
                 const signature = (doc,p) => [p.extras.sourceNode,doc.materials[p.material].name,
                     doc.accessors[p.attributes.POSITION].count,doc.accessors[p.indices].count].join('|');
                 const signatures = doc => doc.meshes[0].primitives.map(p=>signature(doc,p));
-                assert.deepEqual([...signatures(b),...signatures(c)].sort(),signatures(a).sort(),row.id);
+                const actual = [...signatures(b),...signatures(c)];
+                const expected = signatures(a);
+                if (row.id === 'building.avenue.06') {
+                    // The hanging foliage and heads were replaced; the rest still matches the source.
+                    const removed = expected.filter(s => /faceted foliage\.(?:01[4-9]|0[2-3]\d|04[0-7])\|/.test(s));
+                    assert.equal(removed.length, 34);
+                    assert(removed.every(s => !actual.includes(s)));
+                    const added = actual.filter(s => !expected.includes(s)).map(s => s.split('|')[0]);
+                    assert.deepEqual(added.sort(), ['glazing reveals', 'indoor QV', 'indoor QV', 'indoor QV', 'indoor QV', 'planter bases']
+                        .map((name, i) => i > 0 && i < 5 ? name + ' • ' + ['hair','leaf','leaflight','skin'][i - 1] : name)
+                        .map(name => 'QV • ' + name).sort());
+                    assert.deepEqual(actual.filter(s => expected.includes(s)).sort(), expected.filter(s => !removed.includes(s)).sort());
+                    const preview = await fromDisk(sidecar+marked.preview);
+                    assert(!glb(preview).extensions?.KHR_lights_punctual);
+                    assert(!(new three.Box3().setFromObject((await parse(preview)).scene)).isEmpty());
+                } else if (row.id === 'building.avenue.08') {
+                    // Remove only the three former exterior contact plaques, including their trim.
+                    const plaque = /^CP • (label |link_)(api|email|github)\|/;
+                    assert.equal(expected.filter(s => plaque.test(s)).length, 12);
+                    assert.deepEqual(actual.sort(),expected.filter(s => !plaque.test(s)).sort(),row.id);
+                } else assert.deepEqual(actual.sort(),expected.sort(),row.id);
                 assert(!b.nodes.some(n => n.extras?.city_kind === 'content_surface'));
                 assert(c.nodes.some(n => n.extras?.city_role === 'entrance_in'));
                 const [outside,inside]=await Promise.all([parse(shell),parse(room)]);

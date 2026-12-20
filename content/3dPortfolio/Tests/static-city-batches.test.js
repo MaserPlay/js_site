@@ -26,6 +26,29 @@ function fixture() {
 }
 
 describe('Static city batches', () => {
+    it('combines mobile vegetation tint variants without changing source colors', () => {
+        const { city, material, plant } = fixture();
+        material.color.setHex(0x224466);
+        const other = material.clone();
+        other.color.setHex(0x446622);
+        const distinct = other.clone();
+        distinct.roughness = 0.1;
+        const copies = [plant(0, 0), plant(0, 2, other)];
+        const singleton = plant(0, 4, distinct);
+        new StaticCityBatches(city, true);
+        const batches = city.getObjectByName('Static vegetation batches').children;
+        assert.equal(batches.length, 1);
+        assert.equal(batches[0].count, 2);
+        assert.equal(batches[0].material.color.getHex(), 0xffffff);
+        const color = new THREE.Color();
+        for (const [i, source] of copies.entries()) {
+            batches[0].getColorAt(i, color);
+            assert.equal(color.getHex(), source.material.color.getHex());
+            assert.equal(source.visible, false);
+        }
+        assert.equal(singleton.visible, true);
+    });
+
     it('combines only compatible copies in each tile and preserves world transforms', () => {
         const { city, material, plant } = fixture();
         const copies = [plant(0, 0), plant(0, 2), plant(0, 45), plant(0, 47)];

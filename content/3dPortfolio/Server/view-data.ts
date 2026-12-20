@@ -1,9 +1,3 @@
-const cityButtonLooks = [
-    { id: 'plate', name: 'City button plate', icon: 'M3 5h18v14H3z M7 9h10m-10 5h6' },
-    { id: 'roofline', name: 'City button roofline', icon: 'M4 19V9h5m0 10V4h7v15m0-7h4v7M3 19h18' },
-    { id: 'console', name: 'City button console', icon: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-5 0v6' },
-    { id: 'skyline', name: 'City button skyline', icon: 'M3 19V9h5m0 10V4h7v15m0-10h6v10M2 19h20M11 8v1m0 3v1m7 0v1' },
-];
 const settingsGearPath = 'M9 2h6l.5 3.2 1.5.9 3.1-1.2 3 5.2-2.6 2v1.8l2.6 2-3 5.2-3.1-1.2-1.5.9-.5 3.2H9l-.5-3.2-1.5-.9-3.1 1.2-3-5.2 2.6-2v-1.8l-2.6-2 3-5.2 3.1 1.2 1.5-.9L9 2Zm7 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z';
 /* Four corners per tooth, with sloped flanks to keep the steel silhouette readable at 72 px. */
 const settingsCog = (cx: number, cy: number, teeth: number, root: number, tip: number) => Array.from({ length: teeth }, (_, tooth) =>
@@ -171,13 +165,6 @@ function cityActionHousing(name: CityAction, scene: string, moving = false) {
     '<path d="M7 33L14 38H36M42 8H132L142 17" fill="none" stroke="' + edge + '" stroke-opacity=".55" stroke-width=".7"/>' +
     '<path d="M136 22h3m-3 3h3m-3 3h3" stroke="' + edge + '" stroke-opacity=".68" stroke-width=".75"/></svg>';
 }
-const cityRoofFrame = `<svg class="city-roof-frame" viewBox="0 0 220 70" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-  <path class="city-roof-rim" d="M5 64V37H2V25H7V17H20V11H28V17H38V8H51V14H61V17H166V12H176V6H188V13H197V17H211V27H217V43H212V64Z"/>
-  <path class="city-roof-inset" d="M10 59V39M10 20H207M207 39V59H10"/>
-  <path class="city-roof-distance" d="M12 58V42H22V37H32V44H44V34H53V39H66V45H78V36H93V45H111V39H127V46H141V36H157V42H169V32H181V39H192V35H207V58Z"/>
-  <path class="city-roof-near" d="M12 59V49H24V44H37V51H55V45H73V53H91V47H106V51H128V45H143V52H156V44H172V48H187V42H202V48H207V59Z"/>
-  <path class="city-roof-windows" d="M18 53h3m8-3h3m27 0h3m4 0h3m28 0h3m32 0h3m24-1h3m4 0h3m21-2h3m5 5h3"/>
-</svg>`;
 const actionSelectors: Record<CityAction, string> = {
     stairs: '.city-interior-stair', gallery: '.city-control--gallery', about: '.city-control--about',
     city: '#leave-building', close: ':is(.city-exhibit-close, .city-control--close)',
@@ -200,8 +187,6 @@ const cityActionStyles = (Object.keys(cityActionArt) as CityAction[]).map(name =
 }).join('\n');
 
 export const cityViewOptions = {
-    cityButtonLooks,
-    cityRoofFrame,
     cityActionStyles,
     settingsGearPath,
     settingsRingPath,

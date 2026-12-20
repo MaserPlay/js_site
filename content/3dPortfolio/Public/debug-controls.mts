@@ -2,8 +2,6 @@
 type DebugControls = {
     speed: HTMLInputElement;
     speedOutput: HTMLOutputElement;
-    markers: HTMLInputElement;
-    overlay: HTMLElement;
     crowd?: { count: HTMLInputElement; output: HTMLOutputElement };
 };
 
@@ -29,17 +27,14 @@ export function readPedestrianCount(crowd: Pick<HTMLInputElement, "valueAsNumber
     return normalizePedestrianCount(crowd.valueAsNumber, DEFAULT_PEDESTRIAN_COUNT);
 }
 
-export function bindDebugControls({ speed, speedOutput, markers, overlay, crowd }: DebugControls, page: EventTarget): void {
+export function bindDebugControls({ speed, speedOutput, crowd }: DebugControls, page: EventTarget): void {
     const syncSpeed = () => { speedOutput.value = readSimulationSpeed(speed) + '\u00d7'; };
-    const syncMarkers = () => { overlay.hidden = !markers.checked; };
     const syncCrowd = () => { if (crowd) crowd.output.value = String(readPedestrianCount(crowd.count)); };
     const sync = () => {
         syncSpeed();
-        syncMarkers();
         syncCrowd();
     };
     speed.addEventListener('input', syncSpeed);
-    markers.addEventListener('change', syncMarkers);
     crowd?.count.addEventListener("input", syncCrowd);
     // A fresh run always starts at 1x, even if the browser restores an old range value.
     // Back/forward cache resumes the same run and keeps the selected speed.

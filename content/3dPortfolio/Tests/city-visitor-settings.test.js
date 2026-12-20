@@ -31,6 +31,7 @@ describe('City visitor settings', () => {
             const missing = [];
             const html = ejs.render(template, {
                 ...cityViewOptions,
+                getLocale: () => lang,
                 __: key => {
                     if (!Object.hasOwn(dict, key)) missing.push(key);
                     return dict[key] || key;
@@ -42,13 +43,20 @@ describe('City visitor settings', () => {
             assert.ok(cityViewOptions.settingsPinionPaths.every(p => p.startsWith('M')));
             assert.match(html, /id="debug"[^>]+hidden/);
             assert.match(html, /id="city-settings"/);
-            assert.match(html, /id="city-button-look"/);
-            assert.match(html, /id="city-look-default"[^>]+checked/);
-            for (const look of ['plate', 'console', 'skyline']) {
-                assert.match(html, new RegExp('id="city-look-' + look + '"'));
-                assert.match(html, new RegExp('class="city-button-sample" data-look="' + look + '"'));
-            }
+            assert.doesNotMatch(html, /city-button-look|debug-labels/);
+            assert.match(html, /id="debug-fps"/);
             assert.match(html, /id="city-public-quality" aria-describedby="city-quality-help"/);
+            const guide = html.match(/<aside id="city-camera-guide"[\s\S]*?<\/aside>/)[0];
+            for (const [row, gesture, action] of [
+                ['move', dict['City camera touch pan'], 'pan'],
+                ['rotate', dict['City camera touch rotate'], 'rotate'],
+                ['zoom', dict['City camera touch zoom'], 'zoom'],
+            ]) {
+                const item = guide.match(new RegExp('<li class="camera-guide-' + row + '">[\\s\\S]*?<\\/li>'))[0];
+                assert.match(item, /<kbd class="camera-guide-touch"><svg [^>]+aria-hidden="true"><path fill="currentColor"/);
+                assert.ok(item.includes('<span>' + gesture + '</span></kbd>'));
+                assert.ok(item.includes('<span>' + dict['City camera ' + action] + '</span>'));
+            }
             assert.ok(html.includes(dict['City quality help']));
             assert.ok(html.includes(dict['City economy quality']));
             assert.ok(html.includes(dict['City maximum quality']));

@@ -1,6 +1,5 @@
 import { Viewer } from "./index.mjs";
 import * as NOTIFICATIONS from "./notification.mjs"
-import * as DEBUG from "./debug.mjs"
 import { RoadNetwork } from "./road_network.mjs";
 import { RoadSimulationManager } from "./simulation.mjs";
 
@@ -9,19 +8,21 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VehicleActor, VehicleSetupData } from "./vehicle.mjs";
 import type { AstraStage1 } from './astra-stage1.mjs';
-import { loadCityAssets, usesAstraStage1 } from './city-assets.mjs';
+import { loadCityAssets, usesAstraStage1, nearCityScenery } from './city-assets.mjs';
+import { markCityShadowMeshes } from './city-shadows.mjs';
 import { updateCityRiverWater } from './city-river-water.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
 import { StaticCityBatches } from './static-city-batches.mjs';
+import { cityUsesMobileGraphics, observeCityGraphics } from './city-quality.mjs';
+import { cacheStaticCityWorld } from './city-static-world.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { ParcelSwapAccess } from './project-parcel-access.mjs';
 import { CityParcelLift } from './city-parcel-lift.mjs';
 import { parcelOrderFromCatalog } from './project-parcel-sort.mjs';
-import { loadCityProjectCatalog, warmProjectExhibits } from './project-exhibits.mjs';
-import { prepareCafeLinks } from './final-contact-links.mjs';
+import { loadCityProjectCatalog } from './project-exhibits.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
@@ -54,6 +55,7 @@ export class Scene {
         arrivalOverlay?: THREE.Object3D,
         astraStage1?: AstraStage1,
         initialProjectOrder?: readonly string[],
+        loadSceneryActors?: () => Promise<THREE.Object3D>,
     ) {
         this.vehiclesModelsPoses = new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
                     object instanceof THREE.Mesh
@@ -119,11 +121,15 @@ export class Scene {
         // Place before lighting, camera collision, pedestrians and the first rendered frame.
         const initialSortApplied = lift?.placeInitial(initialProjectOrder) ?? false;
         const lighting = new NightLighting(rContext.scene, gltf.scene, this.projectBuildings);
+        let outdoorFog = cityFullFogDistance;
+        observeCityGraphics(rContext.scene, settings => {
+            outdoorFog = settings.fogDistance ?? cityFullFogDistance;
+        });
         rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, this.projectBuildings, (swap ?? lift)?.projects),
             () => !!(swap ?? lift)?.active,
             (x,y,z,from) => this.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
         // Scene-wide render-only fog culling integrated with ChatGPT assistance.
-        new StaticCityBatches(gltf.scene);
+        new StaticCityBatches(gltf.scene, cityUsesMobileGraphics());
         const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
         const closedRoom = () => indoorLod && rContext.cameraController.interiorBuildingId === 'building.avenue.03'
             ? rContext.cameraController.interiorBuildingId : undefined;
@@ -136,6 +142,20 @@ export class Scene {
             if (!movable.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
         }
         if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+        if (loadSceneryActors) {
+            let requested = false;
+            viewer.addEventListener('beforeRender', () => {
+                const { x, z } = rContext.camera.position;
+                if (requested || rContext.cameraController.isInsideBuilding || !nearCityScenery(x, z)) return;
+                requested = true;
+                void loadSceneryActors().then(async props => {
+                    markCityShadowMeshes(props);
+                    await viewer.prepareModels([props]).catch(() => undefined);
+                    gltf.scene.add(props);
+                    fogCulling.trackStatic(props);
+                }).catch(error => console.warn('Optional static city actors could not load:', error));
+            });
+        }
         if (astraStage1 && typeof location !== "undefined" && new URLSearchParams(location.search).get("city-banners") !== "0") {
             viewer.addEventListener("beforeRender", () => {
                 setTimeout(() => void installCityBillboards(gltf.scene, item => viewer.addMouseInteractible(item),
@@ -188,7 +208,7 @@ export class Scene {
 
         // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
         const crowd = StreetCrowd.create(this.network.data, gltf.scene,
-            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1);
+            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors);
         rContext.scene.add(crowd.group);
         if (swap) {
             const access = new ParcelSwapAccess(swap, crowd, rContext.scene);
@@ -201,6 +221,7 @@ export class Scene {
             installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
                 () => lift.prepare(), () => lift.cancel(), initialSortApplied);
         }
+        if (cityUsesMobileGraphics()) cacheStaticCityWorld(gltf.scene);
         this.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
             crowd.traffic.readyPriorityCrosswalks);
         attachSceneDiagnostics(viewer, { render: rContext, setup, network: this.network.data, crowd,
@@ -223,11 +244,12 @@ export class Scene {
             if (fog instanceof THREE.Fog && lighting.usesHorizontalFog) {
                 // Add fog before culling the far exterior through windows; never switch off nearby traffic.
                 const indoors = rContext.cameraController.isInsideBuilding;
-                if (indoorLod) {
-                    const blend = 1 - Math.exp(-Math.max(0, Math.min(delta, .15)) * 7);
-                    fog.near = THREE.MathUtils.lerp(fog.near, indoors ? 40 : 84, blend);
-                    fog.far = THREE.MathUtils.lerp(fog.far, indoors ? 78 : cityFullFogDistance, blend);
-                }
+                const shortRange = indoorLod && indoors;
+                const far = shortRange ? Math.min(outdoorFog, 78) : outdoorFog;
+                const near = shortRange ? 40 : Math.min(84, far * 0.66);
+                const blend = 1 - Math.exp(-Math.max(0, Math.min(delta, .15)) * 7);
+                fog.near = THREE.MathUtils.lerp(fog.near, near, blend);
+                fog.far = THREE.MathUtils.lerp(fog.far, far, blend);
             }
             if (!closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
         });
@@ -243,18 +265,13 @@ export class Scene {
         const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
             ? catalog?.then(data => data && parcelOrderFromCatalog(data))
             : undefined;
-        if (browsing) void prepareCafeLinks();
 
         const { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1 } =
+            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors } =
             await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
                 astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
+                splitStartup: browsing,
                 deferInteriors: params.get('project-lod') !== '0',
-                onBuildingCatalog: browsing ? ({ models }) => {
-                    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-                    warmProjectExhibits(models.flatMap(model => model.technical_name ? [model.technical_name] : []),
-                        !connection?.saveData);
-                } : undefined,
             });
 
         return new Scene(
@@ -268,6 +285,7 @@ export class Scene {
             arrivalOverlay,
             astraStage1,
             await initialOrder,
+            loadSceneryActors,
         )
     }
 
@@ -278,7 +296,6 @@ export class Scene {
             this.roadManager.update(step);
             crowd.advanceTraffic(step);
         });
-        DEBUG.loop(advanced, this);
         return advanced;
     }
 

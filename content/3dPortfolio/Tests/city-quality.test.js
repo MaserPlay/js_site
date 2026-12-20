@@ -30,6 +30,23 @@ describe('City graphics quality', () => {
         assert.equal(g.tier,0);
     });
 
+    it('starts mobile Auto below native DPR and reduces the cost of glass, lights and shadows', () => {
+        const tiers = [0, 1, 2, 3].map(tier => api.cityGraphicsForTier(
+            {...api.defaultCityGraphics}, tier, 3, true));
+        assert.deepEqual(tiers.map(g => g.scale), [.9, .75, .65, .5]);
+        assert.deepEqual(tiers.map(g => g.transmissionScale), [.5, .5, .4, .4]);
+        assert.deepEqual(tiers.map(g => g.streetLightLimit), [4, 4, 4, 4]);
+        assert.equal(tiers[0].shadowSize, 512);
+        assert.equal(tiers[2].shadows, false);
+    });
+
+    it('adapts under 30 FPS promptly on mobile without degrading a stable 30 FPS', () => {
+        const slow = new api.CityQualityGovernor(true);
+        assert.deepEqual(run(slow, 0, 9000, 24, true, 30), [1, 2, 3]);
+        const steady = new api.CityQualityGovernor(true);
+        assert.deepEqual(run(steady, 0, 10000, 30, true, 30), []);
+    });
+
     it('lowers one tier at a time during sustained low FPS, at 10 and 30 FPS', () => {
         for (const fps of [10, 30]) {
             const g = new api.CityQualityGovernor();

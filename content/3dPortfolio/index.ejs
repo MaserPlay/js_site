@@ -1,3 +1,4 @@
+<script id="city-early-load" type="module" async src="<%= js_module_include('Public/city-early-load') %>"></script>
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <link rel="stylesheet" href="/content/3dPortfolio/Public/city.css">
@@ -302,14 +303,17 @@
   <ul>
     <li class="camera-guide-move">
       <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2h.5a6 6 0 0 1 6 6v1.2H9.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera right mouse") %></kbd>
+      <kbd class="camera-guide-touch"><svg viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" fill-opacity=".26" d="M11 23v-2l-5-5a1.6 1.6 0 0 1 2.2-2.3l2 1.8v-9a1.6 1.6 0 0 1 3.2 0v5.3-7a1.6 1.6 0 0 1 3.2 0v7.5a1.5 1.5 0 0 1 3 0.1v1a1.5 1.5 0 0 1 2.9.4v2.6c0 2.2-1 3.1-2.2 4.7V23z"/><path d="M2 8.5h5m-2.9-2L2 8.5l2.1 2m17-2h5m-2.1-2 2.1 2-2.1 2"/></svg><span><%= __("City camera touch pan") %></span></kbd>
       <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="4.2" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 6.1 3.5-1.7v6l-3.5-1.7"/></g><path d="M2 15h20M5 12l-3 3 3 3m14-6 3 3-3 3" transform="translate(0 1)"/></svg><span><%= __("City camera pan") %></span></span>
     </li>
     <li class="camera-guide-rotate">
       <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M9.5 2H9a6 6 0 0 0-6 6v1.2h6.5Z" fill="currentColor" stroke="none"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.45" y="4.1" width="2.1" height="4.5" rx="1" fill="#101a24" stroke="#a1b5c9" stroke-width=".65"/></svg><%= __("City camera left mouse") %></kbd>
+      <kbd class="camera-guide-touch"><svg viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" fill-opacity=".26" d="M11 23v-2.1l-5-5a1.6 1.6 0 0 1 2.2-2.3l2.2 1.9V6a1.7 1.7 0 0 1 3.4 0v6a1.55 1.55 0 0 1 3.1.1v.5a1.55 1.55 0 0 1 3.1 0v.8a1.55 1.55 0 0 1 3.1.3v2.6c0 2-.9 3.3-2.2 4.7V23z"/><path d="M5 8a7 7 0 0 1 12.5-3.5m0-3.5v3.5h-3.5"/></svg><span><%= __("City camera touch rotate") %></span></kbd>
       <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M19 7a8.5 6.8 0 1 0-5 12.4m5-12.4V2.7m0 4.3-4.3-1"/></svg><span><%= __("City camera rotate") %></span></span>
     </li>
     <li class="camera-guide-zoom">
       <kbd><svg viewBox="0 0 23 22" fill="none" stroke="#b1c4d5" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="13" height="18" rx="6" fill="#111c27"/><path d="M3 9.2h13m-6.5-7.2v7.2"/><rect x="8.1" y="4" width="2.8" height="5.2" rx="1.35" fill="currentColor" stroke="#111c27" stroke-width=".6"/><path d="M20 3v15m-2-13 2-2 2 2m-4 11 2 2 2-2" stroke="currentColor" stroke-width="1.2"/></svg><%= __("City camera wheel") %></kbd>
+      <kbd class="camera-guide-touch"><svg viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" fill-opacity=".26" d="M14.4 23.2v-2.3l-5.7-5.1a1.7 1.7 0 0 1 2.2-2.6l3.2 2.2-.3-3.1-1.6-2.2-3-1.7A1.7 1.7 0 1 1 10.8 5l3.6 1.9 2.7 3.2 1.2-.2a1.5 1.5 0 0 1 1.8 1.4 1.5 1.5 0 0 1 2.5 1.1 1.5 1.5 0 0 1 2 1.6l-.1 2.3c-.1 2.2-1.1 3.5-2.1 4.6v2.3z"/><path d="m6 5-3-2.5m0 3v-3h3m0 12-3 3m0-3v3h3"/></svg><span><%= __("City camera touch zoom") %></span></kbd>
       <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M1.4 8.4V4.3h4.1M1.5 4.4l4 4m17.1 6v4.1h-4.1m4-0.1-4-4M18 4h4.3v4.3m-.1-4.2-4.1 4.1M6 19H1.7v-4.3m.1 4.2 4.1-4.1"/></svg><span><%= __("City camera zoom") %></span></span>
     </li>
   </ul>
@@ -329,35 +333,6 @@
   </summary>
 
   <div class="card-body d-grid gap-3">
-    <fieldset id="city-button-look">
-      <legend><%= __("City button comparison") %></legend>
-      <label class="city-button-choice">
-        <input id="city-look-default" type="radio" name="city-button-look" value="default" checked>
-        <span><%= __("City button current") %></span>
-      </label>
-      <% for (const look of cityButtonLooks) { %>
-        <label class="city-button-choice">
-          <input id="city-look-<%= look.id %>" type="radio" name="city-button-look" value="<%= look.id %>">
-          <span class="city-button-sample" data-look="<%= look.id %>">
-            <% if (look.id === 'roofline') { %><%- cityRoofFrame %><% } %>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-                 stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
-            <span class="city-button-sample-text"><%= __(look.name) %></span>
-          </span>
-        </label>
-      <% } %>
-      <details id="city-debug-button-example">
-        <summary>
-          <%- cityRoofFrame %>
-          <% for (const look of cityButtonLooks) { %>
-            <svg class="city-look-icon" data-look="<%= look.id %>" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= look.icon %>"/></svg>
-          <% } %>
-          <span><%= __("Settings") %></span>
-        </summary>
-        <p class="small mt-2 mb-0"><%= __("City button comparison note") %></p>
-      </details>
-    </fieldset>
     <section>
       <dl class="row small mb-0">
         <dt class="col-7">FPS</dt>
@@ -393,16 +368,6 @@
         <dd class="col-5 text-end">
           <input id="pedestrian-count" class="form-range flex-grow-1" type="range" min="0" max="36" step="1" value="6">
           <output for="pedestrian-count" class="text-nowrap" style="min-width: 3rem">6</output>
-        </dd>
-      </dl>
-    </section>
-    <section>
-      <dl class="row small mb-0">
-        <dt class="col-7"><%= __("City debug markers") %></dt>
-        <dd class="col-5 text-end">
-          <%# Debug labels are opt-in with ChatGPT assistance. %>
-          <input id="debug-labels" class="form-check-input"
-                type="checkbox">
         </dd>
       </dl>
     </section>

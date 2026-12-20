@@ -47,9 +47,16 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
         private readonly loadFacade?: () => Promise<{ scene: THREE.Group }>,
     ) {
-        this.windowPreview = loadInterior ? makeProjectWindowPreview(data.id, model) : undefined;
+        const modelPreview: unknown = model.userData.windowPreview;
+        delete model.userData.windowPreview;
+        this.windowPreview = loadInterior
+            ? modelPreview instanceof THREE.Group ? modelPreview : makeProjectWindowPreview(data.id, model)
+            : undefined;
         if (this.windowPreview) {
-            this.windowPreview.traverse(object => { object.userData.projectWindowPreview = true; });
+            this.windowPreview.traverse(object => {
+                object.userData.projectWindowPreview = true;
+                object.raycast = () => {};
+            });
             model.add(this.windowPreview);
         }
     }

@@ -1,3 +1,4 @@
+import { takeEarlyCityCatalog } from './city-early-load.mjs';
 // Wall-mounted project media, developed with ChatGPT assistance.
 import * as T from 'three';
 import type { CityCameraController } from './camera.mjs';
@@ -140,7 +141,8 @@ const reviewCache = new CityResourceCache<string, ReviewResult>();
 const screenshotCache = new CityResourceCache<string, HTMLImageElement>(20);
 
 export function loadCityProjectCatalog(): Promise<unknown[]> {
-    return catalogCache.get(defaultParcelSort, () =>
+    return catalogCache.get(defaultParcelSort, async () =>
+        (await takeEarlyCityCatalog()) ??
         fetchParcelCatalog(parseParcelSortChoice(defaultParcelSort)!, fetch, AbortSignal.timeout(2500)));
 }
 
