@@ -471,7 +471,7 @@ export class SidewalkTraffic {
         return true;
     }
 
-    spawn(edgeId: string, fraction: number, kind: StreetUser, variation: number): StreetAgent | undefined {
+    spawn(edgeId: string, fraction: number, kind: StreetUser, variation: number, accept?: (pose:StreetPose)=>boolean): StreetAgent | undefined {
         const path = this.paths.get(edgeId);
         const destination = this.destinations.get(edgeId);
         if (!path || path.edge.kind !== 'sidewalk' || (kind !== 'walk' && this.portalStops.has(edgeId)) || (destination &&
@@ -493,7 +493,7 @@ export class SidewalkTraffic {
             speed: 0, crossing: undefined, yaw: path.pose(distance).yaw, vx: 0, vz: 0,
         };
         const position = this.pose(agent);
-        if (this.parcelGate?.(agent, position, position) || this.agents.some(other => {
+        if ((accept && !accept(position)) || this.parcelGate?.(agent, position, position) || this.agents.some(other => {
             const landing = this.activeLanding(other);
             if (landing && landingClearance(position, agent, landing, other) < 1) return true;
             const there = this.pose(other);

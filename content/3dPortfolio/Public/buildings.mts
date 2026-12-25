@@ -37,7 +37,15 @@ export class ProjectBuilding implements MouseInteractible {
     private parcelInMotion = false;
     private facadeStarted = false;
     private facadeArt?: THREE.Object3D;
-    private readonly windowPreview?: THREE.Group;
+    private windowPreview?:THREE.Group;
+    private visualShell?:THREE.Group;
+    private exteriorLoaded=false;
+    private exteriorPending?:Promise<void>;
+    private exteriorError=false;
+    private exteriorProgress?:Parameters<ModelProgress>[0];
+    private readonly exteriorListeners=new Set<ModelProgress>();
+    private exteriorMounted?: (root:THREE.Object3D)=>Promise<void>|void;
+    private exteriorPreflight?: (root:THREE.Object3D)=>void;
 
     constructor(
         private readonly data: BuildingModel, 
@@ -46,11 +54,17 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly loadInterior?: (progress?: ModelProgress) => Promise<{ scene: THREE.Group }>,
         private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
         private readonly loadFacade?: () => Promise<{ scene: THREE.Group }>,
+        private readonly localBounds?:THREE.Box3,
+        private readonly loadExterior?: (progress?:ModelProgress)=>Promise<{scene:THREE.Group}>,
     ) {
+        this.exteriorLoaded=!loadExterior;
+        if(this.exteriorLoaded)this.installWindowPreview(model);
+    }
+    private installWindowPreview(model:THREE.Group):void {
         const modelPreview: unknown = model.userData.windowPreview;
         delete model.userData.windowPreview;
-        this.windowPreview = loadInterior
-            ? modelPreview instanceof THREE.Group ? modelPreview : makeProjectWindowPreview(data.id, model)
+        this.windowPreview = this.loadInterior
+            ? modelPreview instanceof THREE.Group ? modelPreview : makeProjectWindowPreview(this.modelId, model)
             : undefined;
         if (this.windowPreview) {
             this.windowPreview.traverse(object => {
@@ -59,6 +73,33 @@ export class ProjectBuilding implements MouseInteractible {
             });
             model.add(this.windowPreview);
         }
+    }
+    get hasDeferredExterior():boolean {return !!this.loadExterior;}
+    get canPrefetchExterior():boolean {return !this.exteriorLoaded&&!this.exteriorPending&&!this.exteriorError;}
+    onExteriorMount(callback:(root:THREE.Object3D)=>Promise<void>|void,preflight?:(root:THREE.Object3D)=>void):void {
+        this.exteriorMounted=callback;this.exteriorPreflight=preflight;
+    }
+    // Move only the visual child, never the final collision box or authored entrance transform.
+    setEmergenceOffset(worldY:number):void {if(this.visualShell)this.visualShell.position.y=worldY/this.model.scale.y;}
+    async ensureExterior(progress?:ModelProgress):Promise<void> {
+        if(this.exteriorLoaded||!this.loadExterior)return;
+        const report:ModelProgress=value=>{this.exteriorProgress=value;for(const listener of this.exteriorListeners)listener(value);};
+        if(progress){this.exteriorListeners.add(progress);if(this.exteriorProgress)progress(this.exteriorProgress);}
+        if(!this.exteriorPending){
+            this.exteriorError=false;
+            this.exteriorPending=Promise.resolve().then(()=>this.loadExterior!(report)).then(async ({scene})=>{
+                this.visualShell=new THREE.Group();
+                this.visualShell.add(scene);
+                this.installWindowPreview(scene);
+                markCityShadowMeshes(this.visualShell);
+                this.exteriorPreflight?.(this.visualShell);
+                await this.prepareInterior?.([this.visualShell]).catch(()=>undefined);
+                this.model.add(this.visualShell);
+                await this.exteriorMounted?.(this.visualShell);
+                this.exteriorLoaded=true;
+            }).catch(error=>{this.exteriorError=true;throw error;}).finally(()=>{this.exteriorPending=undefined;this.exteriorProgress=undefined;});
+        }
+        try{await this.exteriorPending;}finally{if(progress)this.exteriorListeners.delete(progress);}
     }
     // Model-ID lookup for project placement added with ChatGPT assistance.
     get modelId() {
@@ -82,7 +123,8 @@ export class ProjectBuilding implements MouseInteractible {
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
         this.facadeArt?.removeFromParent();
-        this.boudingBox.setFromObject(this.model);
+        if(this.localBounds){this.model.updateWorldMatrix(true,false);this.boudingBox.copy(this.localBounds).applyMatrix4(this.model.matrixWorld);}
+        else this.boudingBox.setFromObject(this.model);
         if (this.facadeArt) this.model.add(this.facadeArt);
     }
     get exteriorRoot(): THREE.Object3D { return this.model; }
@@ -95,7 +137,7 @@ export class ProjectBuilding implements MouseInteractible {
         min.set(min.x + dx, min.y + dy, min.z + dz);
         max.set(max.x + dx, max.y + dy, max.z + dz);
     }
-    get canLoadFacade(): boolean { return !!this.loadFacade && !this.facadeStarted; }
+    get canLoadFacade(): boolean { return !!this.loadFacade && !this.facadeStarted && this.exteriorLoaded; }
     async addFacadeArtwork(track: (root: THREE.Object3D) => void): Promise<void> {
         if (!this.loadFacade || this.facadeStarted) return;
         this.facadeStarted = true;
@@ -172,6 +214,8 @@ export class ProjectBuilding implements MouseInteractible {
         };
         if (!load) return camera.enterBuilding(...points, this.modelId, onFoot ? makeWalkSpace() : undefined);
         return camera.enterBuildingWhenReady(...points, async (signal, report) => {
+            await this.ensureExterior(progress=>report(progress.done?{stage:'prepare'}:{stage:'download',...progress}));
+            if(signal.aborted)return {update:()=>{},release:()=>{}};
             const isCafe = this.modelId === 'building.avenue.08';
             const project = this.technical_name;
             const exhibitData = project ? beginProjectExhibitData(project) : undefined;

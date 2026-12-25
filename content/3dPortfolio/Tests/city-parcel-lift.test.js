@@ -69,6 +69,26 @@ describe('Seven project city lift', () => {
         assert.ok(cafe.exteriorRoot.position.equals(cafePosition));
     });
 
+    it('uses original lift depth fog for every pending lot and closes each aperture after its rise',async()=>{
+        const {city,lift,gate}=sample();
+        const project=lift.projects[0], other=lift.projects[1], final=project.boudingBox.clone();
+        let offset=0;project.setEmergenceOffset=y=>{offset=y;};
+        lift.waitForStartup(project);lift.waitForStartup(other);
+        assert.equal(lift.startupActive,true);assert.equal(lift.active,false);
+        assert.equal(city.children.filter(m=>m.name==='Closed project lift platform').length,0);
+        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,2);
+        const emerging=lift.emergeStartup(project);
+        assert(offset< -5);assert(project.boudingBox.equals(final));
+        assert.equal(city.children.filter(m=>m.name==='Closed project lift platform').length,0);
+        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,2);
+        const start=offset;lift.advanceStartup(5);assert(offset>start&&offset<0,'slow frame never skips entire rise');
+        for(let i=0;i<12;i++)lift.advanceStartup(.15);
+        await emerging;assert.equal(offset,0);assert(project.boudingBox.equals(final));
+        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,1);
+        assert(lift.startupActive);lift.finishStartup(other);assert(!lift.startupActive);assert.equal(gate(),undefined);
+        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,0);
+    });
+
     it('sorts all seven real lots and changes x/z only after the building has gone below grade', () => {
         const { city, shafts, projects, lift, gate }=sample();
         const cafe=projects.find(p=>!p.technical_name);

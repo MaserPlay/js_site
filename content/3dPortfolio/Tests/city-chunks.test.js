@@ -154,7 +154,7 @@ describe('Experimental city chunks',function(){
     it('preloads the manifest by default and falls back to the audited monolith on failure',async()=>{
         const {earlyCityAssets}=await import(base+'city-early-load.mjs');
         const {loadCityAssets}=await import(base+'city-assets.mjs');
-        assert(earlyCityAssets('',true).some(x=>x.endsWith('chunks-v2/manifest.json')));
+        assert(earlyCityAssets('',true).some(x=>x.endsWith('chunks-v3/manifest.json')));
         assert(!earlyCityAssets('',true).some(x=>x.endsWith('.glb')));
         const readJson=async url=>JSON.parse(fs.readFileSync(src+url.slice('pack/'.length),'utf8'));
         const called=[];
@@ -162,7 +162,7 @@ describe('Experimental city chunks',function(){
         const options={astraStage1:true,splitStartup:true,meshopt:true,allowFogPack:true,readJson};
         const scene=await loadCityAssets('pack',loader,options);
         assert(scene.chunkStream);
-        assert(scene.cityModel.url.endsWith('chunks-v2/city-core.glb'));
+        assert(scene.cityModel.url.endsWith('chunks-v3/city-core.glb'));
         assert(!called.some(x=>x.endsWith('city.startup.meshopt.glb')));
         const trafficCalled=[];
         const trafficLoader=async url=>{trafficCalled.push(url);return {url,scene:new THREE.Group()};};
@@ -185,7 +185,7 @@ describe('Experimental city chunks',function(){
         const warn=console.warn;console.warn=()=>{};
         try {
             const fallback=await loadCityAssets('pack',async url=>{
-                if(url.includes('chunks-v2/'))throw Error('missing');
+                if(url.includes('chunks-v3/')||url.includes('chunks-v2/'))throw Error('missing');
                 return loader(url);
             },options);
             assert.equal(fallback.chunkStream,undefined);

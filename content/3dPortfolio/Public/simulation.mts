@@ -4,8 +4,9 @@ import { fetchJson, getRandom, randomMix } from './utils.mjs';
 import * as THREE from 'three';
 import { JunctionController, type RoadController, type RoadFeature } from './road_controllers.mjs';
 import { Scene } from './scene.mjs';
-import { NorthParking, chooseNorthBays, makeParkingRoute, parkingRouteFits, readNorthParking, type ParkingCar } from './north-parking.mjs';
+import { NorthParking, chooseNorthBays, makeParkingRoute, parkingRouteFits, placeParkingPose, readNorthParking, type ParkingCar } from './north-parking.mjs';
 import { usesOriginalPavingExport } from './city-paving.mjs';
+import { CityActorVisibility } from './city-actor-visibility.mjs';
 
 
 export class RoadSimulationManager {
@@ -16,13 +17,14 @@ export class RoadSimulationManager {
     private readonly simulationBox: THREE.Box2
 
     private readonly checkPoint = new THREE.Vector2()
-    private readonly recycleFrustum = new THREE.Frustum();
-    private readonly recycleProjection = new THREE.Matrix4();
-    private readonly recycleBounds = new THREE.Box3();
     private readonly controllers: RoadController[] = [];
     private readonly controllersByEdge = new Map<string, RoadController[]>();
     private readonly pendingSpawns: string[] = [];
     private spawnRetryElapsed = 0;
+    private readonly lateInitialNames=new Set<string>();
+    private initialEdges:string[]=[];
+    private pendingParking?:{data:unknown;limit:number};
+    private parkingRetryElapsed=0;
     private northParking?: NorthParking;
 
     public constructor(
@@ -67,7 +69,7 @@ export class RoadSimulationManager {
     }
 
     /** Road signals are ready for the first frame; car models may arrive later. */
-    populateVehicles(setup: ViewerSetupData): void {
+    populateVehicles(setup: ViewerSetupData, late=false): void {
         const { network } = this.SContext;
         const crossingEdges=new Set(network.data.junctions.flatMap(junction=>junction.movementEdgeIds));
         const spawnEdges = randomMix(this.inside.filter(edge => !crossingEdges.has(edge.edgeId)));
@@ -75,7 +77,9 @@ export class RoadSimulationManager {
         if (!spawnEdges.length || !vehicleModels.length) return;
 
         const count = setup.startingVehiclesCountGetter();
+        if(late)this.initialEdges=spawnEdges.map(edge=>edge.edgeId);
         for (let i = 0; i < count; i++) {
+            if(late){const name=String(i);this.pendingSpawns.push(name);this.lateInitialNames.add(name);continue;}
             const model = getRandom(vehicleModels)
             const spawnData : VehicleSpawnData = {
                 startingEdge: spawnEdges[i % spawnEdges.length].edgeId,
@@ -92,15 +96,15 @@ export class RoadSimulationManager {
         if (count > 0 && network.data.exportId === 'actors-runtime-candidate-v13-native-vehicles' &&
             usesOriginalPavingExport(network.data)) {
             void fetchJson<unknown>(setup.initialCityPackUrl + '/north-gardens-v1/parking.json')
-                .then(data => this.seedNorthParking(data, Math.min(2, Math.ceil(count / 2))))
+                .then(data => {const limit=Math.min(2,Math.ceil(count/2));if(late)this.pendingParking={data,limit};else this.seedNorthParking(data,limit);})
                 .catch(error => console.warn('North parking unavailable:', error));
         }
     }
 
-    private seedNorthParking(data: unknown, limit: number): void {
+    private seedNorthParking(data: unknown, limit: number, hiddenOnly=false): void {
         const network = this.SContext.network;
         const layout = readNorthParking(data, network);
-        if (!layout || this.northParking) return;
+        if (!layout || this.northParking) {this.pendingParking=undefined;return;}
         const cars: ParkingCar[] = [];
         for (const bay of randomMix([...chooseNorthBays(layout)]).slice(0, limit)) {
             const route = makeParkingRoute(bay, layout.exit);
@@ -114,6 +118,9 @@ export class RoadSimulationManager {
             const [instance, transforms] = this.SContext.findVehicaleInstanceByName(model.id)!;
             const pose = new THREE.Object3D();
             const label = 'north-parking.' + bay.id;
+            placeParkingPose(route,0,0,pose);
+            pose.updateMatrixWorld();
+            if(hiddenOnly&&!this.hiddenActorBox(instance.geometry.boundingBox!.clone().applyMatrix4(pose.matrixWorld)))continue;
             transforms.push(pose);
             cars.push({ pose, route, release: () => {
                 const vehicle = this.createVehicle({
@@ -124,6 +131,8 @@ export class RoadSimulationManager {
                 return this.addVehicle(vehicle, true);
             } });
         }
+        if(!cars.length)return;
+        this.pendingParking=undefined;
         const turnLength = network.getEdgeLength(layout.entry.id);
         this.northParking = new NorthParking(layout, cars, () =>
             !network.getVehiclesByEdgeId(layout.turn.id).length &&
@@ -199,36 +208,22 @@ export class RoadSimulationManager {
             }
         }
 
+        if(this.pendingParking){
+            this.parkingRetryElapsed+=delta;
+            if(this.parkingRetryElapsed>=.6){this.parkingRetryElapsed=0;this.seedNorthParking(this.pendingParking.data,this.pendingParking.limit,true);}
+        }
         this.northParking?.update(delta);
         this.retrySpawn(delta);
     }
 
     // Recycling at a simulation boundary must not make a visible car pop out (ChatGPT-assisted).
-    canRecycleVehicle(vehicle: VehicleActor): boolean {
-        const camera = this.rContext.camera;
-        if (!camera?.isCamera) return true;
-        camera.updateWorldMatrix(true, false);
-        this.recycleFrustum.setFromProjectionMatrix(
-            this.recycleProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-            camera.coordinateSystem, camera.reversedDepth,
-        );
-        const { min, max } = this.recycleBounds.copy(vehicle.getUpdateboudingBox()).expandByScalar(1);
-        if (!this.recycleFrustum.intersectsBox(this.recycleBounds)) return true;
-
-        // Both normal depth fog and the city's horizontal fog must fully cover the box.
-        // This leaves a safe spawn path even while looking toward a distant portal.
-        const fog = this.rContext.scene?.fog;
-        if (!(fog instanceof THREE.Fog)) return false;
-        const eye = camera.matrixWorld.elements;
-        const dx = Math.max(min.x - eye[12], 0, eye[12] - max.x);
-        const dz = Math.max(min.z - eye[14], 0, eye[14] - max.z);
-        const view = camera.matrixWorldInverse.elements;
-        const nearestDepth = -(
-            Math.max(view[2] * min.x, view[2] * max.x) +
-            Math.max(view[6] * min.y, view[6] * max.y) +
-            Math.max(view[10] * min.z, view[10] * max.z) + view[14]);
-        return dx * dx + dz * dz > fog.far * fog.far && nearestDepth > fog.far;
+    private hiddenActorBox(box:THREE.Box3):boolean {
+        const camera=this.rContext.camera;
+        if(!camera?.isCamera)return true;
+        const fog=this.rContext.scene?.fog;
+        return new CityActorVisibility(camera,fog instanceof THREE.Fog?fog.far:undefined).hidden(box);
     }
+    canRecycleVehicle(vehicle: VehicleActor): boolean {return this.hiddenActorBox(vehicle.getUpdateboudingBox());}
 
     onVehicleAdded(_vehicle: VehicleActor) {
 
@@ -240,7 +235,7 @@ export class RoadSimulationManager {
     }
 
     private retrySpawn(delta: DeltaTime): void {
-        if (delta <= 0 || !this.pendingSpawns.length || !this.entries.length) return;
+        if (delta <= 0 || !this.pendingSpawns.length || (!this.entries.length&&!this.initialEdges.length)) return;
 
         this.spawnRetryElapsed += delta;
         if (this.spawnRetryElapsed < 0.25) return;
@@ -249,20 +244,20 @@ export class RoadSimulationManager {
         const models = this.vehicleSetupDatas();
         if (!models.length) return;
 
-        const model = getRandom(models)
-
-        const spawnData : VehicleSpawnData = {
-            startingEdge: getRandom(this.entries).edgeId,
-            transform: new THREE.Object3D(),
-            modelName: model.id,
-            localBounds: new THREE.Box3()
+        const model=getRandom(models), name=this.pendingSpawns[0]!;
+        const initial=this.lateInitialNames.has(name);
+        // Initial late models can enter from a nearby hidden road, not only a portal minutes away.
+        // Re-evaluate the camera and occupancy at each staggered attempt.
+        const entries=randomMix(initial?[...new Set([...this.initialEdges,...this.entries.map(p=>p.edgeId)])]:this.entries.map(p=>p.edgeId));
+        const candidates=entries.slice(0,16).map(startingEdge=>{
+            const vehicle=this.createVehicle({startingEdge,transform:new THREE.Object3D(),modelName:model.id,localBounds:new THREE.Box3()},model);
+            vehicle.name=name;return vehicle;
+        });
+        if(initial&&this.rContext.camera) candidates.sort((a,b)=>a.position.distanceToSquared(this.rContext.camera.position)-b.position.distanceToSquared(this.rContext.camera.position));
+        for(const vehicle of candidates){
+            if(!this.canRecycleVehicle(vehicle)||!this.addVehicle(vehicle))continue;
+            this.pendingSpawns.shift();this.lateInitialNames.delete(name);break;
         }
-        const vehicle = this.createVehicle(spawnData, model);
-        vehicle.name = this.pendingSpawns[0];
-
-        // The edge origin can still be in the camera view even though its portal is outside the zone.
-        if (!this.canRecycleVehicle(vehicle)) return;
-        if (this.addVehicle(vehicle)) this.pendingSpawns.shift();
     }
 
     createVehicle(spawnData: VehicleSpawnData, setupData: VehicleSetupData) {

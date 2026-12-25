@@ -74,7 +74,7 @@ export function applyCityPavingPalette(scene: Object3D, citySha256?: string, map
         const materials = Array.isArray(object.material) ? object.material.slice() : [object.material];
         const position = object.geometry.getAttribute('position');
         const eligible = (material: MeshStandardMaterial): boolean =>
-            !material.vertexColors && !material.map && isWhite(material);
+            !material.vertexColors && !material.map && (isWhite(material) || material.userData.cityFlatPaving===true);
         const textured = hasMaps && position && !object.geometry.hasAttribute('uv3') &&
             materials.some(m => m instanceof MeshStandardMaterial && eligible(m) && maps!.has(m.name));
         if (textured) {
@@ -98,14 +98,19 @@ export function applyCityPavingPalette(scene: Object3D, citySha256?: string, map
                 material.color.setHex(0x0d0f10);
                 continue;
             }
-            if (!isWhite(material)) continue;
+            if (!isWhite(material) && material.userData.cityFlatPaving!==true) continue;
             const recipe = pavement.get(material.name);
             const map = textured && maps!.get(material.name);
             if (map) {
                 let replacement = texturedReplacements.get(material);
                 if (!replacement) {
                     replacement = material.clone();
+                    // Late maps must preserve parcel shaft/depth shader hooks installed at first frame.
+                    replacement.onBeforeCompile=material.onBeforeCompile;
+                    replacement.customProgramCacheKey=material.customProgramCacheKey;
                     replacement.map = map;
+                    replacement.color.setRGB(1,1,1);
+                    delete replacement.userData.cityFlatPaving;
                     texturedReplacements.set(material, replacement);
                 }
                 materials[i] = replacement;
@@ -116,13 +121,17 @@ export function applyCityPavingPalette(scene: Object3D, citySha256?: string, map
                 let replacement = flatReplacements.get(material);
                 if (!replacement) {
                     replacement = material.clone();
+                    replacement.onBeforeCompile=material.onBeforeCompile;
+                    replacement.customProgramCacheKey=material.customProgramCacheKey;
                     replacement.color.setRGB(...recipe.color);
+                    replacement.userData.cityFlatPaving=true;
                     flatReplacements.set(material, replacement);
                 }
                 materials[i] = replacement;
                 mapped = true;
             } else if (recipe) {
                 material.color.setRGB(...recipe.color);
+                material.userData.cityFlatPaving=true;
             } else if (civicPavingName.test(material.name)) {
                 material.color.setRGB(0.28, 0.30, 0.29);
             }

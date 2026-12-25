@@ -32,8 +32,10 @@ import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
 import { cityChunkViewport, extremeCityConnection, type CityChunkStream } from './city-chunks.mjs';
+import { citySha256, type CityCollisionManifest } from './city-collision-assets.mjs';
 import { dimBackgroundBuildings } from './city-building-light.mjs';
 import { applyCityGrass } from './city-grass.mjs';
+import { applyCityPavingPalette, type PavingMaps } from './city-paving.mjs';
 import { cityDebugEnabled } from './debug-controls.mjs';
 import { astraSUVId, type VehicleAppearancePart, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
@@ -66,6 +68,8 @@ export class Scene {
         chunkStream?: CityChunkStream<GLTF>,
         loadTrafficModels?: () => Promise<{vehicles:GLTF;appearance?:readonly VehicleAppearancePart[]}>,
         disableTraffic = false,
+        loadOptionalVisuals?: (consume:{gardens:(model:GLTF)=>void;arrival:(model:GLTF)=>void;maps:(maps:PavingMaps)=>void})=>void,
+        collisionProxy?:{root:THREE.Object3D;manifest:CityCollisionManifest},
     ) {
         if (vehiclesLibrary) this.buildVehicleModels(vehiclesLibrary,suvAppearance);
         this.network = new RoadNetwork(roadNetwork)
@@ -115,7 +119,7 @@ export class Scene {
             trafficSuppressed = disableTraffic || settings.trafficEnabled === false;
             setCityRiverEconomy(gltf.scene,trafficSuppressed);
         });
-        rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, this.projectBuildings, (swap ?? lift)?.projects, chunkStream?.deferredBounds()),
+        rContext.cameraController.setOverviewCollision(new OverviewCollision(collisionProxy?.root??gltf.scene, this.projectBuildings, (swap ?? lift)?.projects, collisionProxy?.manifest.coords.flatMap(entry=>entry.colliders)??chunkStream?.deferredBounds()),
             () => !!(swap ?? lift)?.active,
             (x,y,z,from) => !trafficSuppressed && this.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
         // Scene-wide render-only fog culling integrated with ChatGPT assistance.
@@ -132,6 +136,30 @@ export class Scene {
             if (!movable.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
         }
         if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+        let latePaving:PavingMaps|undefined;
+        if(loadOptionalVisuals) viewer.addEventListener('beforeRender',()=>{
+            // Schedule outside the startup/first paint path. Each resource is independent.
+            setTimeout(()=>loadOptionalVisuals({
+                gardens:model=>{
+                    const root=model.scene;
+                    new StaticCityBatches(root,cityUsesMobileGraphics());markCityShadowMeshes(root);
+                    void viewer.prepareModels([root]).catch(()=>undefined).then(()=>{
+                        gltf.scene.add(root);fogCulling.trackStatic(root);
+                    });
+                },
+                arrival:model=>{
+                    arrivalOverlay=model.scene;arrivalOverlay.visible=!closedRoom();
+                    markCityShadowMeshes(arrivalOverlay);rContext.scene.add(arrivalOverlay);fogCulling.trackStatic(arrivalOverlay);
+                },
+                maps:maps=>{
+                    latePaving=maps;
+                    applyCityPavingPalette(gltf.scene,roadNetwork.citySha256,maps);
+                    for(const project of this.projectBuildings){
+                        applyCityPavingPalette(project.exteriorRoot,undefined,maps,buildPlacements.buildings.find(p=>p.modelId===project.modelId));
+                    }
+                },
+            }),150);
+        },{once:true});
         if (chunkStream) {
             // Late houses contain no path, lamp or interaction anchors. Their colliders
             // were registered from the manifest before first render.
@@ -222,7 +250,7 @@ export class Scene {
 
         // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
         const crowd = StreetCrowd.create(this.network.data, gltf.scene,
-            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors, disableTraffic);
+            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors, disableTraffic, collisionProxy?.root);
         rContext.scene.add(crowd.group);
         if(loadTrafficModels) viewer.addEventListener('beforeRender',() => {
             // Yield the first visible render before downloading optional traffic.
@@ -235,7 +263,7 @@ export class Scene {
                     for(const mesh of models) markCityShadowMeshes(mesh);
                     await viewer.prepareModels(models).catch(()=>undefined);
                     for(const mesh of models) vehiclesGroup.add(mesh);
-                    this.roadManager.populateVehicles(setup);
+                    this.roadManager.populateVehicles(setup,true);
                 }).catch(error=>console.warn('Optional vehicle traffic unavailable:',error));
             },50);
         },{once:true});
@@ -250,12 +278,48 @@ export class Scene {
             installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
                 () => lift.prepare(), () => lift.cancel(), initialSortApplied);
         }
+        const deferredProjects=this.projectBuildings.filter(project=>project.hasDeferredExterior);
+        if(deferredProjects.length){
+            const signEnabled=typeof location==='undefined'||new URLSearchParams(location.search).get('project-signs')!=='0';
+            for(const project of deferredProjects){
+                lift?.waitForStartup(project);
+                project.onExteriorMount(async root=>{
+                    if(latePaving)applyCityPavingPalette(project.exteriorRoot,undefined,latePaving,buildPlacements.buildings.find(p=>p.modelId===project.modelId));
+                    if(!movable?.includes(project))fogCulling.trackStatic(root);
+                    if(lift){
+                        while(lift.active)await new Promise<void>(resolve=>setTimeout(resolve,100));
+                        await lift.emergeStartup(project);
+                    }
+                    if(signEnabled)void project.addFacadeArtwork(sign=>{if(!movable?.includes(project))fogCulling.trackStatic(sign);});
+                },root=>lift?.prepareStartupVisual(root));
+            }
+            // Do not wait for a full shell set. Download nearer visible lots first,
+            // then the rest, while the original dark lift apertures mark the pending lots.
+            let visibleFrame=false,activeLoads=0,nextCheck=0;
+            viewer.addEventListener('beforeRender',()=>{
+                if(!visibleFrame){visibleFrame=true;return;}
+                const now=performance.now(), limit=Math.min(2,chunkStream?.network.concurrency??1);
+                if(now<nextCheck||activeLoads>=limit||rContext.cameraController.isInsideBuilding||lift?.active)return;
+                nextCheck=now+120;
+                const camera=rContext.camera;camera.updateMatrixWorld();
+                const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+                const list=deferredProjects.filter(project=>project.canPrefetchExterior)
+                    .map(project=>({project,visible:frustum.intersectsBox(project.boudingBox),distance:project.boudingBox.distanceToPoint(camera.position)}))
+                    .sort((a,b)=>Number(b.visible)-Number(a.visible)||a.distance-b.distance);
+                for(const {project} of list.slice(0,limit-activeLoads)){
+                    activeLoads++;
+                    void project.ensureExterior().catch(()=>lift?.finishStartup(project)).finally(()=>activeLoads--);
+                }
+            });
+            viewer.addEventListener('loop',({realDelta})=>lift?.advanceStartup(realDelta));
+        }
         if (cityUsesMobileGraphics()) cacheStaticCityWorld(gltf.scene);
         this.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
             crowd.traffic.readyPriorityCrosswalks);
         attachSceneDiagnostics(viewer, { render: rContext, setup, network: this.network.data, crowd,
             roadActors: this.actors, instancePoses: this.vehiclesModelsPoses,
             signal: id => this.roadManager.readPedestrianDiagnostic(id) });
+        const ordinarySpawning=typeof location!=='undefined'&&!cityDebugEnabled(location.search);
         let peopleLoadStarted = false;
         viewer.addEventListener("loop", ({ delta }) => {
             const count = trafficSuppressed ? 0 : setup.pedestrianCountGetter();
@@ -263,7 +327,7 @@ export class Scene {
                 peopleLoadStarted = true;
                 void crowd.loadPedestrians(setup.initialCityPackUrl).catch(error => console.warn("Pedestrian traffic could not load:", error));
             }
-            if(!trafficSuppressed) crowd.setPopulation(count);
+            if(!trafficSuppressed) crowd.setPopulation(count,delta,ordinarySpawning?rContext.camera:undefined,rContext.scene.fog instanceof THREE.Fog?rContext.scene.fog.far:undefined);
             // A hidden pedestrian must still be able to clear a lift hatch during sorting.
             // Keep rendering/population suppressed and freeze again after settlement or cancellation.
             const advanced = !trafficSuppressed || lift?.needsTrafficClearance
@@ -301,21 +365,31 @@ export class Scene {
             : undefined;
 
         const { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors, chunkStream, loadTrafficModels } =
+            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors, chunkStream, loadTrafficModels, loadOptionalVisuals, collisionProxy } =
             await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
                 astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
                 splitStartup: browsing,
                 deferTraffic: browsing && !debug,
+                deferVisuals: browsing && !debugPair,
+                emergeProjects: browsing && !debugPair && !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+                loadVisualModel: createDeferredCityModelLoader((bytes,url)=>loader.parseAsync(bytes,THREE.LoaderUtils.extractUrlBase(url)),0),
                 disableTraffic,
                 initialAspect: rContext.camera.aspect,
                 deferInteriors: params.get('project-lod') !== '0',
+                loadCollisionModel: async (url,sha)=>{
+                    const response=await fetch(url);
+                    if(!response.ok)throw Error(`Collision proxy: HTTP ${response.status}`);
+                    const bytes=await response.arrayBuffer();
+                    if(await citySha256(bytes)!==sha)throw Error('Collision proxy SHA-256 mismatch');
+                    return loader.parseAsync(bytes,THREE.LoaderUtils.extractUrlBase(url));
+                },
                 loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
             });
 
         return new Scene(
             vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements, gltf, vehiclesLibrary,
-            projectModels.map(({ data, model, loadInterior, loadFacade }) =>
-                new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots), loadFacade)),
+            projectModels.map(({ data, model, loadInterior, loadFacade,localBounds,loadExterior }) =>
+                new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots), loadFacade,localBounds,loadExterior)),
             rContext,
             setup,
             viewer,
@@ -327,6 +401,8 @@ export class Scene {
             chunkStream,
             loadTrafficModels,
             disableTraffic,
+            loadOptionalVisuals,
+            collisionProxy,
         )
     }
 

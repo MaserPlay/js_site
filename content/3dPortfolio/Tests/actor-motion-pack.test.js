@@ -135,7 +135,25 @@ describe('Blender character motion sidecar', () => {
                     assert(foot.getWorldPosition(new T.Vector3()).toArray().every(Number.isFinite));
                     mixer.stopAllAction();
                 }
+                // Downloaded rigs must wait for a safe offscreen reveal, rather than
+                // appearing in front of the viewer on their async completion frame.
+                assert.equal(traffic.pendingScooterVisuals.size,2);
+                assert(traffic.riders.every(r=>r.root.children.length===0));
+                const riderBounds=new T.Box3().setFromPoints(traffic.riders.map(r=>r.root.position));
+                const center=riderBounds.getCenter(new T.Vector3());
+                const distance=Math.max(10,riderBounds.getSize(new T.Vector3()).length()*2+10);
+                camera.far=distance*4;camera.updateProjectionMatrix();
+                camera.position.copy(center).add(new T.Vector3(0,distance,0.01));
+                camera.lookAt(center);camera.updateMatrixWorld(true);
+                traffic.updateVisuals(0,camera);
+                assert(traffic.riders.every(r=>r.root.children.length===0),'no scooter pops into an active camera view');
+                camera.lookAt(camera.position.clone().add(new T.Vector3(0,10,0)));
+                camera.updateMatrixWorld(true);
+                traffic.updateVisuals(0,camera);
+                assert.equal(traffic.pendingScooterVisuals.size,0);
                 assert.deepEqual(traffic.riders.map(r => r.root.children[0]?.userData.web_id), ['scooter.6', 'scooter.7']);
+                traffic.updateVisuals(0,camera);
+                assert(traffic.riders.every(r=>r.root.children.length===1),'each scooter is mounted once');
                 traffic.setPopulation(4);
                 traffic.setPopulation(4);
                 assert.equal(traffic.views.length, 4);

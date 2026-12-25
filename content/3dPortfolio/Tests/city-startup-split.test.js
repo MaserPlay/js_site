@@ -67,7 +67,7 @@ describe('Stage-1 city startup split', function () {
             return { url, scene: new Group() };
         };
         const scene = await loadCityAssets('pack', loader, options);
-        assert.match(scene.cityModel.url, /\/astra-stage1\/chunks-v2\/city-core\.glb$/);
+        assert.match(scene.cityModel.url, /\/astra-stage1\/chunks-v3\/city-core\.glb$/);
         assert.equal(called.filter(url => url.includes('.actors.')).length, 0);
         const a = scene.loadSceneryActors(), b = scene.loadSceneryActors();
         assert.equal(a, b);
@@ -79,7 +79,7 @@ describe('Stage-1 city startup split', function () {
         try {
             console.warn = () => {};
             const fallback = await loadCityAssets('pack', async url => {
-                if (url.includes('chunks-v2/') || url.includes('.startup.')) throw new Error('test 404');
+                if (url.includes('chunks-v3/') || url.includes('chunks-v2/') || url.includes('.startup.')) throw new Error('test 404');
                 if (url.endsWith('city.fog.meshopt.glb')) recorded.push(url);
                 return { url };
             }, options);

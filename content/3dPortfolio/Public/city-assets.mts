@@ -6,17 +6,28 @@ import { registerActorMotionPack } from './actor-motion-pack.mjs';
 import { applyCityRiverWater } from './city-river-water.mjs';
 import { applyCityGrass } from './city-grass.mjs';
 import { cityFullFogDistance, cityOverviewOrbitLimit, installCityFog } from './city-fog.mjs';
-import type { Object3D } from 'three';
+import { Box3,Group,Vector3,type Object3D } from 'three';
 import { prepareAstraSUV } from './vehicle-appearance.mjs';
 import { brightenProjectFacades, dimBackgroundBuildings } from './city-building-light.mjs';
 import { cityAssetUrl } from './city-asset-url.mjs';
 import { CityChunkStream, readCityChunkManifest } from './city-chunks.mjs';
 import type { ModelProgress, ModelTransferProgress } from './city-deferred-models.mjs';
+import { readCityCollisionManifest, type CityCollisionManifest } from './city-collision-assets.mjs';
+
+export function readProjectShellBounds(raw:unknown,model:Pick<BuildingModel,'id'|'sha256'>,shell:string):Box3|undefined {
+    if(!raw||typeof raw!=='object')return;
+    const r=raw as {version?:number;models?:Record<string,{sourceSha256?:string;file?:string;sha256?:string;min?:number[];max?:number[]}>};
+    const row=r.version===1&&r.models?.[model.id];
+    if(!row||row.sourceSha256!==model.sha256||row.file!==shell||!/^([a-f0-9]{64})$/.test(row.sha256??'')||
+        !Array.isArray(row.min)||!Array.isArray(row.max)||row.min.length!==3||row.max.length!==3||!row.min.every((v,i)=>Number.isFinite(v)&&Number.isFinite(row.max![i])&&v<row.max![i]!))return;
+    return new Box3(new Vector3().fromArray(row.min),new Vector3().fromArray(row.max));
+}
 
 // Optional Meshopt transfer for this exact export; the original is still the fallback.
 // Developed with ChatGPT assistance.
 type CityAssetLoadOptions<Model> = {
     loadDeferredModel?: (url: string, progress?: ModelProgress) => Promise<Model>;
+    loadCollisionModel?: (url:string, sha256:string)=>Promise<Model>;
     readJson?: typeof fetchJson;
     loadPaving?: typeof loadCityPavingMaps;
     meshopt?: boolean;
@@ -24,6 +35,9 @@ type CityAssetLoadOptions<Model> = {
     astraStage1?: boolean;
     splitStartup?: boolean;
     deferTraffic?: boolean;
+    deferVisuals?: boolean;
+    emergeProjects?:boolean;
+    loadVisualModel?: (url:string,progress?:ModelProgress)=>Promise<Model>;
     disableTraffic?: boolean;
     initialAspect?: number;
     deferInteriors?: boolean;
@@ -94,11 +108,11 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
         allowFogPack = typeof document !== 'undefined', astraStage1 = false, splitStartup = false,
-        deferInteriors = false, deferTraffic = false, disableTraffic = false, initialAspect = 16/9, onBuildingCatalog, loadDeferredModel = loadModel }: CityAssetLoadOptions<Model> = {},
+        deferInteriors = false, deferTraffic = false, deferVisuals = false, emergeProjects = false, disableTraffic = false, initialAspect = 16/9, onBuildingCatalog, loadDeferredModel = loadModel, loadCollisionModel = loadModel, loadVisualModel=loadModel }: CityAssetLoadOptions<Model> = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'city.startup.meshopt.glb', 'city.actors.meshopt.glb', 'arrival-v1/arrival.glb','priority-approaches.json']);
-    const path = (file: string) => cityAssetUrl(`${base}/${astraStage1 && (staged.has(file) || file.startsWith('chunks-v2/')) ? 'astra-stage1/' : ''}${file}`);
+    const path = (file: string) => cityAssetUrl(`${base}/${astraStage1 && (staged.has(file) || /^chunks-v[23]\//.test(file)) ? 'astra-stage1/' : ''}${file}`);
     const network = readJson<RoadNetworkData>(path('road-network.json'));
     const stage = astraStage1 ? Promise.all([network, readJson<unknown>(path('priority-approaches.json'))])
         .then(([roads, priorities]) => {
@@ -114,23 +128,37 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         : false;
     let loadSceneryActors: (() => Promise<Object3D>) | undefined;
     let chunkStream: CityChunkStream<Model> | undefined;
+    let collisionProxy:{ root:Object3D; manifest:CityCollisionManifest }|undefined;
     const original = () => loadModel(path('city.glb'));
     const city = meshopt ? network.then(async data => {
         if (data.exportId === 'actors-runtime-candidate-v13-native-vehicles' && usesOriginalPavingExport(data)) {
             if (await fogLayout) {
                 if (astraStage1 && splitStartup) {
-                    {
+                    for(const version of ['chunks-v3','chunks-v2']) {
                         try {
-                            const manifest = readCityChunkManifest(await readJson<unknown>(path('chunks-v2/manifest.json')));
+                            const [raw,collisionRaw] = await Promise.all([
+                                readJson<unknown>(path(version+'/manifest.json')),
+                                version==='chunks-v3' ? readJson<unknown>(path(version+'/collision.json')) : undefined,
+                            ]);
+                            const manifest = readCityChunkManifest(raw);
                             if (!manifest) throw Error('Invalid city chunk manifest');
-                            const streamed = new CityChunkStream(manifest, file => path('chunks-v2/' + file), loadModel);
+                            let proxy:typeof collisionProxy;
+                            if(version==='chunks-v3') {
+                                const collision=await readCityCollisionManifest(collisionRaw,manifest);
+                                if(!collision)throw Error('Unverified collision manifest');
+                                const model=await loadCollisionModel(path(version+'/'+collision.walkable.file),collision.walkable.sha256);
+                                if(!model.scene)throw Error('Missing collision proxy scene');
+                                proxy={root:model.scene,manifest:collision};
+                            }
+                            const streamed = new CityChunkStream(manifest, file => path(version+'/'+file), loadModel);
                             const model = await streamed.loadInitial(initialAspect);
                             chunkStream = streamed;
+                            collisionProxy=proxy;
                             let scenery: Promise<Object3D> | undefined;
                             if (!disableTraffic) loadSceneryActors = () => scenery ??= loadModel(path('city.actors.meshopt.glb')).then(asset => asset.scene);
                             return model;
                         } catch(error) {
-                            console.warn('City chunks unavailable; using the intact emergency startup pack:', error);
+                            console.warn('City pack unavailable; trying the audited fallback:',version,error);
                         }
                     }
                     try {
@@ -157,8 +185,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         return original();
     }) : original();
     const vehicles = deferTraffic || disableTraffic ? undefined : loadModel(path('vehicles.glb'));
-    const paving = network.then(data => usesOriginalPavingExport(data) && typeof document !== 'undefined'
+    const loadMaps = () => network.then(data => usesOriginalPavingExport(data) && typeof document !== 'undefined'
         ? loadPaving(base) : undefined);
+    const paving = deferVisuals ? undefined : loadMaps();
 
     // Optional Astra layers for the audited v13 world. A missing layer must not block startup.
     const astraPack = network.then(data =>
@@ -166,9 +195,21 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     const optionalAstra = <T,>(label: string, load: () => Promise<T>) => astraPack.then(enabled => enabled
         ? load().catch(error => { console.warn(label + ' could not load:', error); return undefined; })
         : undefined);
-    const gardens = optionalAstra('North gardens', () => loadModel(path('north-gardens-v1/north-gardens.glb')));
-    const arrival = astraStage1 ? loadModel(path('arrival-v1/arrival.glb'))
-        : optionalAstra('Arrival landscaping', () => loadModel(path('arrival-v1/arrival.glb')));
+    const loadGardens = () => optionalAstra('North gardens', () => loadModel(path('north-gardens-v1/north-gardens.glb')));
+    const loadArrival = () => optionalAstra('Arrival landscaping', () => loadModel(path('arrival-v1/arrival.glb')));
+    const gardens = deferVisuals ? undefined : loadGardens();
+    const arrival = deferVisuals ? undefined : astraStage1 ? loadModel(path('arrival-v1/arrival.glb')) : loadArrival();
+    let lateMaps: Awaited<ReturnType<typeof loadMaps>>;
+    let optionalStarted=false;
+    const loadOptionalVisuals = deferVisuals ? (consume: {
+        gardens:(model:Model)=>void; arrival:(model:Model)=>void; maps:(maps:NonNullable<typeof lateMaps>)=>void;
+    }) => {
+        if(optionalStarted)return;
+        optionalStarted=true;
+        void loadGardens().then(model=>{if(model)consume.gardens(model);});
+        void loadArrival().then(model=>{if(model)consume.arrival(model);});
+        void loadMaps().then(maps=>{lateMaps=maps;if(maps)consume.maps(maps);}).catch(()=>{});
+    } : undefined;
     const loadSUV = () => optionalAstra('Astra SUV', async () => {
         const [suv, roof] = await Promise.all([
             loadModel(path('north-gardens-v1/suv.glb')),
@@ -183,24 +224,22 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
 
     const splitDirectory = 'project-interiors-v1/';
     const splits = deferInteriors ? readJson<unknown>(path(splitDirectory + 'manifest.json')).catch(() => undefined) : undefined;
-    // The light shells still start while the city is loading. Do not fetch any interior here.
+    const shellBounds=emergeProjects&&deferInteriors?readJson<unknown>(path(splitDirectory+'shell-bounds.json')).catch(()=>undefined):undefined;
+    // Only surveyed project lots can emerge. The cafe and unverified fallback shells remain eager.
     const projects = catalog.then(async buildingCatalog => {
         onBuildingCatalog?.(buildingCatalog);
         const { models } = buildingCatalog;
         const manifest = splits && await splits;
+        const proxyManifest=shellBounds&&await shellBounds;
         const loadProject = async (data: BuildingModel, pairs: ProjectSplit[]): Promise<{
-            data: BuildingModel; model: Model; loadInterior?: (progress?: ModelProgress) => Promise<Model>; loadFacade?: () => Promise<Model>;
+            data: BuildingModel; model: Model | {scene:Group}; localBounds?:Box3; loadExterior?: (progress?:ModelProgress)=>Promise<Model>; loadInterior?: (progress?: ModelProgress) => Promise<Model>; loadFacade?: () => Promise<Model>;
         }> => {
-            for (const pair of pairs) {
-                try {
-                    const model = await loadModel(path(splitDirectory + pair.shell));
-                    if (pair.preview) {
-                        try {
-                            model.scene.userData.windowPreview = (await loadModel(path(splitDirectory + pair.preview))).scene;
-                        } catch (error) {
-                            console.warn('Project window preview unavailable; using the lightweight fallback:', error);
-                        }
-                    }
+            const loadShell=async(pair:ProjectSplit,late=false,progress?:ModelProgress)=>{
+                const model=late?await loadVisualModel(path(splitDirectory+pair.shell),progress):await loadModel(path(splitDirectory+pair.shell));
+                if(pair.preview)try{model.scene.userData.windowPreview=(await loadModel(path(splitDirectory+pair.preview))).scene;}catch{}
+                return model;
+            };
+            const roomLoader=(pair:ProjectSplit)=>{
                     const loadInterior = async (progress?: ModelProgress) => {
                         const parts: ModelTransferProgress[] = Array.from({length:pair.detail ? 2 : 1},()=>({loaded:0}));
                         const update = (i:number) => (value:ModelTransferProgress) => {
@@ -222,12 +261,21 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
                         }
                         return inside;
                     };
-                    const sign = pair.facade;
-                    const loadFacade = sign ? () => loadModel(path(splitDirectory + sign)) : undefined;
-                    return { data, model, loadInterior, loadFacade };
-                } catch (error) {
-                    console.warn('Project shell unavailable; trying a fallback:', error);
+                return loadInterior;
+            };
+            const facadeLoader=(pair:ProjectSplit)=>pair.facade?()=>loadModel(path(splitDirectory+pair.facade)):undefined;
+            for(const pair of pairs){
+                const localBounds=data.technical_name?readProjectShellBounds(proxyManifest,data,pair.shell):undefined;
+                if(localBounds){
+                    const loadExterior=async(progress?:ModelProgress)=>{
+                        const model=await loadShell(pair,true,progress);
+                        applyCityPavingPalette(model.scene,undefined,lateMaps,(await placementData).buildings.find(p=>p.modelId===data.id));
+                        brightenProjectFacades([model.scene]);return model;
+                    };
+                    return {data,model:{scene:new Group()},localBounds,loadExterior,loadInterior:roomLoader(pair),loadFacade:facadeLoader(pair)};
                 }
+                try{return {data,model:await loadShell(pair),loadInterior:roomLoader(pair),loadFacade:facadeLoader(pair)};}
+                catch(error){console.warn('Project shell unavailable; trying a fallback:',error);}
             }
             return { data, model: await loadModel(path(data.url)) };
         };
@@ -262,7 +310,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     }
     brightenProjectFacades(projectModels.flatMap(({ data, model }) => data.technical_name && model.scene ? [model.scene] : []));
     return { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-        cityModel, vehicleModels, projectModels, vehicleAppearance, astraStage1: stageProfile, loadSceneryActors, chunkStream, loadTrafficModels,
+        cityModel, vehicleModels, projectModels, vehicleAppearance, astraStage1: stageProfile, loadSceneryActors, chunkStream, loadTrafficModels, loadOptionalVisuals, collisionProxy,
         // Keep the render-only layer out of the city tree used for routing and collision.
         arrivalOverlay: astraStage1 || gardenModel?.scene ? arrivalModel?.scene : undefined };
 }

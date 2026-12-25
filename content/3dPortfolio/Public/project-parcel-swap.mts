@@ -235,19 +235,20 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
             announce(copy.wait);
         }
     };
+    const startupBusy=()=>'startupActive' in swap && swap.startupActive === true;
     const synchronizeControls = () => {
-        const blocked = swap.active || !cameraController.canInteractOverview;
+        const blocked = swap.active || startupBusy() || !cameraController.canInteractOverview;
         if (slider) slider.disabled = blocked;
         if (direction) direction.disabled = blocked || !slider;
         if (button) button.disabled = blocked || Boolean(pending) || Boolean(request);
     };
     button?.addEventListener('click', () => {
-        if (!cameraController.canInteractOverview || swap.active || pending || request) return;
+        if (!cameraController.canInteractOverview || swap.active || startupBusy() || pending || request) return;
         queue(settledSort);
         synchronizeControls();
     });
     const applyChoice = async () => {
-        if (!slider || !cameraController.canInteractOverview || swap.active) return;
+        if (!slider || !cameraController.canInteractOverview || swap.active || startupBusy()) return;
         const key = parcelSortKeys[slider.valueAsNumber];
         if (!key) return;
         renderChoice();

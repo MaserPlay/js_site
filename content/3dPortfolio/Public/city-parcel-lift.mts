@@ -57,6 +57,8 @@ export class CityParcelLift {
     private crowd?: StreetCrowd;
     private open?: (hatches: readonly CityLiftHatch[]) => void;
     private readonly shade: (root: T.Object3D) => void;
+    private readonly startupWaiting=new Set<ProjectBuilding>();
+    private readonly rising=new Map<ProjectBuilding,{hatch:CityLiftHatch;drop:number;elapsed:number;resolve:()=>void}>();
 
     static create(projects: readonly ProjectBuilding[], placements: readonly BuildingPlacementData[], city: T.Object3D): CityParcelLift | undefined {
         const source = projects.filter(project => project.technical_name);
@@ -105,6 +107,69 @@ export class CityParcelLift {
     }
 
     get active(): boolean { return this.elapsed !== undefined; }
+    get startupActive():boolean {return this.startupWaiting.size>0||this.rising.size>0;}
+    waitForStartup(project:ProjectBuilding):void {
+        const hatch=this.lotOf.get(project)?.hatch;
+        if(!hatch)return;
+        this.startupWaiting.add(project);
+        this.updateStartupGate();
+        this.updateStartupApertures();
+    }
+    private startupHatchOccupied(hatch:CityLiftHatch):boolean {
+        const traffic=this.crowd?.traffic;
+        return traffic?.agents.some(agent=>inside(hatch,traffic.renderPose(agent),agent.radius))??false;
+    }
+    /** Use the sorting lift's own aperture uniforms and world-depth fog, not a second surface. */
+    private updateStartupApertures():void {
+        if(this.active)return;
+        const open=[...new Set([...this.startupWaiting,...this.rising.keys()])].flatMap(project=>{
+            const hatch=this.lotOf.get(project)?.hatch;
+            return hatch && (this.rising.has(project)||!this.startupHatchOccupied(hatch)) ? [hatch] : [];
+        });
+        this.open?.(open);
+    }
+    private updateStartupGate():void {
+        const traffic=this.crowd?.traffic;
+        if(!traffic)return;
+        const hatches=[...new Set([...this.startupWaiting,...this.rising.keys()])].flatMap(p=>this.lotOf.get(p)?.hatch??[]);
+        if(!hatches.length){traffic.setParcelGate();return;}
+        const covered=(pose:{x:number;y:number;z:number},margin:number)=>hatches.some(h=>inside(h,pose,margin));
+        traffic.setParcelGate((agent,here,next)=>covered(next,agent.radius)&&
+            (!traffic.agents.includes(agent)||!covered(here,agent.radius*.5)));
+    }
+    finishStartup(project:ProjectBuilding):void {this.startupWaiting.delete(project);this.updateStartupGate();this.updateStartupApertures();}
+    prepareStartupVisual(root:T.Object3D):void {this.shade(root);}
+    /** Keep the original black depth-fog aperture open through the entire rise. */
+    async emergeStartup(project:ProjectBuilding):Promise<void> {
+        const hatch=this.lotOf.get(project)?.hatch;
+        if(!hatch||!this.open){this.finishStartup(project);return;}
+        this.startupWaiting.add(project);this.updateStartupGate();this.updateStartupApertures();
+        const drop=Math.max(5,project.boudingBox.max.y-hatch.y+4.2);
+        project.setEmergenceOffset(-drop);
+        const occupied=()=>this.startupHatchOccupied(hatch);
+        // Do not open beneath a walker already on the platform. Ordinary spawning
+        // cannot enter a waiting lot, and this bounded wait handles pre-existing riders.
+        for(let i=0;i<30&&occupied();i++)await new Promise<void>(resolve=>setTimeout(resolve,100));
+        if(occupied()){project.setEmergenceOffset(0);this.finishStartup(project);return;}
+        return new Promise(resolve=>{
+            this.rising.set(project,{hatch,drop,elapsed:0,resolve});
+            this.updateStartupGate();
+            this.updateStartupApertures();
+        });
+    }
+    advanceStartup(realDelta:number):void {
+        if(!this.startupActive)return;
+        // Never skip the visual lift even when a shader compiles or the tab resumes.
+        const dt=Math.min(.15,Math.max(0,Number.isFinite(realDelta)?realDelta:0));
+        for(const [project,state] of this.rising){
+            state.elapsed+=dt;
+            const progress=Math.min(1,state.elapsed/1.35);
+            project.setEmergenceOffset(progress===1?0:-state.drop*(1-ease(progress)));
+            if(progress===1){this.rising.delete(project);this.finishStartup(project);state.resolve();}
+        }
+        this.updateStartupApertures();
+    }
+
 
     /** Frozen pedestrians can otherwise hold the parcel gate indefinitely. */
     get needsTrafficClearance(): boolean {

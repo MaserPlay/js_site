@@ -1,3 +1,4 @@
+import { CityActorVisibility } from './city-actor-visibility.mjs';
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { markCityShadowMeshes } from './city-shadows.mjs';
@@ -122,6 +123,8 @@ export class StreetCrowd {
     readonly group = new THREE.Group();
     private readonly views: ActorView[] = [];
     private readonly riders: RiderView[] = [];
+    private readonly pendingScooterVisuals=new Map<RiderView,THREE.Object3D>();
+    private spawnElapsed=0;
     private scheduleScooterModels?: () => Promise<void>;
     private readonly parseActor = createActorLoadQueue();
     private readonly actorLoader = createSharedActorLoader();
@@ -146,10 +149,10 @@ export class StreetCrowd {
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
         prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1,
-        loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false): StreetCrowd {
+        loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false, collisionRoot:THREE.Object3D=city): StreetCrowd {
         const paved = disabled ? [] : network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
-        const crowd = new StreetCrowd(new SidewalkTraffic(disabled ? {...network,edges:[]} : network, mayCross, disabled ? undefined : walkablePavement(city, paved), stage1?.crossingIds),
+        const crowd = new StreetCrowd(new SidewalkTraffic(disabled ? {...network,edges:[]} : network, mayCross, disabled ? undefined : walkablePavement(collisionRoot, paved), stage1?.crossingIds),
             footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets, stage1);
         for (const visit of disabled ? [] : cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
@@ -213,7 +216,7 @@ export class StreetCrowd {
                     await this.prepareAssets?.([visual]).catch(error => {
                         console.warn("Scooter graphics preparation could not complete:", error);
                     });
-                    rider.root.add(visual);
+                    this.pendingScooterVisuals.set(rider,visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
                     legacy ??= (loadSceneryActors?.() ?? Promise.resolve(city)).then(scooterPrototypes).catch(error => {
@@ -223,7 +226,7 @@ export class StreetCrowd {
                     const fallback = (await legacy)[index];
                     if (fallback) {
                         markCityShadowMeshes(fallback);
-                        rider.root.add(fallback);
+                        this.pendingScooterVisuals.set(rider,fallback);
                     } else {
                         this.traffic.remove(rider.agent);
                         this.group.remove(rider.root);
@@ -298,7 +301,7 @@ export class StreetCrowd {
     }
 
     /** Change population without restarting the crossing controllers or reloading models. */
-    setPopulation(count: number): void {
+    setPopulation(count: number, delta=0, camera?:THREE.Camera, fogFar?:number): void {
         count = normalizePedestrianCount(count, 0);
         for (let i = this.views.length - 1; i >= 0; i--) {
             if (this.traffic.finishedPortalTrip(this.views[i].agent)) this.removeView(i);
@@ -318,9 +321,17 @@ export class StreetCrowd {
         if (this.views.length === count) return;
         const occupied = new Set(this.views.flatMap(view => view.tripCorridor ? [view.tripCorridor] : []));
         if (!this.footpaths.length || !this.prototypes.length) return;
+        let accept:((pose:{x:number;y:number;z:number})=>boolean)|undefined;
+        if(camera){
+            this.spawnElapsed+=Math.max(0,Math.min(delta,.15));
+            if(this.spawnElapsed<.35)return;
+            this.spawnElapsed=0;
+            const visibility=new CityActorVisibility(camera,fogFar);
+            accept=pose=>visibility.hiddenPerson(pose);
+        }
         const slots = this.footpaths.length * spawnFractions.length;
         // Spread skeleton allocation across frames, even if the slider jumps to its maximum.
-        const target = Math.min(count, this.views.length + 2);
+        const target = Math.min(count, this.views.length + (camera?1:2));
         for (let tries = 0; this.views.length < target && tries < slots; tries++) {
             const index = this.spawnCursor++;
             const slot = index % slots;
@@ -344,7 +355,7 @@ export class StreetCrowd {
                 const pick = index === 0 ? (2 * roll) % 1 : roll;
                 circuit = candidates[Math.floor(pick * candidates.length)]?.path;
             }
-            const starter = circuit ? this.traffic.spawn(circuit[0], .3, 'walk', variation) : undefined;
+            const starter = circuit ? this.traffic.spawn(circuit[0], .3, 'walk', variation,accept) : undefined;
             if (starter && circuit) {
                 if (this.traffic.setDirectedRoute(starter, circuit, true)) {
                     const prototype = this.prototypes[index % this.prototypes.length];
@@ -363,9 +374,9 @@ export class StreetCrowd {
             const trip = visitor ?? (throughCount < tripLimit ? ((initial
                 ? randomPortalTrip(this.portalTrips.filter(route => route.initialFraction !== undefined), occupied)
                 : undefined) ?? randomPortalTrip(this.portalTrips, occupied)) : undefined);
-            const traveller = trip ? this.traffic.spawn(trip.edge.id, initial ? trip.initialFraction ?? 0 : 0, "walk", variation) : undefined;
-            const agent = traveller ?? (destination ? this.traffic.spawn(destination, 0.4, "walk", variation) : undefined)
-                ?? this.traffic.spawn(path.id, origin, "walk", variation);
+            const traveller = trip ? this.traffic.spawn(trip.edge.id, initial ? trip.initialFraction ?? 0 : 0, "walk", variation,accept) : undefined;
+            const agent = traveller ?? (destination ? this.traffic.spawn(destination, 0.4, "walk", variation,accept) : undefined)
+                ?? this.traffic.spawn(path.id, origin, "walk", variation,accept);
             if (!agent) continue;
             const prototype = this.prototypes[(index + Math.floor(index / this.footpaths.length)) % this.prototypes.length];
             if (traveller && trip) occupied.add(trip.corridor);
@@ -465,6 +476,12 @@ export class StreetCrowd {
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);
         for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
+        if(this.pendingScooterVisuals.size){
+            const visibility=new CityActorVisibility(camera,fogFar);
+            for(const [rider,visual] of this.pendingScooterVisuals)if(visibility.hiddenPerson(rider.root.position)){
+                rider.root.add(visual);this.pendingScooterVisuals.delete(rider);
+            }
+        }
         for (const view of this.views) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         for (const view of this.views) {
             const speed = delta > 0 ? (this.frameTravel.get(view.agent) ?? 0) / delta : 0;
