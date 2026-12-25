@@ -1,14 +1,21 @@
 import { Content, Style } from "../../../server/content_class";
 import type { Request } from "express";
-import { cityViewOptions } from "./view-data";
+import { cityViewOptions, cityDebugRequest } from "./view-data";
+import { cityAssetVersions, cityAssetCachePolicy } from './asset-cache';
 
 export default class extends Content {
     override publicAssetDirectory(): string {
         return 'Public';
     }
 
-    override async extendedOptions(_req: Readonly<Request>) {
-        return cityViewOptions;
+    override pageCacheControl(): string { return 'private, no-cache'; }
+
+    override publicAssetCachePolicy(req: Readonly<Request>, relativePath: string) {
+        return cityAssetCachePolicy(req, relativePath);
+    }
+
+    override async extendedOptions(req: Readonly<Request>) {
+        return { ...cityViewOptions, cityDebugPanel: cityDebugRequest(req.originalUrl), assetVersionsJson: JSON.stringify(await cityAssetVersions()).replace(/</g, '\\u003c') };
     }
 
     override style(_req: Readonly<Request>): Style {

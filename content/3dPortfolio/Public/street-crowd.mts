@@ -10,6 +10,7 @@ import type { AstraStage1 } from './astra-stage1.mjs';
 import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
+import { cityAssetUrl } from './city-asset-url.mjs';
 import { preparedScooterPrototype, scooterPrototypes } from './scooter-models.mjs';
 import { actorMotionPackBase } from './actor-motion-pack.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
@@ -174,7 +175,7 @@ export class StreetCrowd {
 
     private async loadActorVisual(loader: GLTFLoader, url: string): Promise<GLTF> {
         // Keep transfers parallel; only expensive parse/binding work takes turns.
-        const response = await fetch(url);
+        const response = await fetch(cityAssetUrl(url));
         if (!response.ok) throw new Error('Cannot load actor: ' + response.status + ' ' + url);
         const bytes = await response.arrayBuffer();
         return this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)));

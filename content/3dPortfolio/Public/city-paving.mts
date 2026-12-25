@@ -4,6 +4,7 @@ import {
     BufferAttribute, Matrix4, Mesh, MeshStandardMaterial, Quaternion,
     RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3, type Object3D, type Texture,
 } from 'three';
+import { cityAssetUrl } from './city-asset-url.mjs';
 
 const pavement = new Map<string, {
     color: readonly [number, number, number]; tile: string; repeatMetres: number;
@@ -26,7 +27,7 @@ export function usesOriginalPavingExport(network: Pick<RoadNetworkData, 'citySha
 
 export async function loadCityPavingMaps(
     base: string,
-    load: (url: string) => Promise<Texture> = url => new TextureLoader().loadAsync(url),
+    load: (url: string) => Promise<Texture> = url => new TextureLoader().loadAsync(cityAssetUrl(url)),
 ): Promise<PavingMaps> {
     const textures = new Map<string, Texture>();
     await Promise.all([...pavement].map(async ([name, { tile, repeatMetres }]) => {

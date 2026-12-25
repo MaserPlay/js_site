@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Scene } from './scene.mjs';
 import { warn } from './notification.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
-import { prepareProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
+import { beginProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
 import { addFinalContactLinks, prepareCafeLinks } from './final-contact-links.mjs';
 import { projectInteriorFloors } from './project-interior-floors.mjs';
 import { makeProjectWindowPreview } from './project-window-preview.mjs';
@@ -146,7 +146,10 @@ export class ProjectBuilding implements MouseInteractible {
         if (delta.x*out.x + delta.z*out.z < -.22*Math.hypot(out.x,out.z)) return;
         return distance;
     }
-    onClicked(_ray: THREE.Ray): boolean {
+    onClicked(_ray: THREE.Ray): boolean { return this.open(); }
+
+    /** Same interaction for a canvas click and a deep link. */
+    open(): boolean {
         if (!this.model.visible || this.parcelInMotion) return false;
         const route = this.data.interaction.cameraRoute;
         const arrival = route.points.at(-1);
@@ -168,18 +171,22 @@ export class ProjectBuilding implements MouseInteractible {
             return new RoomWalkSpace(this.model,points[0],points[1],heights,eyeHeight);
         };
         if (!load) return camera.enterBuilding(...points, this.modelId, onFoot ? makeWalkSpace() : undefined);
-        return camera.enterBuildingWhenReady(...points, async () => {
+        return camera.enterBuildingWhenReady(...points, async signal => {
             const isCafe = this.modelId === 'building.avenue.08';
             const project = this.technical_name;
-            const [{ scene }, cafeLinks, exhibitData] = await Promise.all([
+            const exhibitData = project ? beginProjectExhibitData(project) : undefined;
+            const [{ scene }, cafeLinks] = await Promise.all([
                 load(), isCafe ? prepareCafeLinks() : [],
-                project ? prepareProjectExhibitData(project) : undefined,
             ]);
+            if (signal.aborted) {
+                disposeInterior(scene);
+                return { update: () => {}, release: () => {} };
+            }
             markCityShadowMeshes(scene);
             const ctx = this.rContext();
             const exhibits = project && exhibitData
-                ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId, exhibitData) : undefined;
-            const stopLinks = isCafe ? addFinalContactLinks(scene, ctx.camera, camera, cafeLinks) : undefined;
+                ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId, exhibitData, signal) : undefined;
+            const stopLinks = isCafe ? addFinalContactLinks(scene, ctx.camera, camera, cafeLinks, signal) : undefined;
             const upperReviews = scene.getObjectsByProperty('type', 'Mesh').some(node =>
                 node.userData.web_role === 'review-surface' && Number(node.userData.city_floor) === 2);
             const floors = upperReviews ? projectInteriorFloors(this.modelId) : undefined;
@@ -208,8 +215,8 @@ export class ProjectBuilding implements MouseInteractible {
                 };
                 button.textContent = localRu ? '↑ По лестнице · 2 этаж' : '↑ Stairs · Floor 2';
                 button.addEventListener('click', change);
-                const ready = camera.onRoomReady(this.modelId, () => (document.getElementById('city-interior-controls') ?? document.body).prepend(button));
-                const exit = camera.setRoomExit(() => current === 2 && change());
+                const ready = camera.onRoomReady(this.modelId, () => (document.getElementById('city-interior-controls') ?? document.body).prepend(button), signal);
+                const exit = camera.setRoomExit(() => current === 2 && change(), signal);
                 stopFloors = () => { button.remove(); ready(); exit(); };
             }
             const handoff = prepareInteriorHandoff(scene, this.windowPreview);

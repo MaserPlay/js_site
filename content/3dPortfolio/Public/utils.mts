@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cityAssetUrl } from './city-asset-url.mjs';
 
 export function getRandom<T>(input:T[]) : T {
     return input[Math.floor(Math.random() * input.length)]
@@ -37,7 +38,7 @@ export function boxDistance(a: THREE.Box3, b: THREE.Box3): number {
 }
 
 export async function fetchJson<T>(url: string): Promise<T> {
-    const response = await fetch(url);
+    const response = await fetch(cityAssetUrl(url));
 
     if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${url}`);

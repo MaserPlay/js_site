@@ -28,6 +28,9 @@ import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCitySimulation } from './simulation-step.mjs';
 import { attachSceneDiagnostics } from './scene-diagnostics.mjs';
 import { installCityBillboards } from './city-billboards.mjs';
+import { installProjectLabels } from './city-project-label-preview.mjs';
+import { installCityProjectNavigation } from './city-project-navigation.mjs';
+import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
 import { astraSUVId, type VehicleAppearancePart, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 export class Scene {
@@ -120,6 +123,7 @@ export class Scene {
             : CityParcelLift.create(this.projectBuildings, buildPlacements.buildings, gltf.scene);
         // Place before lighting, camera collision, pedestrians and the first rendered frame.
         const initialSortApplied = lift?.placeInitial(initialProjectOrder) ?? false;
+        installProjectLabels(viewer, rContext, this.projectBuildings);
         const lighting = new NightLighting(rContext.scene, gltf.scene, this.projectBuildings);
         let outdoorFog = cityFullFogDistance;
         observeCityGraphics(rContext.scene, settings => {
@@ -272,6 +276,7 @@ export class Scene {
                 astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
                 splitStartup: browsing,
                 deferInteriors: params.get('project-lod') !== '0',
+                loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
             });
 
         return new Scene(
@@ -318,5 +323,6 @@ const defaultVehicleSetting: VehicleSetupData = {speed: 15, rotatingSpeed: 8}
 
 
 export async function setup(viewer:Viewer, setup:ViewerSetupData) {
-    await Scene.load(viewer, setup)
+    const scene = await Scene.load(viewer, setup);
+    installCityProjectNavigation(viewer, viewer.getContext().cameraController, scene.projectBuildings, loadCityProjectCatalog());
 }

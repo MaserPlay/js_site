@@ -1,10 +1,11 @@
+<script type="application/json" id="city-asset-versions"><%- typeof assetVersionsJson === 'undefined' ? '{}' : assetVersionsJson %></script>
 <script id="city-early-load" type="module" async src="<%= js_module_include('Public/city-early-load') %>"></script>
 <div class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
 <link rel="stylesheet" href="/content/3dPortfolio/Public/city.css">
 <style><%- cityActionStyles %></style>
 
-<template id="city-contact-labels" data-links="<%= __("City cafe links") %>"
+<template id="city-contact-labels" data-title="<%= __("City cafe title") %>" data-links="<%= __("City cafe links") %>"
     data-close="<%= __("Close") %>" data-email="<%= __("City cafe email") %>" data-docs="<%= __("City cafe docs") %>"
     data-previous="<%= __("City previous banner") %>" data-next="<%= __("City next banner") %>"
     data-open="<%= __("City cafe all links") %>" data-unavailable="<%= __("City cafe unavailable") %>"></template>
@@ -208,6 +209,7 @@
 
 <div id="city-interior-controls"></div>
 
+
 <details id="city-settings">
   <summary>
     <svg class="city-settings-housing" viewBox="0 0 152 72" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -274,6 +276,13 @@
       <p id="city-project-sort-status" role="status" aria-live="polite"></p>
     </fieldset>
     <fieldset class="city-settings-module">
+      <legend><%= __("myproj") %></legend>
+      <label class="city-project-label-choice" for="city-project-labels">
+        <input id="city-project-labels" type="checkbox" role="switch" checked>
+        <span><%= __("City show project labels") %></span>
+      </label>
+    </fieldset>
+    <fieldset class="city-settings-module">
       <legend><label for="city-photo-view"><%= __("City screenshots and reviews") %></label></legend>
       <select id="city-photo-view" data-focus-unavailable="<%= __("City camera unavailable") %>">
         <option value="auto" selected><%= __("City automatic quality") %></option>
@@ -281,7 +290,7 @@
         <option value="fullscreen"><%= __("City fullscreen view") %></option>
       </select>
     </fieldset>
-    <fieldset class="city-settings-module">
+    <fieldset class="city-settings-module city-settings-transition">
       <legend><label for="city-transition-speed"><%= __("City transition speed") %></label></legend>
       <select id="city-transition-speed" aria-describedby="city-transition-speed-help">
         <option value="1" selected><%= __("City transition normal") %></option>
@@ -298,7 +307,20 @@
     </fieldset>
   </div>
 </details>
-<aside id="city-camera-guide" aria-labelledby="city-camera-guide-title">
+<aside id="city-camera-guide" aria-label="<%= __("City camera guide") %>" data-collapsed="false">
+  <button id="city-camera-guide-toggle" type="button" aria-expanded="true" aria-controls="city-camera-guide-content"
+          data-open-label="<%= __("City camera guide") %>" data-close-label="<%= __("Close") %>"
+          aria-label="<%= __("Close") %>" title="<%= __("Close") %>">
+    <svg class="camera-guide-close camera-guide-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <path d="m6 13 6-6 6 6M6 18h12"/>
+    </svg>
+    <span class="camera-guide-reopen"><svg class="camera-guide-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <rect x="3" y="4" width="18" height="16" rx="2"/>
+      <path d="M6 16 11 8l4 6 3-4M9 11h2"/>
+      <circle cx="7" cy="8" r=".6" fill="currentColor"/>
+    </svg><span><%= __("City camera guide") %></span></span>
+  </button>
+  <div id="city-camera-guide-content">
   <h2 id="city-camera-guide-title"><%= __("City camera guide") %></h2>
   <ul>
     <li class="camera-guide-move">
@@ -317,7 +339,28 @@
       <span class="camera-guide-action"><svg viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke="#cfdee9"><rect x="7.2" y="8" width="7.6" height="6.5" rx="1.2"/><path d="m14.8 9.9 3.5-1.7v6l-3.5-1.7"/></g><path d="M1.4 8.4V4.3h4.1M1.5 4.4l4 4m17.1 6v4.1h-4.1m4-0.1-4-4M18 4h4.3v4.3m-.1-4.2-4.1 4.1M6 19H1.7v-4.3m.1 4.2 4.1-4.1"/></svg><span><%= __("City camera zoom") %></span></span>
     </li>
   </ul>
+  </div>
 </aside>
+<script>
+  (() => {
+    const guide = document.getElementById('city-camera-guide');
+    const toggle = document.getElementById('city-camera-guide-toggle');
+    const storageKey = 'city-camera-guide-collapsed';
+    const setCollapsed = collapsed => {
+      guide.dataset.collapsed = String(collapsed);
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      const label = collapsed ? toggle.dataset.openLabel : toggle.dataset.closeLabel;
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+    };
+    try { setCollapsed(localStorage.getItem(storageKey) === 'true'); } catch {}
+    toggle.addEventListener('click', () => {
+      const collapsed = guide.dataset.collapsed !== 'true';
+      setCollapsed(collapsed);
+      try { localStorage.setItem(storageKey, String(collapsed)); } catch {}
+    });
+  })();
+</script>
 <div id="city-walk-hud" hidden>
   <strong><%= __("City walk start") %></strong>
   <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
@@ -327,6 +370,7 @@
 </div>
 <span id="city-walk-reticle" aria-hidden="true" hidden></span>
 
+<% if (cityDebugPanel) { %>
 <details id="debug" class="card shadow" hidden open>
   <summary class="card-header fw-semibold">
     <%= __("City debug panel") %>
@@ -383,7 +427,7 @@
         </label>
         <label class="d-flex justify-content-between align-items-center gap-2"><%= __("City target FPS") %>
           <select data-city-target class="form-select form-select-sm w-auto">
-            <option value="60">60</option><option value="30">30</option>
+            <option value="30" selected>30</option><option value="60">60</option>
           </select>
         </label>
         <div class="text-secondary"><%= __("City tier and frame time") %>:
@@ -425,6 +469,7 @@
     </button>
   </div>
 </details>
+<% } %>
 
 <script type="importmap">
 {

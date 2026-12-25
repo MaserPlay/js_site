@@ -62,32 +62,61 @@
 
   #city-camera-guide {
     position: fixed; inset: 9.75rem 1rem auto auto; z-index: 100;
-    display: none; box-sizing: border-box; width: 13.25rem; padding: .55rem .65rem .6rem;
-    border: 1px solid #77899b; border-radius: .45rem;
-    background: radial-gradient(#aab8c3 0 1px,#101820 2px,transparent 3px) 96% .36rem / .5rem .5rem no-repeat,
-      repeating-linear-gradient(168deg,#ffffff09 0 1px,transparent 1px 5px), linear-gradient(150deg,#354450,#1a232e 42%,#151e28);
-    box-shadow: inset 0 0 0 2px #0a121b, inset 0 0 0 3px #54657580, 0 5px 14px #080b1590;
-    color: #ecf2f7; font: 500 .72rem/1.25 system-ui, sans-serif; pointer-events: none;
+    display: none; box-sizing: border-box; width: 16.5rem; padding: .68rem .8rem .75rem;
+    border: 1px solid #6b8995a8; border-radius: .18rem;
+    background: linear-gradient(155deg,#142530f7,#101c27f2);
+    box-shadow: 0 5px 16px #070e1690;
+    color: #e7f0f4; font: 500 .86rem/1.3 system-ui, sans-serif; pointer-events: none;
   }
   @media (any-hover: hover) and (any-pointer: fine) and (min-height: 26rem) and (min-width: 26rem),
          (hover: none) and (pointer: coarse) and (min-height: 20rem) {
     body:has(#city-loading[data-state="ready"]):not(:has(#leave-building:not([hidden]), #city-walk-hud:not([hidden]), #debug:not([hidden])))
       #city-settings:not([open]):not([hidden]) + #city-camera-guide { display: block; }
   }
-  #city-camera-guide h2 { margin: 0 0 .37rem; font-size: .75rem; font-weight: 700; }
-  #city-camera-guide ul { display: grid; gap: .17rem; padding: 0; margin: 0; list-style: none; }
-  #city-camera-guide li { display: grid; grid-template-columns: 4.3rem minmax(0,1fr); align-items: center; gap: .4rem; }
+  #city-camera-guide::before {
+    content: ''; position: absolute; top: -1px; left: .8rem; width: 2.1rem; height: 2px;
+    background: #92d9c8; pointer-events: none;
+  }
+  #city-camera-guide h2 { margin: 0 2.4rem .48rem 0; font-size: .93rem; font-weight: 680; letter-spacing: .015em; }
+  #city-camera-guide[data-collapsed="true"]::before { display: none; }
+  #city-camera-guide-toggle {
+    position: absolute; inset: .2rem .2rem auto auto; pointer-events: auto;
+    display: grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0;
+    color: #a9ddd1; background: transparent; border: 1px solid transparent; border-radius: .18rem;
+    cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent;
+  }
+  #city-camera-guide-toggle:is(:hover,:focus-visible) { color: #f4f9fc; background: #213844; border-color: #7797a5; }
+  #city-camera-guide-toggle:focus-visible { outline: 2px solid #a6cafe; outline-offset: 3px; }
+  #city-camera-guide-toggle .camera-guide-glyph { width: 1.15rem; height: 1.15rem; }
+  #city-camera-guide .camera-guide-reopen,
+  #city-camera-guide[data-collapsed="true"] :is(#city-camera-guide-content,.camera-guide-close) { display: none; }
+  #city-camera-guide[data-collapsed="true"] { width: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  #city-camera-guide[data-collapsed="true"] #city-camera-guide-toggle {
+    position: relative; inset: auto; width: auto; min-height: 2.65rem; height: auto; padding: .45rem .65rem;
+    color: #c3ebdf; background: #142530f7; border: 1px solid #6b8995a8;
+    box-shadow: 0 3px 10px #070e1680; font: 620 .8rem/1.25 system-ui,sans-serif;
+  }
+  #city-camera-guide[data-collapsed="true"] .camera-guide-reopen { display: flex; gap: .4rem; align-items: center; }
+  #city-camera-guide ul { display: grid; gap: 0; padding: 0; margin: 0; list-style: none; }
+  #city-camera-guide li {
+    display: grid; grid-template-columns: 5.25rem minmax(0,1fr); align-items: center; gap: .5rem;
+    padding: .34rem 0; border-top: 1px solid #7797a52d;
+  }
+  #city-camera-guide li:last-child { padding-bottom: 0; }
   #city-camera-guide kbd {
-    display: flex; align-items: center; gap: .19rem; padding: .12rem .24rem;
-    background: linear-gradient(#0b171d,#172731); border: 1px solid #65798975; border-radius: .25rem;
-    color: #eff4fa; font: inherit; font-weight: 650;
+    display: flex; align-items: center; gap: .28rem; padding: 0;
+    background: none; border: 0; color: #e7f0f4; font: inherit; font-weight: 620;
   }
   #city-camera-guide .camera-guide-touch { display: none; }
   @media (hover: none) and (pointer: coarse) {
-    #city-camera-guide { width: min(15rem, calc(100vw - 2rem)); }
+    #city-camera-guide { width: min(14.75rem, calc(100vw - 2rem)); font-size: .79rem; padding: .6rem .7rem .65rem; }
     #city-camera-guide li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     #city-camera-guide li > kbd:not(.camera-guide-touch) { display: none; }
-    #city-camera-guide .camera-guide-touch { display: flex; font-size: .72rem; line-height: 1.15; }
+    #city-camera-guide .camera-guide-touch { display: flex; font-size: .79rem; line-height: 1.23; }
+    #city-camera-guide .camera-guide-action > svg { display: none; }
+    #city-camera-guide h2 { font-size: .84rem; }
+    #city-camera-guide-toggle { width: 2.5rem; height: 2.5rem; inset: .12rem .12rem auto auto; }
+    #city-camera-guide h2 { min-height: 1.75rem; margin-right: 2.7rem; }
     #city-camera-guide .camera-guide-touch svg { width: 1.75rem; height: 1.65rem; }
   }
   #city-camera-guide svg { width: 1.28rem; height: 1.3rem; flex: none; }
@@ -96,6 +125,24 @@
   #city-camera-guide .camera-guide-move svg { color: #86dbc3; }
   #city-camera-guide .camera-guide-rotate svg { color: #ff9b9e; }
   #city-camera-guide .camera-guide-zoom svg { color: #c3e5ec; }
+  #city-project-label-preview {
+    position: fixed; inset: 0; z-index: 85; pointer-events: none; overflow: hidden;
+  }
+  .city-project-label {
+    position: absolute; left: 0; top: 0; pointer-events: none;
+    translate: -50% calc(-100% - .5rem); white-space: nowrap;
+    max-width: min(11rem, 44vw); text-overflow: ellipsis;
+    padding: .32rem .6rem; border: 1px solid #718a99; border-radius: .3rem;
+    background: #172633f5; color: #e4edf5; box-shadow: 0 2px 6px #070e16a0;
+    font: 650 .8rem/1.15 system-ui,sans-serif;
+  }
+  .city-project-label-name { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .city-project-label::after {
+    content: ''; position: absolute; top: 100%; left: 50%; width: .48rem; height: .48rem;
+    background: #172633; border-right: 1px solid #718a99; border-bottom: 1px solid #718a99;
+    transform: translate(-50%, -.25rem) rotate(45deg);
+  }
+  @media (hover: none) and (pointer: coarse) { .city-project-label { font-size: .69rem; padding: .24rem .42rem; } }
   #debug { width: 290px; }
   #debug>summary { cursor: pointer; user-select: none; }
 
@@ -251,6 +298,27 @@
     background: linear-gradient(180deg,#344555,#23323f); color: #f0f5f8; color-scheme: dark;
     font: 600 .85rem/1.2 system-ui,sans-serif; box-shadow: inset 0 1px #e4f2ff28,inset 0 -2px #121e2c;
   }
+  /* Native pickers differ from the closed select: use explicit contrasting option colors. */
+  :is(#city-settings, #debug) select { color-scheme: dark; color: #f0f5f8; background-color: #23323f; }
+  :is(#city-settings, #debug) select :is(option,optgroup) { color: #f0f5f8; background-color: #23323f; }
+  .city-project-label-choice {
+    display: flex; align-items: center; gap: .55rem; min-height: 2rem;
+    color: #edf4f8; font: 600 .85rem/1.25 system-ui,sans-serif; cursor: pointer;
+  }
+  #city-project-labels {
+    appearance: none; width: 2.3rem; height: 1.3rem; flex: none; margin: 0;
+    border: 1px solid #778b9a; border-radius: .65rem; background: #111d27;
+    box-shadow: inset 0 1px 3px #0a1118; cursor: pointer; position: relative;
+  }
+  #city-project-labels::before {
+    content: ''; position: absolute; top: .16rem; left: .17rem; width: .84rem; height: .84rem;
+    background: #aab8c3; border-radius: 50%;
+  }
+  #city-project-labels:checked { background: #2c5c58; border-color: #8bc7b6; }
+  #city-project-labels:checked::before { left: auto; right: .17rem; background: #d8f6ec; }
+  #city-project-labels:focus-visible { outline: 2px solid #a6cafe; outline-offset: 3px; }
+  .city-settings-transition legend { color: #f2e3c6; border-color: #b79b72; }
+  .city-settings-transition select { border-color: #b79b72; }
   .city-settings-panel .city-settings-sort-direction { min-width: 2.45rem; color: #c3ebdf; font-size: 1.12rem; }
   .city-settings-selector {
     min-width: 0; display: grid; align-content: center; gap: .15rem; padding: .35rem .65rem;

@@ -28,7 +28,7 @@ describe('City project data preloading', () => {
     });
 
     it('shares the startup catalogue, reviews and café links with first and later room visits', async () => {
-        const { loadCityProjectCatalog, warmProjectExhibits, prepareProjectExhibitData } = await import(area + 'project-exhibits.mjs');
+        const { loadCityProjectCatalog, warmProjectExhibits, prepareProjectExhibitData, beginProjectExhibitData } = await import(area + 'project-exhibits.mjs');
         const { parcelOrderFromCatalog } = await import(area + 'project-parcel-sort.mjs');
         const { prepareCafeLinks } = await import(area + 'final-contact-links.mjs');
         const previous = { fetch:global.fetch, document:global.document };
@@ -53,7 +53,15 @@ describe('City project data preloading', () => {
             const catalog=loadCityProjectCatalog();
             const cafe=prepareCafeLinks();
             warmProjectExhibits(['QuickVox'],false);
+            // Entry does not wait for the slow public requests; the same promises supply panels later.
+            const entering=beginProjectExhibitData('QuickVox');
+            assert.deepEqual(entering.photos, []);
+            assert.equal(entering.reviews, undefined);
+            assert.ok(entering.pendingCatalog instanceof Promise);
+            assert.ok(entering.pendingReviews instanceof Promise);
             const first=await prepareProjectExhibitData('QuickVox');
+            assert.deepEqual(await entering.pendingCatalog, {photos:first.photos, info:first.info});
+            assert.deepEqual(await entering.pendingReviews, first.reviews);
             const second=await prepareProjectExhibitData('quickvox');
             assert.deepEqual(first,second);
             assert.equal(first.info.description,'Project info');
@@ -61,6 +69,11 @@ describe('City project data preloading', () => {
             assert.equal(first.reviews.reviews[0].body,'Public review');
             assert.deepEqual(parcelOrderFromCatalog(await catalog),['quickvox']);
             assert.deepEqual(await prepareCafeLinks(),await cafe);
+            const revisiting=beginProjectExhibitData('QuickVox');
+            assert.equal(revisiting.pendingCatalog,undefined);
+            assert.equal(revisiting.pendingReviews,undefined);
+            assert.deepEqual(revisiting.photos,first.photos);
+            assert.deepEqual(revisiting.reviews,first.reviews);
             assert.equal(requests.length,3);
         } finally {
             global.fetch=previous.fetch;

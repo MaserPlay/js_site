@@ -1,4 +1,5 @@
 import { defaultParcelSort, fetchParcelCatalog, parseParcelSortChoice } from './project-parcel-sort.mjs';
+import { cityAssetUrl } from './city-asset-url.mjs';
 
 export const cityStartupPack = 'Public/exports/actors-runtime-candidate-v13-native-vehicles';
 
@@ -37,7 +38,7 @@ if (typeof document !== 'undefined' && document.getElementById('city-early-load'
             link.rel = 'preload';
             link.as = 'fetch';
             link.crossOrigin = 'anonymous';
-            link.href = asset;
+            link.href = cityAssetUrl(asset);
             document.head.append(link);
         }
         // An early failure must never prevent the regular loader from retrying.

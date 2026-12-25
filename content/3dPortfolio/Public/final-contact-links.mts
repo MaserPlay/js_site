@@ -77,7 +77,7 @@ export function prepareCafeLinks(): Promise<Link[]> {
 }
 
 export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCamera,
-    controller: CityCameraController, links: readonly Link[]): (() => void) | undefined {
+    controller: CityCameraController, links: readonly Link[], entrySignal?: AbortSignal): (() => void) | undefined {
     let name: string | undefined;
     let aspect = 8.4;
     room.traverse(node => {
@@ -255,7 +255,7 @@ export function addFinalContactLinks(room: T.Object3D, camera: T.PerspectiveCame
     }, {signal:stop.signal});
     paint();
     // The board texture is complete before the first frame of the room handoff.
-    const offReady = controller.onRoomReady(buildingId, () => { list.hidden = false; });
+    const offReady = controller.onRoomReady(buildingId, () => { list.hidden = false; }, entrySignal);
     return () => {
         offReady();
         stop.abort();

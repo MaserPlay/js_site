@@ -295,7 +295,7 @@ describe('Project interior streaming', function () {
         assert(!room.visible && preview.visible);
         assert.equal(proxy.material.opacity,1);
     });
-    it('waits outside, cancels cleanly, and runs the same handoff in both directions', async () => {
+    it('flies toward the exterior, waits before the handoff, cancels cleanly and reverses the blend', async () => {
         const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);
         const original=global.window; global.window=new EventTarget();
         const canvas=Object.assign(new EventTarget(),{style:{}});
@@ -313,8 +313,9 @@ describe('Project interior streaming', function () {
             assert(controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
             assert(!controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
             controller.update(1);
-            assert.equal(cam.position.z,0);
+            assert.equal(cam.position.z,0, 'a short doorway route holds before the visible handoff');
             back.dispatchEvent(new Event('click'));
+            controller.update(1);
             assert(controller.isOverview);
             resolve(prepare()); await waiting();
             assert.deepEqual(blend,[]);
@@ -344,6 +345,47 @@ describe('Project interior streaming', function () {
             assert(controller.isOverview);
             assert.equal(blend.at(-1),0);
             assert.equal(released,3);
+            // The normal long overview approach now starts on the first frame.
+            cam.position.z = 60;
+            orbit.object.position.z = 60;
+            let resolveLong, entrySignal, staleReady=0, stopStaleReady;
+            const longPending = new Promise(r => resolveLong = r);
+            assert(controller.enterBuildingWhenReady(...points, signal => {
+                entrySignal=signal;
+                stopStaleReady=controller.onRoomReady(lava.id, () => staleReady++, signal);
+                return longPending;
+            }, assert.fail, lava.id));
+            controller.update(.2);
+            assert(cam.position.z < 60, 'camera begins moving while data is loading');
+            controller.update(20);
+            const heldZ = cam.position.z;
+            assert(heldZ > points[0].z);
+            controller.update(20);
+            assert.equal(cam.position.z, heldZ, 'outside hold does not accumulate elapsed time');
+            resolveLong(prepare()); await waiting();
+            controller.update(.01);
+            assert(cam.position.z < heldZ && cam.position.z > points[0].z, 'resumes smoothly, without a jump');
+            controller.update(20);
+            assert.equal(controller.interiorBuildingId, lava.id);
+            assert.equal(staleReady,1);
+            controller.leaveForNavigation(); controller.update(20); stopStaleReady();
+            // Cancel a pending entry, then revisit it before the old preparation resolves.
+            let releaseStale;
+            const stale = new Promise(r=>releaseStale=r);
+            assert(controller.enterBuildingWhenReady(...points, signal => {
+                entrySignal=signal;
+                controller.onRoomReady(lava.id,()=>staleReady++,signal);
+                return stale;
+            },assert.fail,lava.id));
+            await waiting();
+            controller.leaveForNavigation();
+            assert(entrySignal.aborted);
+            controller.update(20);
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
+            await waiting();
+            controller.update(20);
+            assert.equal(staleReady,1,'canceled room callbacks never run during another visit');
+            releaseStale(prepare()); await waiting();
         } finally { if(original===undefined) delete global.window; else global.window=original; }
     });
 });

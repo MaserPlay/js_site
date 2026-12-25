@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 
 describe('Browser build', () => {
     it('minifies the client graph and does not touch ordinary imports or server scripts', function () {
@@ -31,6 +32,10 @@ describe('Browser build', () => {
             make('content/city/Public/index.mjs', 'export { value } from "./nested/lib.mjs";');
             make('content/city/Public/nested/lib.mjs', 'export const value = 44;');
             make('content/city/Server/router.js', 'module.exports = {};');
+            make('content/city/Server/asset-versions.config.json', JSON.stringify({
+                publicDirectory: 'Public', include: ['exports'], extensions: ['glb'],
+            }));
+            make('content/city/Public/exports/fake.glb', 'fake binary data');
             for (const folder of ['Tests', 'Tools', 'Документы']) {
                 make(`content/city/${folder}/index.mjs`, 'export const internal = true;');
                 make(`content/city/${folder}/nested/example.json`, '{}');
@@ -70,6 +75,8 @@ describe('Browser build', () => {
             assert(exists('content/city/Public/nested/lib.min.mjs'));
             assert(exists('content/city/Server/router.js'));
             assert(!exists('content/city/Server/router.min.js'));
+            const versions = JSON.parse(read('content/city/Server/asset-versions.json'));
+            assert.equal(versions['exports/fake.glb'], createHash('sha256').update('fake binary data').digest('hex'));
             for (const folder of ['Tests', 'Tools', 'Документы']) {
                 assert(!exists(`content/city/${folder}`), folder + ' leaked into the build');
             }

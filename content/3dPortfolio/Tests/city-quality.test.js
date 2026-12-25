@@ -17,40 +17,39 @@ describe('City graphics quality', () => {
         return tiers;
     }
 
-    it('starts Auto at Maximum, then lowers shadow cadence without softening the picture',()=>{
-        const seed={...api.defaultCityGraphics};
+    it('preserves desktop resolution until it has tried cheaper shadows and then no shadows', () => {
         for (const [dpr,scale] of [[1,1],[1.5,1.5],[3,2]]) {
-            const full=api.cityGraphicsForTier(seed,0,dpr);
-            const firstStep=api.cityGraphicsForTier(seed,1,dpr);
+            const [full,cheap,off,scaled] = [0,1,2,3].map(tier => api.cityGraphicsForTier(api.defaultCityGraphics,tier,dpr));
             assert.deepEqual([full.scale, full.shadowHz, full.shadowSize, full.shadowRange], [scale,60,2048,55]);
-            assert.deepEqual(firstStep,{...full,shadowHz:24});
+            assert.deepEqual([cheap.scale, cheap.shadowHz, cheap.shadowSize, cheap.shadowRange], [scale,10,1024,38]);
+            assert.equal(off.scale, scale);
+            assert.equal(off.shadows, false);
+            assert.equal(scaled.scale, .85);
         }
-        const g=new api.CityQualityGovernor();
-        assert.deepEqual(run(g,0,18000,47),[]);
-        assert.equal(g.tier,0);
+        assert.deepEqual(run(new api.CityQualityGovernor(),0,18000,47),[1,2,3,4]);
     });
 
     it('starts mobile Auto below native DPR and reduces the cost of glass, lights and shadows', () => {
-        const tiers = [0, 1, 2, 3].map(tier => api.cityGraphicsForTier(
+        const tiers = [0, 1, 2, 3, 4].map(tier => api.cityGraphicsForTier(
             {...api.defaultCityGraphics}, tier, 3, true));
-        assert.deepEqual(tiers.map(g => g.scale), [.9, .75, .65, .5]);
-        assert.deepEqual(tiers.map(g => g.transmissionScale), [.5, .5, .4, .4]);
-        assert.deepEqual(tiers.map(g => g.streetLightLimit), [4, 4, 4, 4]);
+        assert.deepEqual(tiers.map(g => g.scale), [.9, .9, .9, .65, .5]);
+        assert.deepEqual(tiers.map(g => g.transmissionScale), [.5, .5, .5, .4, .4]);
+        assert.deepEqual(tiers.map(g => g.streetLightLimit), [4, 4, 4, 4, 4]);
         assert.equal(tiers[0].shadowSize, 512);
         assert.equal(tiers[2].shadows, false);
     });
 
     it('adapts under 30 FPS promptly on mobile without degrading a stable 30 FPS', () => {
         const slow = new api.CityQualityGovernor(true);
-        assert.deepEqual(run(slow, 0, 9000, 24, true, 30), [1, 2, 3]);
+        assert.deepEqual(run(slow, 0, 12000, 24, true, 30), [1, 2, 3, 4]);
         const steady = new api.CityQualityGovernor(true);
         assert.deepEqual(run(steady, 0, 10000, 30, true, 30), []);
     });
 
-    it('lowers one tier at a time during sustained low FPS, at 10 and 30 FPS', () => {
+    it('skips to no shadows under severe pressure, then lowers resolution only if necessary', () => {
         for (const fps of [10, 30]) {
             const g = new api.CityQualityGovernor();
-            assert.deepEqual(run(g, 0, 22000, fps), [1, 2, 3, 4]);
+            assert.deepEqual(run(g, 0, 22000, fps), [2, 3, 4]);
             assert.ok(Math.abs(g.stats.fps - fps) < .1);
         }
     });
@@ -81,9 +80,18 @@ describe('City graphics quality', () => {
 
     it('waits for stable recovery instead of immediately raising quality', () => {
         const g = new api.CityQualityGovernor();
-        assert.deepEqual(run(g, 0, 4600, 20), [1]);
+        assert.deepEqual(run(g, 0, 4600, 47), [1]);
         assert.deepEqual(run(g, 4600, 18000, 60), []);
         assert.deepEqual(run(g, 22600, 12000, 60), [0]);
+    });
+
+    it('backs off after a quality recovery trial causes another slowdown', () => {
+        const g = new api.CityQualityGovernor();
+        assert.deepEqual(run(g, 0, 5000, 47), [1]);
+        assert.deepEqual(run(g, 5000, 26000, 60), [0]);
+        assert.deepEqual(run(g, 31000, 5000, 47), [1]);
+        assert.deepEqual(run(g, 36000, 40000, 60), []);
+        assert.deepEqual(run(g, 76000, 19000, 60), [0]);
     });
 
     it('does not change light intensity choices when Auto lowers the shadows', () => {

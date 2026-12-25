@@ -30,6 +30,15 @@ export interface PageOptions {
     is_content_file_exists: (file_name:string) => boolean;
 }
 
+/** Optional HTTP policy for a public asset. By default Express serves it normally. */
+export interface PublicAssetCachePolicy {
+    cacheControl?: string;
+    etag?: string;
+    lastModified?: boolean;
+    /** Stop serving this asset (e.g. an obsolete content hash) with an HTTP error. */
+    status?: number;
+}
+
 export function renderPage<T extends PageOptions>(response: Response, view: string, options: T): void {
     response.render(view, { ...options, 
         pageLayout: pageLayouts[options.styleOfPage]
@@ -45,6 +54,8 @@ export interface IContent{
     style(req: Readonly<Request>) : Style;
     fileExists(file_name:string) : boolean;
     publicAssetDirectory(): string | undefined;
+    pageCacheControl(req: Readonly<Request>): string | undefined;
+    publicAssetCachePolicy(req: Readonly<Request>, relativePath: string): Promise<PublicAssetCachePolicy | undefined>;
 }
 export class Content implements IContent{
     name : string;
@@ -73,6 +84,10 @@ export class Content implements IContent{
         return Style.Standart;
     }
     publicAssetDirectory(): string | undefined {
+        return undefined;
+    }
+    pageCacheControl(_req: Readonly<Request>): string | undefined { return undefined; }
+    async publicAssetCachePolicy(_req: Readonly<Request>, _relativePath: string): Promise<PublicAssetCachePolicy | undefined> {
         return undefined;
     }
     fileExists(file_name:string) {

@@ -28,6 +28,8 @@ pagesRouter.get('/content/:path', async (req, res, next) => {
         const access = content.mayShow(req);
         if (typeof access === 'number') { res.status(access); next(); return; }
         if (!access) { next(); return; }
+        const cacheControl = content.pageCacheControl(req);
+        if (cacheControl !== undefined) res.setHeader('Cache-Control', cacheControl);
         
         renderPage(res, '../content/' + name, {
             name: res.__(name),

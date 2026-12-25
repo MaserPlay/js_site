@@ -237,15 +237,31 @@ export type ProjectExhibitData = {
     photos: string[];
     info?: CityProjectInfo;
     reviews?: ReviewResult;
+    pendingCatalog?: Promise<Pick<ProjectExhibitData, 'photos' | 'info'> | undefined>;
+    pendingReviews?: Promise<ReviewResult | undefined>;
 };
 
-export async function prepareProjectExhibitData(project: string): Promise<ProjectExhibitData> {
-    const [raw, reviews] = await Promise.all([
-        loadCityProjectCatalog().catch(() => []),
-        loadReviews(project).catch(() => undefined),
-    ]);
+// A room is navigable with its embedded screenshots even while the public API is slow.
+// Keep the shared page cache, and let the room update its panels in place.
+export function beginProjectExhibitData(project: string): ProjectExhibitData {
     const locale = typeof getLocale === 'function' ? getLocale() : document.documentElement.lang;
-    return {photos: cityPhotoUrls(raw, project), info: cityProjectInfo(raw, project, locale), reviews};
+    const content = (raw: unknown[]) =>
+        ({photos: cityPhotoUrls(raw, project), info: cityProjectInfo(raw, project, locale)});
+    const raw = catalogCache.peek(defaultParcelSort);
+    const reviews = reviewCache.peek(project.toLowerCase());
+    return {
+        ...content(raw ?? []), reviews,
+        pendingCatalog: raw === undefined
+            ? loadCityProjectCatalog().then(content).catch(() => undefined) : undefined,
+        pendingReviews: reviews === undefined
+            ? loadReviews(project).catch(() => undefined) : undefined,
+    };
+}
+
+export async function prepareProjectExhibitData(project: string): Promise<ProjectExhibitData> {
+    const { photos, info, reviews, pendingCatalog, pendingReviews } = beginProjectExhibitData(project);
+    const [catalog, updatedReviews] = await Promise.all([pendingCatalog, pendingReviews]);
+    return { ...(catalog ?? {photos, info}), reviews: updatedReviews ?? reviews };
 }
 
 export function warmProjectExhibits(projects: readonly string[], preloadPhotos: boolean): void {
@@ -314,7 +330,7 @@ export class ProjectExhibits {
     private embedded: Shot[] = [];
     private photos: Shot[] = [];
     private reviews: Review[] = [];
-    private reviewStatus: 'ready' | 'error' = 'error';
+    private reviewStatus: 'loading' | 'ready' | 'error' = 'error';
     private writeUrl: string;
     private readonly allowPost = mayUseOfficialCommentAPI(location.origin);
     private mediaDialog?: { element: HTMLDialogElement; body: HTMLElement; rail: Rail; screen?: Screen };
@@ -334,7 +350,7 @@ export class ProjectExhibits {
     private readonly infoLabels = fallbackProjectInfoLabels(document.getElementById("city-project-info")?.dataset);
 
     constructor(private project: string, private room: T.Object3D, private building: T.Object3D,
-        private viewerCamera: T.Camera, private controller: CityCameraController, private id: string, data: ProjectExhibitData) {
+        private viewerCamera: T.Camera, private controller: CityCameraController, private id: string, data: ProjectExhibitData, entrySignal?: AbortSignal) {
         this.writeUrl = builtinWriteUrl(project);
         room.traverse(node => {
             if (!(node instanceof T.Mesh) || node.userData.exhibitBack || Array.isArray(node.material) || !node.userData.media_for ||
@@ -399,8 +415,25 @@ export class ProjectExhibits {
         this.projectInfo = data.info;
         this.setPhotos(data.photos.length ? data.photos.map(url => ({url})) : this.embedded);
         if (data.reviews) this.acceptReviews(data.reviews);
-        else this.paintReviews();
-        this.restore.push(controller.onRoomReady(id, () => this.installInputs()));
+        else {
+            this.reviewStatus = data.pendingReviews ? 'loading' : 'error';
+            this.paintReviews();
+        }
+        void data.pendingCatalog?.then(content => {
+            if (!this.active || !content) return;
+            this.projectInfo = content.info;
+            this.setPhotos(content.photos.length ? content.photos.map(url => ({url})) : this.embedded);
+            this.syncAboutControl();
+        });
+        void data.pendingReviews?.then(reviews => {
+            if (!this.active || this.reviewStatus !== 'loading') return;
+            if (reviews) this.acceptReviews(reviews);
+            else {
+                this.reviewStatus = 'error';
+                this.paintReviews();
+            }
+        });
+        this.restore.push(controller.onRoomReady(id, () => this.installInputs(), entrySignal));
     }
 
     setFloor(floor: number) {
@@ -695,7 +728,8 @@ export class ProjectExhibits {
         if (this.focused === s) this.refreshFocusBar();
     }
     private reviewMessage() {
-        return this.reviewStatus === 'ready' ? this.labels.empty : this.labels.missing;
+        return this.reviewStatus === 'ready' ? this.labels.empty :
+            this.reviewStatus === 'loading' ? this.labels.loading : this.labels.missing;
     }
     private releaseSharp(screen: Screen) {
         if(!screen.sharp) return;
@@ -1112,11 +1146,12 @@ export class ProjectExhibits {
         this.active=false;
         this.abort.abort();
         this.infoSlide?.cancel();
+        const hadDialog = !!(this.mediaDialog || this.infoDialog);
         this.mediaDialog?.element.close();
         this.infoDialog?.close();
         this.toolbar?.remove();
         this.focusBar?.remove();
-        this.controller.setPhotoOverlay(false);
+        if (hadDialog) this.controller.setPhotoOverlay(false);
         this.restore.forEach(f=>f());
     }
 }

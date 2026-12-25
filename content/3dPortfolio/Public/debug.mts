@@ -12,14 +12,14 @@ if (enabled && panel) {
     panel?.remove();
 }
 
-const elements = browser ? {
-    simulation_speed: document.querySelector<HTMLInputElement>("#simulation-speed")!,
-    simulation_speed_out: document.querySelector<HTMLOutputElement>('output[for="simulation-speed"]')!,
-    starting_vehicles_count: document.querySelector<HTMLInputElement>("#starting-vehicles-count")!,
-    starting_vehicles_count_out: document.querySelector<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")!,
-    pedestrian_count: document.querySelector<HTMLInputElement>("#pedestrian-count")!,
-    pedestrian_count_out: document.querySelector<HTMLOutputElement>('output[for="pedestrian-count"]')!,
-    simulation_pause: document.querySelector<HTMLButtonElement>("#simulation-pause")!
+const elements = enabled && panel ? {
+    simulation_speed: panel.querySelector<HTMLInputElement>("#simulation-speed")!,
+    simulation_speed_out: panel.querySelector<HTMLOutputElement>('output[for="simulation-speed"]')!,
+    starting_vehicles_count: panel.querySelector<HTMLInputElement>("#starting-vehicles-count")!,
+    starting_vehicles_count_out: panel.querySelector<HTMLOutputElement>("output[for=\"starting-vehicles-count\"]")!,
+    pedestrian_count: panel.querySelector<HTMLInputElement>("#pedestrian-count")!,
+    pedestrian_count_out: panel.querySelector<HTMLOutputElement>('output[for="pedestrian-count"]')!,
+    simulation_pause: panel.querySelector<HTMLButtonElement>("#simulation-pause")!
 } : undefined;
 
 const debugContext = {

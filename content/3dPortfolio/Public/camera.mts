@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OverviewCollision } from './overview-collision.mjs';
-import { interiorApproachBlend } from './project-interior-handoff.mjs';
+import { interiorApproachBlend, interiorApproachStart } from './project-interior-handoff.mjs';
 import { CityStreetWalk, streetEyeHeight, type StreetOccupied } from './city-street-walk.mjs';
 import type { RoomWalkSpace } from './city-room-walk.mjs';
 
@@ -37,7 +37,8 @@ type PreparedInterior = { update: (blend: number) => void; release: () => void; 
 export class CityCameraController {
     private mode: CameraMode = { kind: 'overview' };
     private transitionSpeed = 1;
-    private pendingEntry?: symbol;
+    private pendingEntry?: AbortController;
+    private navigationListener?: (id: string | undefined, failed: boolean) => void;
     private preparedInterior?: PreparedInterior;
     private projectRoom?: string;
     private readonly roomReady = new Map<string, Set<() => void>>();
@@ -231,6 +232,20 @@ export class CityCameraController {
         return this.isOverview && !this.exhibitReturn && !this.photoOverlay;
     }
 
+    /** Current navigation intent, including an incoming flight but not a return flight. */
+    get navigationRoomId(): string | undefined {
+        return this.mode.kind === 'interior' || (this.mode.kind === 'transition' && this.mode.end === 1)
+            ? this.projectRoom : undefined;
+    }
+
+    onNavigationChange(listener: (id: string | undefined, failed: boolean) => void): void {
+        this.navigationListener = listener;
+    }
+    leaveForNavigation(): void {
+        if (this.navigationRoomId) this.leaveBuilding();
+        else if (this.isOverview) this.closeExhibitFocus();
+    }
+
     get isInsideBuilding() {
         return this.mode.kind === 'interior';
     }
@@ -244,19 +259,29 @@ export class CityCameraController {
         return { id: this.projectRoom, strength: this.approachBlend() };
     }
 
-    onRoomReady(id: string, callback: () => void): () => void {
+    onRoomReady(id: string, callback: () => void, signal?: AbortSignal): () => void {
+        if (signal?.aborted) return () => {};
         const listeners = this.roomReady.get(id) ?? new Set<() => void>();
         listeners.add(callback);
         this.roomReady.set(id,listeners);
-        return () => {
+        const stop = () => {
+            signal?.removeEventListener('abort', stop);
             listeners.delete(callback);
-            if(!listeners.size) this.roomReady.delete(id);
+            if (!listeners.size && this.roomReady.get(id) === listeners) this.roomReady.delete(id);
         };
+        signal?.addEventListener('abort', stop, {once:true});
+        return stop;
     }
 
-    setRoomExit(callback: () => boolean): () => void {
+    setRoomExit(callback: () => boolean, signal?: AbortSignal): () => void {
+        if (signal?.aborted) return () => {};
         this.roomExit = callback;
-        return () => { if(this.roomExit === callback) this.roomExit = undefined; };
+        const stop = () => {
+            signal?.removeEventListener('abort', stop);
+            if(this.roomExit === callback) this.roomExit = undefined;
+        };
+        signal?.addEventListener('abort', stop, {once:true});
+        return stop;
     }
 
     get walkingInside() { return this.roomWalk !== undefined || this.exhibitMotion !== undefined; }
@@ -346,30 +371,24 @@ export class CityCameraController {
         return true;
     }
 
-    /** Do not start the flight until the entrance has a rendered interior. */
+    /** Start the exterior flight immediately, but stop before the interior handoff until ready. */
     enterBuildingWhenReady(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3,
-        prepare: () => Promise<PreparedInterior>, onError: (error: unknown) => void, buildingId?: string): boolean {
-        if (!this.canInteractOverview && !this.canInteractStreet) return false;
-        const ticket = this.pendingEntry = Symbol();
+        prepare: (signal: AbortSignal) => Promise<PreparedInterior>, onError: (error: unknown) => void, buildingId?: string): boolean {
+        if (!this.enterBuilding(doorway, arrival, lookAt, buildingId)) return false;
+        const ticket = this.pendingEntry = new AbortController();
         this.canvas.style.cursor = 'progress';
-        if (this.backButton) this.backButton.hidden = false;
-        void Promise.resolve().then(prepare).then(interior => {
+        void Promise.resolve().then(() => prepare(ticket.signal)).then(interior => {
             if (this.pendingEntry !== ticket) { interior.release(); return; }
             this.pendingEntry = undefined;
-            if (this.enterBuilding(doorway, arrival, lookAt, buildingId)) this.preparedInterior = interior;
-            else { interior.release(); this.resetWaitingForInterior(); }
+            this.preparedInterior = interior;
+            this.canvas.style.cursor = 'default';
         }, error => {
             if (this.pendingEntry !== ticket) return;
-            this.resetWaitingForInterior();
+            this.pendingEntry = undefined;
+            this.leaveBuilding(true);
             onError(error);
         });
         return true;
-    }
-
-    private resetWaitingForInterior(): void {
-        this.pendingEntry = undefined;
-        this.canvas.style.cursor = 'default';
-        if (this.backButton) this.backButton.hidden = true;
     }
 
     enterBuilding(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3, buildingId?: string,
@@ -417,6 +436,7 @@ export class CityCameraController {
         this.orbit.enabled = false;
         this.canvas.style.cursor = 'default';
         if (this.backButton) this.backButton.hidden = false;
+        this.navigationListener?.(buildingId, false);
         return true;
     }
 
@@ -479,6 +499,19 @@ export class CityCameraController {
             }
         } else if (mode.kind === 'transition' && this.overview) {
             mode.elapsed += transitionDelta;
+            if (mode.end === 1 && this.pendingEntry) {
+                const {distance, doorwayDistance} = this.overview;
+                // Clamp elapsed too, so a slow GLB or GPU upload does not teleport
+                // the camera once ready. Before this point the window preview is intact.
+                const cap = distance > 0 ? interiorApproachStart(distance, doorwayDistance) / distance : 0;
+                let low = 0, high = 1;
+                for (let i = 0; i < 20; i++) {
+                    const middle = (low + high) / 2;
+                    if (THREE.MathUtils.smoothstep(middle, 0, 1) <= cap) low = middle;
+                    else high = middle;
+                }
+                mode.elapsed = Math.min(mode.elapsed, mode.duration * low);
+            }
             const eased = this.transitionProgress(mode);
             this.overview.path.getPointAt(
                 THREE.MathUtils.lerp(mode.start, mode.end, eased), this.camera.position
@@ -531,8 +564,9 @@ export class CityCameraController {
         return THREE.MathUtils.smoothstep(mode.elapsed / mode.duration, 0, 1);
     }
 
-    private leaveBuilding() {
-        if (this.pendingEntry) { this.resetWaitingForInterior(); return; }
+    private leaveBuilding(failed = false) {
+        this.pendingEntry?.abort();
+        this.pendingEntry = undefined;
         const saved = this.overview;
         const mode = this.mode;
         if (!saved || mode.kind === 'overview' || mode.kind === 'street' || (mode.kind === 'transition' && mode.end === 0)) return;
@@ -563,5 +597,6 @@ export class CityCameraController {
         };
         this.canvas.style.cursor = 'default';
         if (this.backButton) this.backButton.hidden = true;
+        this.navigationListener?.(undefined, failed);
     }
 }

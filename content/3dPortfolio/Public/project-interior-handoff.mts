@@ -1,10 +1,14 @@
 // Blend only the room being visited. The facade and its real glass stay in place.
 import { MathUtils, Mesh, type Material, type Object3D } from 'three';
 
+export function interiorApproachStart(pathDistance: number, doorwayDistance: number): number {
+    return Math.max(0, doorwayDistance - MathUtils.clamp(pathDistance * .24, 4, 16));
+}
+
 export function interiorApproachBlend(pathDistance: number, doorwayDistance: number, progress: number): number {
     if (progress <= 0) return 0;
     if (progress >= 1) return 1;
-    const start = Math.max(0, doorwayDistance - MathUtils.clamp(pathDistance * .24, 4, 16));
+    const start = interiorApproachStart(pathDistance, doorwayDistance);
     const end = Math.min(pathDistance, doorwayDistance + .35);
     return MathUtils.smoothstep(pathDistance * progress, start, end);
 }

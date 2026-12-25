@@ -9,10 +9,12 @@ import { cityFullFogDistance, cityOverviewOrbitLimit, installCityFog } from './c
 import type { Object3D } from 'three';
 import { prepareAstraSUV } from './vehicle-appearance.mjs';
 import { brightenProjectFacades, dimBackgroundBuildings } from './city-building-light.mjs';
+import { cityAssetUrl } from './city-asset-url.mjs';
 
 // Optional Meshopt transfer for this exact export; the original is still the fallback.
 // Developed with ChatGPT assistance.
-type CityAssetLoadOptions = {
+type CityAssetLoadOptions<Model> = {
+    loadDeferredModel?: (url: string) => Promise<Model>;
     readJson?: typeof fetchJson;
     loadPaving?: typeof loadCityPavingMaps;
     meshopt?: boolean;
@@ -87,11 +89,11 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
         allowFogPack = typeof document !== 'undefined', astraStage1 = false, splitStartup = false,
-        deferInteriors = false, onBuildingCatalog }: CityAssetLoadOptions = {},
+        deferInteriors = false, onBuildingCatalog, loadDeferredModel = loadModel }: CityAssetLoadOptions<Model> = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'city.startup.meshopt.glb', 'city.actors.meshopt.glb', 'arrival-v1/arrival.glb','priority-approaches.json']);
-    const path = (file: string) => `${base}/${astraStage1 && staged.has(file) ? 'astra-stage1/' : ''}${file}`;
+    const path = (file: string) => cityAssetUrl(`${base}/${astraStage1 && staged.has(file) ? 'astra-stage1/' : ''}${file}`);
     const network = readJson<RoadNetworkData>(path('road-network.json'));
     const stage = astraStage1 ? Promise.all([network, readJson<unknown>(path('priority-approaches.json'))])
         .then(([roads, priorities]) => {
@@ -176,9 +178,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
                         }
                     }
                     const loadInterior = async () => {
-                        const room = loadModel(path(splitDirectory + pair.interior));
+                        const room = loadDeferredModel(path(splitDirectory + pair.interior));
                         if (!pair.detail) return room;
-                        const decoration = loadModel(path(splitDirectory + pair.detail)).catch(error => {
+                        const decoration = loadDeferredModel(path(splitDirectory + pair.detail)).catch(error => {
                             console.warn('Optional interior decoration could not load:', error);
                             return undefined;
                         });

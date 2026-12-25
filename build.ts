@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { createHash } from 'node:crypto';
 import * as path from 'path';
 import processThis from 'process';
 import * as UglifyJS from 'uglify-js';
@@ -99,6 +100,43 @@ async function copyFiles(src: string, dest: string) {
 async function copyFilesInit() {
   await copyFiles(srcDir, destDir)
   console.log('Copying completed.')
+}
+
+/** Opt-in manifests for any content project, independent of checkout/build timestamps. */
+async function writeAssetVersions() {
+  const contentRoot = path.join(destDir, 'content');
+  for (const project of await fs.promises.readdir(contentRoot, { withFileTypes: true })) {
+    if (!project.isDirectory()) continue;
+    const folder = path.join(contentRoot, project.name);
+    const server = path.join(folder, 'Server');
+    const configFile = path.join(server, 'asset-versions.config.json');
+    if (!fs.existsSync(configFile)) continue;
+    const config = JSON.parse(await fs.promises.readFile(configFile, 'utf8')) as {
+      publicDirectory: string; include: string[]; extensions: string[];
+    };
+    const validRelative = (value: string) => typeof value === 'string' &&
+      value.split('/').every(part => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..');
+    if (!validRelative(config.publicDirectory) || !Array.isArray(config.include) || !config.include.every(validRelative) ||
+        !Array.isArray(config.extensions) || !config.extensions.every(ext => /^[a-z0-9]+$/i.test(ext))) {
+      throw new Error('Invalid asset version manifest config: ' + configFile);
+    }
+    const root = path.join(folder, config.publicDirectory);
+    const extensions = new Set(config.extensions.map(ext => '.' + ext.toLowerCase()));
+    const versions: Record<string, string> = {};
+    for (const include of config.include) {
+      const directory = path.join(root, include);
+      const entries = await fs.promises.readdir(directory, { recursive: true, withFileTypes: true });
+      // Stream files one by one, including large binary assets, without retaining them in memory.
+      for (const entry of entries) {
+        if (!entry.isFile() || !extensions.has(path.extname(entry.name).toLowerCase())) continue;
+        const file = path.join(entry.parentPath, entry.name);
+        const digest = createHash('sha256');
+        for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
+        versions[path.relative(root, file).split(path.sep).join('/')] = digest.digest('hex');
+      }
+    }
+    await fs.promises.writeFile(path.join(server, 'asset-versions.json'), JSON.stringify(versions), 'utf8');
+  }
 }
 
 function runTsc() {
@@ -361,6 +399,7 @@ function clearBuildDir() {
     await copyFilesInit()
     runTsc()
     await miniBuildJs()
+    await writeAssetVersions()
     console.log("Finish!")
   }
 

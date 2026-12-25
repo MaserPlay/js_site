@@ -186,7 +186,14 @@ const cityActionStyles = (Object.keys(cityActionArt) as CityAction[]).map(name =
     ].join('\n');
 }).join('\n');
 
+/** Match the browser's strict debug=1 opt-in; duplicate or other flags do not enable it. */
+export function cityDebugRequest(requestUrl: string): boolean {
+    const query = requestUrl.indexOf('?');
+    return query >= 0 && new URLSearchParams(requestUrl.slice(query + 1)).getAll('debug').join(',') === '1';
+}
+
 export const cityViewOptions = {
+    cityDebugPanel: false,
     cityActionStyles,
     settingsGearPath,
     settingsRingPath,

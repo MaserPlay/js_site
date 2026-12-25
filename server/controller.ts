@@ -2,12 +2,13 @@ import express from 'express';
 import { siteSupport } from './middleware';
 import { pagesRouter, errorHandler } from './pages';
 import { apiRouter, sitemap } from './api';
-import { getPublicAssetDirectory } from './content-registry';
+import { getContentAssetAccess } from './content-registry';
 
 /** Registration order: public files, sitemap, device check, dynamic routes, errors. */
 export function registerRoutes(app: express.Express): void {
     app.use('/', express.static('static'));
     const serveContent = express.static('content');
+    const serveWithoutLastModified = express.static('content', { lastModified: false });
     app.use('/content', async (req, res, next) => {
         const requestPath = req.path;
         let localPath: string;
@@ -18,19 +19,40 @@ export function registerRoutes(app: express.Express): void {
         if (localPath.includes('\\') || parts.some(part => part.endsWith('.') || part !== part.trimEnd())) {
             res.sendStatus(404); return;
         }
-        const directory = parts.length > 1 ? await getPublicAssetDirectory(parts[0]) : undefined;
-        if (!directory || parts[1] === directory) return serveContent(req, res, next);
-        if (parts[1].toLowerCase() !== directory.toLowerCase()) {
+        if (parts.length < 2) return serveContent(req, res, next);
+        const { content, directory } = await getContentAssetAccess(parts[0]);
+        if (directory && parts[1].toLowerCase() !== directory.toLowerCase()) {
             res.sendStatus(404); return;
         }
 
-        // Match the on-disk spelling on case-sensitive hosts.
-        parts[1] = directory;
+        const relative = parts.slice(directory ? 2 : 1).join('/');
+        const policy = relative && (req.method === 'GET' || req.method === 'HEAD')
+            ? await content?.publicAssetCachePolicy(req, relative) : undefined;
+        const serve = policy?.lastModified === false ? serveWithoutLastModified : serveContent;
+        const oldCacheControl = res.getHeader('Cache-Control');
+        const oldEtag = res.getHeader('ETag');
+        if (policy?.cacheControl !== undefined) res.setHeader('Cache-Control', policy.cacheControl);
+        if (policy?.etag !== undefined) res.setHeader('ETag', policy.etag);
+        if (policy?.status !== undefined) { res.sendStatus(policy.status); return; }
+
         const originalUrl = req.url;
-        const trailingSlash = localPath.endsWith('/') ? '/' : '';
-        req.url = '/' + parts.map(encodeURIComponent).join('/') + trailingSlash + originalUrl.slice(requestPath.length);
-        serveContent(req, res, error => {
+        // Match the on-disk spelling on case-sensitive hosts.
+        if (directory && parts[1] !== directory) {
+            parts[1] = directory;
+            const trailingSlash = localPath.endsWith('/') ? '/' : '';
+            req.url = '/' + parts.map(encodeURIComponent).join('/') + trailingSlash + originalUrl.slice(requestPath.length);
+        }
+        serve(req, res, error => {
             req.url = originalUrl;
+            // A missing asset may fall through to a dynamic/error page. Do not give that page an asset policy.
+            if (policy?.cacheControl !== undefined) {
+                if (oldCacheControl === undefined) res.removeHeader('Cache-Control');
+                else res.setHeader('Cache-Control', oldCacheControl);
+            }
+            if (policy?.etag !== undefined) {
+                if (oldEtag === undefined) res.removeHeader('ETag');
+                else res.setHeader('ETag', oldEtag);
+            }
             next(error);
         });
     });

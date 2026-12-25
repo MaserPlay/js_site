@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ejs = require('ejs');
-const { cityViewOptions } = require('../../../node_modules/.city-tests/content/3dPortfolio/Server/view-data.js');
+const { cityViewOptions, cityDebugRequest } = require('../../../node_modules/.city-tests/content/3dPortfolio/Server/view-data.js');
 
 describe('City visitor settings', () => {
     let debug, graphics;
@@ -18,19 +18,24 @@ describe('City visitor settings', () => {
     });
 
     it('requires an explicit debug=1 link', () => {
-        for (const search of ['', '?debug', '?debug=0', '?debugging=1', '?nomini', '?debug=1&debug=0']) {
+        for (const search of ['', '?debug', '?debug=0', '?debugging=1', '?nomini', '?debug=1&debug=0', '?debug=1&debug=1', '?debug%5B%5D=1', '?next=debug%3D1']) {
             assert.equal(debug.cityDebugEnabled(search), false, search);
+            assert.equal(cityDebugRequest('/content/3dPortfolio/' + search), false, search);
         }
         assert.equal(debug.cityDebugEnabled('?debug=1&nomini'), true);
+        for (const search of ['?debug=1&nomini', '?project=quickvox&debug=1', '?debug=%31']) {
+            assert.equal(cityDebugRequest('/content/3dPortfolio/' + search), true);
+            assert.equal(debug.cityDebugEnabled(search), true);
+        }
     });
 
-    it('uses the existing shared EJS translations and starts with debug hidden', () => {
+    it('uses existing translations and never sends debug controls on ordinary requests', () => {
         const template = fs.readFileSync('content/3dPortfolio/index.ejs', 'utf8');
         for (const lang of ['en', 'ru']) {
             const dict = JSON.parse(fs.readFileSync('locales/' + lang + '.json', 'utf8'));
             const missing = [];
-            const html = ejs.render(template, {
-                ...cityViewOptions,
+            const render = cityDebugPanel => ejs.render(template, {
+                ...cityViewOptions, cityDebugPanel,
                 getLocale: () => lang,
                 __: key => {
                     if (!Object.hasOwn(dict, key)) missing.push(key);
@@ -38,13 +43,19 @@ describe('City visitor settings', () => {
                 },
                 js_module_include: name => name + '.mjs',
             });
+            const html = render(false), debugHtml = render(true);
             assert.match(html, /href="\/content\/3dPortfolio\/Public\/city\.css"/);
             assert.match(html, /--city-action-housing-live: url\("data:image\/svg\+xml,/);
             assert.ok(cityViewOptions.settingsPinionPaths.every(p => p.startsWith('M')));
-            assert.match(html, /id="debug"[^>]+hidden/);
+            assert.doesNotMatch(html, /id="(?:debug|debug-fps|city-graphics|simulation-pause|simulation-speed|starting-vehicles-count|pedestrian-count|download-city-diagnostics|city-project-swap)"/);
+            assert.match(debugHtml, /id="debug"[^>]+hidden/);
+            for (const id of ['debug-fps','city-graphics','simulation-pause','simulation-speed','starting-vehicles-count','pedestrian-count','download-city-diagnostics','city-project-swap']) {
+                assert.ok(debugHtml.includes('id="' + id + '"'), id);
+            }
+            assert.ok(Buffer.byteLength(debugHtml) - Buffer.byteLength(html) > 4000);
             assert.match(html, /id="city-settings"/);
             assert.doesNotMatch(html, /city-button-look|debug-labels/);
-            assert.match(html, /id="debug-fps"/);
+            assert.match(debugHtml, /id="debug-fps"/);
             assert.match(html, /id="city-public-quality" aria-describedby="city-quality-help"/);
             const guide = html.match(/<aside id="city-camera-guide"[\s\S]*?<\/aside>/)[0];
             for (const [row, gesture, action] of [

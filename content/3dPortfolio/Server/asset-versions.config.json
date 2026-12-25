@@ -1,0 +1,5 @@
+{
+  "publicDirectory": "Public",
+  "include": ["exports"],
+  "extensions": ["glb", "json", "png", "webp", "jpg", "jpeg"]
+}

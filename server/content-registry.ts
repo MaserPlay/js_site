@@ -9,6 +9,7 @@ async function loadContent() {
     const directory = path.resolve(__dirname, '../content');
     const entries = await fs.promises.readdir(directory, { withFileTypes: true });
     const classes = new Map<string, IContent>();
+    const assetClasses = new Map<string, IContent>();
     const publicDirectories = new Map<string, string>();
 
     await Promise.all(entries.filter(entry => entry.isDirectory()).map(async ({ name }) => {
@@ -27,11 +28,18 @@ async function loadContent() {
             const publicDirectory = content.publicAssetDirectory();
             if (publicDirectory) publicDirectories.set(key, publicDirectory);
             classes.set(name, content);
+            assetClasses.set(key, content);
         } catch (error) {
             console.error(`Unable to load content ${name}:`, error);
         }
     }));
-    return { classes, publicDirectories };
+    return { classes, assetClasses, publicDirectories };
+}
+
+export async function getContentAssetAccess(name: string) {
+    const { assetClasses, publicDirectories } = await registry;
+    const key = name.toLowerCase();
+    return { content: assetClasses.get(key), directory: publicDirectories.get(key) };
 }
 
 export async function getPublicAssetDirectory(name: string): Promise<string | undefined> {

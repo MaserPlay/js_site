@@ -2,6 +2,7 @@
 // Developed with ChatGPT assistance.
 import { ImageBitmapLoader, Loader, LoaderUtils, LoadingManager, Texture, TextureLoader } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cityAssetUrl } from './city-asset-url.mjs';
 
 const sharedPath = /^shared-images\/[a-f0-9]{64}\.png$/;
 
@@ -38,6 +39,7 @@ class ScopedActorImages extends Loader<Texture> {
 /** Use one loader per city crowd. Legacy meshes keep their original embedded PNG path. */
 export function createSharedActorLoader(): GLTFLoader {
     const manager = new LoadingManager();
+    manager.setURLModifier(cityAssetUrl);
     const images = new ScopedActorImages(manager);
     manager.addHandler(sharedPath, images);
     const loader = new GLTFLoader(manager);
