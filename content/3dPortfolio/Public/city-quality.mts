@@ -35,6 +35,7 @@ export interface CityGraphicsSettings {
     fogDistance?: number;
     streetLightLimit?: number;
     roomLightLimit?: number;
+    trafficEnabled?: boolean;
     ambient: number;
     moon: number;
     street: number;
@@ -156,6 +157,20 @@ export class CityQualityGovernor {
     }
 }
 
+/** Only after Auto exhausts all quality tiers and stays severely slow. */
+export class CityTrafficGovernor {
+    private since?:number;
+    disabled=false;
+    sample(now:number,eligible:boolean,fps:number):boolean {
+        if(this.disabled)return false;
+        if(!eligible||!Number.isFinite(fps)||fps>=14){this.since=undefined;return false;}
+        this.since??=now;
+        if(now-this.since<6000)return false;
+        this.disabled=true;return true;
+    }
+    reset():void{this.since=undefined;}
+}
+
 type CityGraphicsListener = (settings: Readonly<CityGraphicsSettings>) => void;
 
 class CityGraphicsState {
@@ -190,6 +205,7 @@ export function installCityGraphics(
     const mobile = cityUsesMobileGraphics();
     const tierCount = mobile ? mobileCityTiers.length : cityQualityTiers.length;
     const governor = new CityQualityGovernor(mobile);
+    const traffic = new CityTrafficGovernor();
     const settings = { ...defaultCityGraphics };
     const mode = root?.querySelector<HTMLSelectElement>('[data-city-auto]');
     const target = root?.querySelector<HTMLSelectElement>('[data-city-target]');
@@ -216,7 +232,7 @@ export function installCityGraphics(
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);
-        state.apply(effective);
+        state.apply({...effective,trafficEnabled: !!root || !automatic() || !traffic.disabled});
         if (manual) manual.disabled = automatic();
         if (root) root.dataset.cityQualityTier = automatic() ? String(governor.tier) : 'manual';
     };
@@ -226,7 +242,7 @@ export function installCityGraphics(
         if (!Object.hasOwn(settings, key)) continue;
         input.addEventListener('change', () => {
             if (key === 'shadows') settings.shadows = (input as HTMLInputElement).checked;
-            else if (key !== 'simpleGlass') {
+            else if (key !== 'simpleGlass' && key !== 'trafficEnabled') {
                 const value = Number(input.value);
                 if (Number.isFinite(value)) settings[key] = value;
             }
@@ -235,6 +251,7 @@ export function installCityGraphics(
     }
     const changeMode = () => {
         governor.restart();
+        traffic.reset();
         apply();
     };
     visitorMode?.addEventListener("change", () => {
@@ -243,13 +260,13 @@ export function installCityGraphics(
     });
     mode?.addEventListener('change', changeMode);
     target?.addEventListener('change', changeMode);
-    document.addEventListener('visibilitychange', () => governor.resetWindow());
+    document.addEventListener('visibilitychange', () => { governor.resetWindow(); traffic.reset(); });
     apply();
 
     let reported: CityFrameStats | undefined;
     let firstVisibleFrame: number | undefined;
     return {
-        pauseSampling(): void { governor.resetWindow(); },
+        pauseSampling(): void { governor.resetWindow(); traffic.reset(); },
         update(now: number): void {
             if (!document.hidden && firstVisibleFrame === undefined) firstVisibleFrame = now;
             // Deferred exterior art and cold shader work make the first few seconds unrepresentative.
@@ -258,6 +275,7 @@ export function installCityGraphics(
             if (governor.sample(now, !document.hidden, automatic() && warmedUp, goal)) apply();
             if (governor.stats && reported !== governor.stats) {
                 reported = governor.stats;
+                if(traffic.sample(now,!root&&automatic()&&warmedUp&&governor.tier===tierCount-1,reported.fps))apply();
                 const summary = automatic() ? String(governor.tier + 1) + '/' + tierCount : '—';
                 if (stats) stats.value = summary + ' · ' + reported.p90Ms.toFixed(1) + ' / ' + reported.maxMs.toFixed(0) + ' ms';
                 if (fpsDisplay) fpsDisplay.textContent = reported.fps.toFixed(1);

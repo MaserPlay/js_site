@@ -226,6 +226,8 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         if (swap.start(animate) && !swap.active) finish();
     };
     const queue = (sortValue: string) => {
+        // Cancel a nonmodal pending room visit before its building can change lots.
+        if(cameraController.canInteractOverview && cameraController.navigationRoomId) cameraController.leaveForNavigation();
         pending = { sortValue, seconds: 0 };
         dispatch();
         if (pending) {

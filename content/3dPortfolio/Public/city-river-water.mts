@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { limitRiverDraw, riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
 import { navigatingRiverBoats, riverLiftGLSL, riverVertexLift } from './river-wave-motion.mjs';
+import { authoredBoatReach } from './river-boat-route.mjs';
 import { riverWaterFragment } from './shaders/river-water.generated.mjs';
 
 export const vertexShader = `
@@ -48,6 +49,9 @@ void main() {
 
 const riverSurfaceName = /(?:^|\/\s*)river_water$/i;
 
+const riverEconomy = new WeakMap<THREE.Object3D, (enabled:boolean)=>void>();
+export function setCityRiverEconomy(city:THREE.Object3D,enabled:boolean):void { riverEconomy.get(city)?.(enabled); }
+
 const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number, trafficSeconds?: number) => void>();
 
 /** Advance the hull transforms before frustum/shadow evaluation and share the water clock. */
@@ -56,7 +60,7 @@ export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera,
 }
 
 export { riverVertexLift };
-export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift): void {
+export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift, startEconomy = false): void {
     if (riverUpdates.has(city)) return;
     const surfaces: { mesh: THREE.Mesh; side: THREE.Side }[] = [];
     const bounds = new THREE.Box3();
@@ -73,6 +77,23 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
         surfaces.push({ mesh: object, side: object.material.side });
     });
     if (!surfaces.length) return;
+    const boatsToShow: {node:THREE.Object3D;visible:boolean}[] = [];
+    city.traverse(node => {if(authoredBoatReach(node.name))boatsToShow.push({node,visible:node.visible});});
+    const flats=new Map<THREE.Side,THREE.MeshBasicMaterial>();
+    const flat=(side:THREE.Side)=>{
+        if(!flats.has(side))flats.set(side,new THREE.MeshBasicMaterial({
+            name:'City river economy water',color:0x233b57,side,fog:true,toneMapped:false,
+        }));
+        return flats.get(side)!;
+    };
+    if(startEconomy) {
+        // Metered connections can avoid wave tessellation and boat-route CPU work
+        // entirely. The authored boat meshes are embedded in the core already.
+        for(const {mesh,side} of surfaces)mesh.material=flat(side);
+        for(const {node} of boatsToShow)node.visible=false;
+        riverUpdates.set(city,()=>{});
+        return;
+    }
 
     const riverAcrossX = new THREE.Vector2(
         (bounds.min.x + bounds.max.x) * 0.5,
@@ -82,9 +103,12 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
     const materials = new Map<number, THREE.ShaderMaterial>();
     const animated: THREE.Mesh[] = [];
     const time = { value: 0 };
-    let ticked = false;
+    let ticked = false, economy = false;
+    const normalSurfaces: {mesh:THREE.Mesh;side:THREE.Side;originalGeometry:THREE.BufferGeometry;
+        normalGeometry:THREE.BufferGeometry;material:THREE.ShaderMaterial;normalHook:THREE.Mesh['onBeforeRender'];originalHook:THREE.Mesh['onBeforeRender']}[]=[];
 
     for (const { mesh, side } of surfaces) {
+        const originalGeometry = mesh.geometry, originalHook = mesh.onBeforeRender;
         const tessellated = subdivideRiverStrips(mesh.geometry, mesh.matrixWorld);
         if (tessellated) {
             mesh.geometry = tessellated;
@@ -115,11 +139,25 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
             materials.set(key, material);
         }
         mesh.material = material;
+        normalSurfaces.push({mesh,side,originalGeometry,normalGeometry:mesh.geometry,material,
+            normalHook:mesh.onBeforeRender,originalHook});
     }
-
+    const oldChildren=new Set(city.children);
     const boats = navigatingRiverBoats(city, animated, lift);
+    for(const node of city.children)if(!oldChildren.has(node))boatsToShow.push({node,visible:node.visible});
+    riverEconomy.set(city,enabled=>{
+        if(economy===enabled)return;
+        economy=enabled;
+        for(const {mesh,side,originalGeometry,normalGeometry,material,normalHook,originalHook} of normalSurfaces){
+            mesh.geometry=enabled?originalGeometry:normalGeometry;
+            mesh.material=enabled?flat(side):material;
+            mesh.onBeforeRender=enabled?originalHook:normalHook;
+        }
+        for(const {node,visible} of boatsToShow)node.visible=!enabled&&visible;
+    });
     const eye = new THREE.Vector3();
     riverUpdates.set(city, (camera, seconds, trafficSeconds) => {
+        if(economy)return;
         ticked = true;
         time.value = seconds ?? (performance.now() - startedAt) * 0.001;
         if (!boats.length) return;

@@ -657,3 +657,18 @@
     }
     #city-interior-controls > .city-interior-stair { order: -1; }
   }
+
+/* Compact nonmodal loading notification; never intercepts camera gestures. */
+#city-entry-status[hidden] { display:none !important; }
+#city-entry-status {
+  position:fixed; z-index:101; left:50%; top:calc(env(safe-area-inset-top,0px) + 3.65rem);
+  transform:translateX(-50%); width:max-content; max-width:calc(100vw - 1rem);
+  color:#b1dfd4; background:#17262dd9; border:1px solid #507d8370;
+  border-radius:.24rem; padding:.2rem .4rem; pointer-events:none;
+  display:flex; align-items:center; gap:.35rem; font:500 .72rem/1.2 system-ui,sans-serif;
+}
+#city-entry-status svg { width:1rem; height:1rem; flex:none; }
+#city-entry-status progress { width:clamp(3rem, 12vw, 7rem); height:.2rem; accent-color:#92d9c8; }
+#city-entry-status small { color:#b7d4d1; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#city-entry-status small:empty { display:none; }
+@media (max-width:600px) { #city-entry-status { top:calc(env(safe-area-inset-top,0px) + 3.2rem); } }

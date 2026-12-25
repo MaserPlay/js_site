@@ -18,7 +18,7 @@ export function earlyCityAssets(search: string, leanPackSupported: boolean): str
         ...(stage ? [dir + 'priority-approaches.json'] : []),
         'camera-area.json', 'building-catalog.json', 'building-placements.json',
         // Let the loader choose and verify the pack as usual. Do not fetch an unused fallback.
-        ...(stage && leanPackSupported ? [dir + 'city.startup.meshopt.glb'] : []),
+        ...(stage && leanPackSupported ? [dir + 'chunks-v2/manifest.json'] : []),
     ].map(file => cityStartupPack + '/' + file);
 }
 

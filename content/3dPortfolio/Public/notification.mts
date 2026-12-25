@@ -1,6 +1,6 @@
 type NotificationKind = 'error' | 'warn' | 'log';
 
-function alert(kind: NotificationKind, msg: string) {
+function alert(kind: NotificationKind, msg: string, dismissible = true) {
     let bootstrapColor = (() => {
         switch (kind) {
             case 'error':
@@ -16,7 +16,7 @@ function alert(kind: NotificationKind, msg: string) {
     <div class="toast-body">
       ${escapeHtml(msg)}
     </div>
-    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+    ${dismissible ? '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>' : ''}
   </div>
 </div>`
     const container = document.querySelector('.toast-container')!;
@@ -24,7 +24,8 @@ function alert(kind: NotificationKind, msg: string) {
     container.insertAdjacentHTML('beforeend', html);
 
     const element = container.lastElementChild as HTMLElement;
-    window.bootstrap.Toast.getOrCreateInstance(element).show();
+    if(!dismissible) element.addEventListener('hidden.bs.toast',()=>element.remove(),{once:true});
+    window.bootstrap.Toast.getOrCreateInstance(element, dismissible ? undefined : {delay:6500}).show();
 }
 
 export function addExecptionListeners() {
@@ -54,8 +55,8 @@ export function log(msg: unknown) {
 export function errorAlert(msg: unknown) {
     alert('error', String(msg))
 }
-export function warnAlert(msg: unknown) {
-    alert('warn', String(msg))
+export function warnAlert(msg: unknown, dismissible = true) {
+    alert('warn', String(msg), dismissible)
 }
 export function logAlert(msg: unknown) {
     alert('log', String(msg))

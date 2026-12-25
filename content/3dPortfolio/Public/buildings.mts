@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Scene } from './scene.mjs';
-import { warn } from './notification.mjs';
+import type { ModelProgress } from './city-deferred-models.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
 import { beginProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
 import { addFinalContactLinks, prepareCafeLinks } from './final-contact-links.mjs';
@@ -43,7 +43,7 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly data: BuildingModel, 
         private readonly model: THREE.Group,
         private readonly rContext: () => RenderContext,
-        private readonly loadInterior?: () => Promise<{ scene: THREE.Group }>,
+        private readonly loadInterior?: (progress?: ModelProgress) => Promise<{ scene: THREE.Group }>,
         private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
         private readonly loadFacade?: () => Promise<{ scene: THREE.Group }>,
     ) {
@@ -171,17 +171,18 @@ export class ProjectBuilding implements MouseInteractible {
             return new RoomWalkSpace(this.model,points[0],points[1],heights,eyeHeight);
         };
         if (!load) return camera.enterBuilding(...points, this.modelId, onFoot ? makeWalkSpace() : undefined);
-        return camera.enterBuildingWhenReady(...points, async signal => {
+        return camera.enterBuildingWhenReady(...points, async (signal, report) => {
             const isCafe = this.modelId === 'building.avenue.08';
             const project = this.technical_name;
             const exhibitData = project ? beginProjectExhibitData(project) : undefined;
             const [{ scene }, cafeLinks] = await Promise.all([
-                load(), isCafe ? prepareCafeLinks() : [],
+                load(progress => report(progress.done ? { stage:'prepare' } : { stage:'download', ...progress })), isCafe ? prepareCafeLinks() : [],
             ]);
             if (signal.aborted) {
                 disposeInterior(scene);
                 return { update: () => {}, release: () => {} };
             }
+            report({stage:'prepare'});
             markCityShadowMeshes(scene);
             const ctx = this.rContext();
             const exhibits = project && exhibitData
@@ -237,10 +238,7 @@ export class ProjectBuilding implements MouseInteractible {
                     disposeInterior(scene);
                 },
             };
-        }, error => {
-            console.warn('Could not load the project interior:', error);
-            warn('Не удалось загрузить интерьер. Попробуйте открыть здание ещё раз.');
-        }, this.modelId);
+        }, () => {}, this.modelId, () => this.open(), () => camera.isWalkingStreet===onFoot && !this.parcelInMotion && toWorld(doorway).distanceToSquared(points[0])<1e-6);
     }
 }
 

@@ -5,6 +5,7 @@ import type { OverviewCollision } from './overview-collision.mjs';
 import { interiorApproachBlend, interiorApproachStart } from './project-interior-handoff.mjs';
 import { CityStreetWalk, streetEyeHeight, type StreetOccupied } from './city-street-walk.mjs';
 import type { RoomWalkSpace } from './city-room-walk.mjs';
+import { warnAlert } from './notification.mjs';
 
 const defaultPanArea = new THREE.Box3(
     new THREE.Vector3(-12, 2, -110),
@@ -32,12 +33,19 @@ type CameraMode =
     }
     | { kind: 'interior' };
 
+type InteriorLoadState = { stage:'download'|'prepare'; loaded?:number; total?:number };
 type PreparedInterior = { update: (blend: number) => void; release: () => void; walkSpace?: RoomWalkSpace };
 
 export class CityCameraController {
     private mode: CameraMode = { kind: 'overview' };
     private transitionSpeed = 1;
     private pendingEntry?: AbortController;
+    private pendingRoom?: string;
+    private waitingOutside = false;
+    private waitingInterior?: PreparedInterior;
+    private resumeWaiting?: () => void;
+    private readonly activePointers = new Set<number>();
+    private inputQuietSeconds = 0;
     private navigationListener?: (id: string | undefined, failed: boolean) => void;
     private preparedInterior?: PreparedInterior;
     private projectRoom?: string;
@@ -88,6 +96,15 @@ export class CityCameraController {
         private readonly backButton: HTMLButtonElement | null,
     ) {
         this.orbit.addEventListener('change', () => this.constrainPan());
+        this.canvas.addEventListener('pointerdown', event => { this.activePointers.add(event.pointerId); });
+        const releasePointer = (event: PointerEvent) => {
+            if (this.activePointers.delete(event.pointerId)) this.inputQuietSeconds=.25;
+        };
+        window.addEventListener('pointerup',releasePointer);
+        window.addEventListener('pointercancel',releasePointer);
+        this.canvas.addEventListener('lostpointercapture',releasePointer);
+        this.canvas.addEventListener('wheel',()=>{this.inputQuietSeconds=.25;},{passive:true});
+        window.addEventListener('blur',()=>{this.activePointers.clear();this.inputQuietSeconds=.25;});
 
         this.canvas.addEventListener('pointerdown', (event) => {
             if (this.mode.kind !== 'interior' || this.freeRoom || this.roomWalk || this.exhibitReturn || !event.isPrimary || event.button !== 0) return;
@@ -121,6 +138,7 @@ export class CityCameraController {
                 event.preventDefault();
                 return;
             }
+            if (event.key === 'Escape' && !event.defaultPrevented && this.pendingEntry && this.waitingOutside) { this.leaveBuilding(); event.preventDefault(); return; }
             if (event.key === 'Escape' && !event.defaultPrevented && !this.isOverview && (!this.isWalkingStreet || this.pendingEntry !== undefined) &&
                 !(typeof document !== 'undefined' && document.querySelector('dialog[open]'))) {
                 this.leaveBuilding();
@@ -159,7 +177,7 @@ export class CityCameraController {
     }
 
     get isWalkingStreet(): boolean { return this.mode.kind === 'street'; }
-    get canInteractStreet(): boolean { return this.isWalkingStreet && !this.pendingEntry && !this.photoOverlay; }
+    get canInteractStreet(): boolean { return this.isWalkingStreet && !this.photoOverlay; }
     get streetFootPosition(): THREE.Vector3 | undefined { return this.mode.kind === 'street' ? this.mode.walk.feet : undefined; }
 
     startStreetWalk(): boolean {
@@ -192,6 +210,7 @@ export class CityCameraController {
         if (!this.canDriveFirstPerson) return;
         const movement = this.mode.kind === 'street' ? this.mode : this.freeRoom;
         movement?.walk.turn(dx,dy);
+        if(dx || dy) this.inputQuietSeconds=.25;
     }
 
     leaveFirstPersonRoom(): void {
@@ -225,7 +244,7 @@ export class CityCameraController {
     }
 
     get isOverview() {
-        return this.mode.kind === 'overview' && !this.pendingEntry;
+        return this.mode.kind === 'overview';
     }
 
     get canInteractOverview() {
@@ -234,6 +253,7 @@ export class CityCameraController {
 
     /** Current navigation intent, including an incoming flight but not a return flight. */
     get navigationRoomId(): string | undefined {
+        if (this.pendingEntry) return this.pendingRoom;
         return this.mode.kind === 'interior' || (this.mode.kind === 'transition' && this.mode.end === 1)
             ? this.projectRoom : undefined;
     }
@@ -371,21 +391,89 @@ export class CityCameraController {
         return true;
     }
 
-    /** Start the exterior flight immediately, but stop before the interior handoff until ready. */
+    private entryPanel(): HTMLElement | null {
+        return typeof document === 'undefined' ? null : document.getElementById('city-entry-status');
+    }
+
+    private showEntryStatus(stage?: 'download'|'prepare', progress?: InteriorLoadState): void {
+        const panel=this.entryPanel();
+        if (!panel) return;
+        panel.hidden=!stage;
+        if(!stage) return;
+        panel.dataset.state=stage;
+        const message=panel.querySelector<HTMLElement>('[data-entry-message]');
+        if(message && message.textContent!==panel.dataset[stage]) message.textContent=panel.dataset[stage] ?? '';
+        const meter=panel.querySelector<HTMLProgressElement>('progress');
+        const details=panel.querySelector<HTMLElement>('[data-entry-bytes]');
+        const known=stage==='download' && progress?.total!==undefined && progress.total>0 && (progress.loaded??0)<=progress.total;
+        if(meter) {
+            meter.hidden=stage!=='download' && stage!=='prepare';
+            if(known) { meter.max=progress!.total!;meter.value=progress!.loaded??0; }
+            else meter.removeAttribute('value');
+        }
+        if(details) {
+            const loaded=progress?.loaded??0;
+            details.textContent=stage==='download' && loaded>0 ? (known
+                ? `${Math.floor(loaded/progress!.total!*100)}% · ${((progress!.total!-loaded)/1048576).toFixed(1)} MiB ${panel.dataset.remaining??''}`
+                : `${(loaded/1048576).toFixed(1)} MiB`) : '';
+        }
+    }
+
+    private clearPendingEntry(): void {
+        this.pendingEntry?.abort();
+        this.pendingEntry=undefined;
+        this.pendingRoom=undefined;
+        this.waitingOutside=false;
+        this.resumeWaiting=undefined;
+        this.waitingInterior?.release();
+        this.waitingInterior=undefined;
+        this.showEntryStatus();
+    }
+
+    /** Approach immediately; if download outlasts the safe exterior segment, return control. */
     enterBuildingWhenReady(doorway: THREE.Vector3, arrival: THREE.Vector3, lookAt: THREE.Vector3,
-        prepare: (signal: AbortSignal) => Promise<PreparedInterior>, onError: (error: unknown) => void, buildingId?: string): boolean {
+        prepare: (signal: AbortSignal, report:(state:InteriorLoadState)=>void) => Promise<PreparedInterior>,
+        onError: (error: unknown) => void, buildingId?: string, retry?:()=>void, canReuse?:()=>boolean): boolean {
+        if(this.pendingEntry && this.waitingOutside && this.pendingRoom===buildingId) {
+            // The selected visit is already in progress; readiness resumes it automatically.
+            return true;
+        }
         if (!this.enterBuilding(doorway, arrival, lookAt, buildingId)) return false;
         const ticket = this.pendingEntry = new AbortController();
+        this.pendingRoom=buildingId;
+        this.showEntryStatus('download');
         this.canvas.style.cursor = 'progress';
-        void Promise.resolve().then(() => prepare(ticket.signal)).then(interior => {
+        void Promise.resolve().then(() => { if(ticket.signal.aborted) throw new Error("Entry canceled"); return prepare(ticket.signal, progress=>{
+            if(this.pendingEntry===ticket) this.showEntryStatus(progress.stage,progress);
+        }); }).then(interior => {
             if (this.pendingEntry !== ticket) { interior.release(); return; }
+            if(this.waitingOutside) {
+                this.waitingInterior=interior;
+                this.showEntryStatus();
+                this.resumeWaiting=()=>{
+                    if(!this.canInteractOverview&&!this.canInteractStreet) return;
+                    if(canReuse && !canReuse()) { this.clearPendingEntry(); retry?.(); return; }
+                    this.resumeWaiting=undefined;
+                    this.waitingInterior=undefined;
+                    this.pendingEntry=undefined;
+                    this.pendingRoom=undefined;
+                    this.waitingOutside=false;
+                    if(this.enterBuilding(doorway,arrival,lookAt,buildingId)) this.preparedInterior=interior;
+                    else {ticket.abort();interior.release();this.navigationListener?.(undefined,true);}
+                };
+                return;
+            }
             this.pendingEntry = undefined;
+            this.pendingRoom=undefined;
             this.preparedInterior = interior;
+            this.showEntryStatus();
             this.canvas.style.cursor = 'default';
         }, error => {
             if (this.pendingEntry !== ticket) return;
-            this.pendingEntry = undefined;
             this.leaveBuilding(true);
+            const offline=typeof navigator!=='undefined' && navigator.onLine===false;
+            const copy=this.entryPanel()?.dataset[offline?'offline':'error'];
+            if(copy) warnAlert(copy,false);
             onError(error);
         });
         return true;
@@ -397,6 +485,7 @@ export class CityCameraController {
             point => [point.x, point.y, point.z].every(Number.isFinite)
         ) || arrival.distanceToSquared(lookAt) < 1e-8) return false;
 
+        this.clearPendingEntry();
         const position = this.camera.position.clone();
         const points = [position];
         if (doorway.distanceToSquared(position) > 1e-8 &&
@@ -440,7 +529,14 @@ export class CityCameraController {
         return true;
     }
 
+    private resumeEntryAfterInput(): void {
+        if (!this.waitingInterior || !this.waitingOutside || this.activePointers.size || this.inputQuietSeconds>0) return;
+        if (this.mode.kind==='street' && (this.mode.forward || this.mode.right)) return;
+        if(this.canInteractOverview || this.canInteractStreet) this.resumeWaiting?.();
+    }
+
     update(delta: number) {
+        this.inputQuietSeconds=Math.max(0,this.inputQuietSeconds-Math.max(0,Math.min(delta,.1)));
         const mode = this.mode;
         const transitionDelta = Math.max(0, delta) * this.transitionSpeed;
         if (mode.kind === 'street') {
@@ -449,6 +545,7 @@ export class CityCameraController {
             this.camera.position.y += streetEyeHeight;
             this.look.set(mode.walk.pitch,mode.walk.yaw,0,'YXZ');
             this.camera.quaternion.setFromEuler(this.look);
+            this.resumeEntryAfterInput();
         } else if (mode.kind === 'overview' && !this.exhibitReturn) {
             this.orbit.update(delta);
             const view = this.orbit.object;
@@ -463,6 +560,7 @@ export class CityCameraController {
             } else {
                 this.camera.lookAt(this.orbit.target);
             }
+            this.resumeEntryAfterInput();
         } else if (this.exhibitMotion) {
             const motion = this.exhibitMotion;
             motion.elapsed += transitionDelta;
@@ -499,6 +597,7 @@ export class CityCameraController {
             }
         } else if (mode.kind === 'transition' && this.overview) {
             mode.elapsed += transitionDelta;
+            let releaseApproach = false;
             if (mode.end === 1 && this.pendingEntry) {
                 const {distance, doorwayDistance} = this.overview;
                 // Clamp elapsed too, so a slow GLB or GPU upload does not teleport
@@ -510,6 +609,7 @@ export class CityCameraController {
                     if (THREE.MathUtils.smoothstep(middle, 0, 1) <= cap) low = middle;
                     else high = middle;
                 }
+                releaseApproach = mode.elapsed >= mode.duration * low;
                 mode.elapsed = Math.min(mode.elapsed, mode.duration * low);
             }
             const eased = this.transitionProgress(mode);
@@ -518,6 +618,13 @@ export class CityCameraController {
             );
             this.camera.quaternion.slerpQuaternions(mode.from, mode.to, eased);
             this.preparedInterior?.update(this.approachBlend());
+            if (releaseApproach) {
+                // Retrace only the safe exterior segment, never enter an unprepared room.
+                this.waitingOutside=true;
+                this.mode={kind:'transition',elapsed:0,duration:Math.max(.12,this.overview.duration*eased),
+                    start:eased,end:0,from:this.camera.quaternion.clone(),to:this.overview.rotation};
+                return;
+            }
             if (eased < 1) return;
 
             if (mode.end === 1) {
@@ -538,9 +645,10 @@ export class CityCameraController {
                 this.preparedInterior?.release();
                 this.preparedInterior = undefined;
                 this.projectRoom = undefined;
-                this.roomExit = undefined;
+                if(!this.waitingOutside) this.roomExit = undefined;
                 this.leaveAfterWalk = false;
                 this.orbit.enabled = !street;
+                if(this.waitingOutside) this.canvas.style.cursor='default';
                 if (!street) this.orbit.update();
             }
         } else if (this.isFreeRoom && this.freeRoom && this.roomSpace) {
@@ -565,8 +673,13 @@ export class CityCameraController {
     }
 
     private leaveBuilding(failed = false) {
-        this.pendingEntry?.abort();
-        this.pendingEntry = undefined;
+        const wasWaiting=this.waitingOutside;
+        this.clearPendingEntry();
+        if(wasWaiting) {
+            if(this.backButton) this.backButton.hidden=true;
+            this.navigationListener?.(undefined,failed);
+            return;
+        }
         const saved = this.overview;
         const mode = this.mode;
         if (!saved || mode.kind === 'overview' || mode.kind === 'street' || (mode.kind === 'transition' && mode.end === 0)) return;

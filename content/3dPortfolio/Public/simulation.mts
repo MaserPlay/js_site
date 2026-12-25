@@ -60,12 +60,16 @@ export class RoadSimulationManager {
             if (typeof id === 'string') objects.set(id, object);
         });
 
-        const crossingEdges = new Set<string>();
         for (const junction of network.data.junctions) {
             this.addController(new JunctionController(junction, network, objects, undefined, priority?.get(junction.id)));
-            for (const edgeId of junction.movementEdgeIds) crossingEdges.add(edgeId);
         }
+        this.populateVehicles(setup);
+    }
 
+    /** Road signals are ready for the first frame; car models may arrive later. */
+    populateVehicles(setup: ViewerSetupData): void {
+        const { network } = this.SContext;
+        const crossingEdges=new Set(network.data.junctions.flatMap(junction=>junction.movementEdgeIds));
         const spawnEdges = randomMix(this.inside.filter(edge => !crossingEdges.has(edge.edgeId)));
         const vehicleModels = this.vehicleSetupDatas();
         if (!spawnEdges.length || !vehicleModels.length) return;

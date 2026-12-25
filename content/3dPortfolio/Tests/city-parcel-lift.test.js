@@ -112,7 +112,9 @@ describe('Seven project city lift', () => {
         const h=shafts[0], here={x:h.x,z:h.z,y:.35}, out={...here,x:here.x+12};
         const walker={pose:here,radius:.3};
         traffic.agents=[walker];
+        assert.equal(lift.needsTrafficClearance,false,'ordinary economy frames remain frozen');
         assert.equal(lift.prepare(),false);
+        assert.equal(lift.needsTrafficClearance,true,'a waiting economy lift resumes hidden simulation');
         assert.equal(gate()(walker,here,out),false);
         assert.equal(gate()(walker,out,here),true);
         const edge = {...here, x:h.x+h.half-.02};
@@ -120,8 +122,15 @@ describe('Seven project city lift', () => {
         assert.equal(gate()(walker,edge,outward),false,'a registered walker can clear the lip');
         assert.equal(gate()({radius:.3},edge,edge),true,'no new spawns in the lip');
         walker.pose=outward;
+        assert.equal(lift.needsTrafficClearance,true);
         assert.equal(lift.prepare(),true);
         lift.cancel();
+        assert.equal(lift.needsTrafficClearance,false,'cancellation freezes traffic again');
+        assert.equal(lift.prepare(),true);
+        assert.equal(lift.start(true),true);
+        assert.equal(lift.needsTrafficClearance,true,'simulation continues while the lift travels');
+        assert.equal(lift.advance(10),true);
+        assert.equal(lift.needsTrafficClearance,false,'settlement freezes traffic again');
         assert.equal(gate(),undefined);
     });
 

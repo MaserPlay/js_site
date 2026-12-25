@@ -106,6 +106,11 @@ export class CityParcelLift {
 
     get active(): boolean { return this.elapsed !== undefined; }
 
+    /** Frozen pedestrians can otherwise hold the parcel gate indefinitely. */
+    get needsTrafficClearance(): boolean {
+        return (this.ready || this.active) && !!this.crowd?.traffic.agents.length;
+    }
+
     plan(order: readonly string[]): boolean {
         const ordered = assignCityProjects(order, this.projects, p => p.technical_name!);
         this.moving = ordered.flatMap((project, i) => {

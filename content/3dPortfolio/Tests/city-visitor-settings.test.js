@@ -68,6 +68,11 @@ describe('City visitor settings', () => {
                 assert.ok(item.includes('<span>' + gesture + '</span></kbd>'));
                 assert.ok(item.includes('<span>' + dict['City camera ' + action] + '</span>'));
             }
+            const entry = html.match(/<aside id="city-entry-status"[\s\S]*?<\/aside>/)[0];
+            assert.match(entry,/<progress[^>]+>/);
+            assert.match(entry,/<svg[^>]+aria-hidden="true"/);
+            assert.doesNotMatch(entry,/<button|data-ready=|data-entry-action|data-entry-dismiss/);
+            assert.ok(entry.includes(dict['City entry offline']));
             assert.ok(html.includes(dict['City quality help']));
             assert.ok(html.includes(dict['City economy quality']));
             assert.ok(html.includes(dict['City maximum quality']));
@@ -75,6 +80,17 @@ describe('City visitor settings', () => {
         }
     });
 
+    it('latches traffic only after sustained critical FPS at the lowest auto tier', () => {
+        const traffic=new graphics.CityTrafficGovernor();
+        assert.equal(traffic.sample(0,false,10),false);
+        assert.equal(traffic.sample(1000,true,13),false);
+        assert.equal(traffic.sample(3000,true,30),false);
+        assert.equal(traffic.sample(5000,true,13),false);
+        assert.equal(traffic.sample(10000,true,13),false);
+        assert.equal(traffic.sample(11000,true,13),true);
+        assert.equal(traffic.disabled,true);
+        assert.equal(traffic.sample(12000,true,30),false);
+    });
     it('applies and remembers fixed visitor modes without changing debug defaults', () => {
         const oldDoc = global.document, oldStorage = global.localStorage;
         const storage = new Map();

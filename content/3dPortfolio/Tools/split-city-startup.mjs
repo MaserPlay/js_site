@@ -32,7 +32,7 @@ export function splitCityForStartup(source) {
     };
 }
 
-function buildPart(original, binary, roots) {
+export function buildPart(original, binary, roots) {
     const doc = structuredClone(original);
     // Copy only the graph reachable from this part's roots, preserving transforms/materials.
     const index = {};

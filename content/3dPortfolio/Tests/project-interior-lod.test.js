@@ -295,7 +295,7 @@ describe('Project interior streaming', function () {
         assert(!room.visible && preview.visible);
         assert.equal(proxy.material.opacity,1);
     });
-    it('flies toward the exterior, waits before the handoff, cancels cleanly and reverses the blend', async () => {
+    it('flies toward the exterior, releases control on slow loads, cancels cleanly and reverses the blend', async () => {
         const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);
         const original=global.window; global.window=new EventTarget();
         const canvas=Object.assign(new EventTarget(),{style:{}});
@@ -312,6 +312,7 @@ describe('Project interior streaming', function () {
             const pending=new Promise(r=>resolve=r);
             assert(controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
             assert(!controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
+            await waiting();
             controller.update(1);
             assert.equal(cam.position.z,0, 'a short doorway route holds before the visible handoff');
             back.dispatchEvent(new Event('click'));
@@ -361,14 +362,37 @@ describe('Project interior streaming', function () {
             const heldZ = cam.position.z;
             assert(heldZ > points[0].z);
             controller.update(20);
-            assert.equal(cam.position.z, heldZ, 'outside hold does not accumulate elapsed time');
+            assert(controller.canInteractOverview && orbit.enabled,'slow entry releases orbit control');
+            assert.equal(controller.navigationRoomId,lava.id,'URL keeps selected project while waiting');
+            orbit.object.position.z=75;
+            controller.update(.1);
+            assert.equal(cam.position.z,75,'user can move while room downloads');
+            const pointer = type=>Object.assign(new Event(type),{pointerId:9});
+            canvas.dispatchEvent(pointer('pointerdown'));
             resolveLong(prepare()); await waiting();
+            controller.update(.1);
+            assert.equal(cam.position.z,75,'completed download never interrupts active gesture');
+            global.window.dispatchEvent(pointer('pointerup'));
+            controller.update(.1);controller.update(.1);
+            assert(controller.canInteractOverview,'allow gesture inertia to settle');
+            controller.update(.1);
             controller.update(.01);
-            assert(cam.position.z < heldZ && cam.position.z > points[0].z, 'resumes smoothly, without a jump');
+            assert(cam.position.z < 75 && cam.position.z > points[0].z,'automatically enters from current camera');
             controller.update(20);
             assert.equal(controller.interiorBuildingId, lava.id);
             assert.equal(staleReady,1);
             controller.leaveForNavigation(); controller.update(20); stopStaleReady();
+            // Cancel an already prepared room while a gesture still keeps the camera outside.
+            let resolveReady;
+            const readyLater=new Promise(r=>resolveReady=r);
+            assert(controller.enterBuildingWhenReady(...points,()=>readyLater,assert.fail,lava.id));
+            await waiting();controller.update(20);controller.update(20);
+            canvas.dispatchEvent(pointer('pointerdown'));
+            resolveReady(prepare());await waiting();
+            controller.leaveForNavigation();
+            global.window.dispatchEvent(pointer('pointerup'));
+            controller.update(.1);controller.update(.1);controller.update(.1);controller.update(20);
+            assert(controller.canInteractOverview && !controller.navigationRoomId,'cancelled ready room never resumes');
             // Cancel a pending entry, then revisit it before the old preparation resolves.
             let releaseStale;
             const stale = new Promise(r=>releaseStale=r);
@@ -386,6 +410,19 @@ describe('Project interior streaming', function () {
             controller.update(20);
             assert.equal(staleReady,1,'canceled room callbacks never run during another visit');
             releaseStale(prepare()); await waiting();
+            controller.leaveForNavigation(); controller.update(20);
+            let rejectNetwork;
+            const networkFailure = new Promise((_,reject)=>rejectNetwork=reject);
+            let failed=0, retried=0;
+            assert(controller.enterBuildingWhenReady(...points,()=>networkFailure,()=>failed++,lava.id,()=>retried++));
+            await waiting(); controller.update(20); controller.update(20);
+            rejectNetwork(Error('offline')); await waiting();
+            assert.equal(failed,1);
+            assert.equal(controller.navigationRoomId,undefined);
+            assert(controller.canInteractOverview);
+            assert.equal(retried,0);
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
+            await waiting();controller.update(20);assert.equal(controller.interiorBuildingId,lava.id);
         } finally { if(original===undefined) delete global.window; else global.window=original; }
     });
 });

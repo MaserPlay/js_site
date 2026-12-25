@@ -146,12 +146,12 @@ export class StreetCrowd {
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
         prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1,
-        loadSceneryActors?: () => Promise<THREE.Object3D>): StreetCrowd {
-        const paved = network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
+        loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false): StreetCrowd {
+        const paved = disabled ? [] : network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
-        const crowd = new StreetCrowd(new SidewalkTraffic(network, mayCross, walkablePavement(city, paved), stage1?.crossingIds),
+        const crowd = new StreetCrowd(new SidewalkTraffic(disabled ? {...network,edges:[]} : network, mayCross, disabled ? undefined : walkablePavement(city, paved), stage1?.crossingIds),
             footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets, stage1);
-        for (const visit of cityDestinations) {
+        for (const visit of disabled ? [] : cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
         if (footpaths.length) crowd.addScooters(city, loadSceneryActors);

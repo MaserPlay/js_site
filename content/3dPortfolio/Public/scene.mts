@@ -10,7 +10,7 @@ import { VehicleActor, VehicleSetupData } from "./vehicle.mjs";
 import type { AstraStage1 } from './astra-stage1.mjs';
 import { loadCityAssets, usesAstraStage1, nearCityScenery } from './city-assets.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
-import { updateCityRiverWater } from './city-river-water.mjs';
+import { updateCityRiverWater, setCityRiverEconomy } from './city-river-water.mjs';
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
@@ -31,10 +31,14 @@ import { installCityBillboards } from './city-billboards.mjs';
 import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
+import { cityChunkViewport, extremeCityConnection, type CityChunkStream } from './city-chunks.mjs';
+import { dimBackgroundBuildings } from './city-building-light.mjs';
+import { applyCityGrass } from './city-grass.mjs';
+import { cityDebugEnabled } from './debug-controls.mjs';
 import { astraSUVId, type VehicleAppearancePart, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 export class Scene {
-    readonly vehiclesModelsPoses: Map<THREE.InstancedMesh, THREE.Object3D[]>;
+    readonly vehiclesModelsPoses = new Map<THREE.InstancedMesh, THREE.Object3D[]>();
     private readonly vehicleInstanceStyles = new Map<THREE.InstancedMesh, VehicleInstanceStyle>();
     readonly actors: VehicleActor[] = [];
     readonly network: RoadNetwork;
@@ -49,7 +53,7 @@ export class Scene {
         buildCatalog: BuildingsCatalog,
         buildPlacements: BuildingPlacementsData,
         gltf: GLTF,
-        vehiclesLibrary: GLTF,
+        vehiclesLibrary: GLTF | undefined,
         projectBuildings: ProjectBuilding[],
         rContext: RenderContext,
         setup:ViewerSetupData,
@@ -59,38 +63,17 @@ export class Scene {
         astraStage1?: AstraStage1,
         initialProjectOrder?: readonly string[],
         loadSceneryActors?: () => Promise<THREE.Object3D>,
+        chunkStream?: CityChunkStream<GLTF>,
+        loadTrafficModels?: () => Promise<{vehicles:GLTF;appearance?:readonly VehicleAppearancePart[]}>,
+        disableTraffic = false,
     ) {
-        this.vehiclesModelsPoses = new Map(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
-                    object instanceof THREE.Mesh
-                ).map((model) => {
-                    let instMesh = new THREE.InstancedMesh(model.geometry, model.material, MAX_INSTANCED_MESH);
-                    instMesh.name = model.name
-                    instMesh.count = 0
-                    model.geometry.computeBoundingBox()
-                    return [instMesh, []];
-                })
-            )
-        // Split only the Astra SUV; all parts share the poses owned by the existing actor pool.
-        const originalSUV = suvAppearance?.length ? this.findVehicaleInstanceByName(astraSUVId) : undefined;
-        if (originalSUV && suvAppearance) {
-            const [original, poses] = originalSUV;
-            this.vehiclesModelsPoses.delete(original);
-            original.dispose();
-            for (const [i, { mesh, style }] of suvAppearance.entries()) {
-                const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, MAX_INSTANCED_MESH);
-                batch.name = i === 0 ? original.name : original.name + '.appearance.' + i;
-                // Simulation keeps its original full-body bounds, not the painted subset or optional rack.
-                if (i === 0) batch.geometry.boundingBox = original.geometry.boundingBox!.clone();
-                batch.count = 0;
-                this.vehiclesModelsPoses.set(batch, poses);
-                if (style) this.vehicleInstanceStyles.set(batch, style);
-            }
-        }
+        if (vehiclesLibrary) this.buildVehicleModels(vehiclesLibrary,suvAppearance);
         this.network = new RoadNetwork(roadNetwork)
         this.roadManager = new RoadSimulationManager(
                 simulationZones, this,
                 rContext,
                 () => vehicleCatalog.models
+                    .filter(v=>!!this.findVehicaleInstanceByName(v.id))
                     .map((v) => ({ id: v.id, ...vehicleSettings[v.id] ?? {}, ...defaultVehicleSetting }))
             )
         this.projectBuildings = projectBuildings
@@ -126,12 +109,15 @@ export class Scene {
         installProjectLabels(viewer, rContext, this.projectBuildings);
         const lighting = new NightLighting(rContext.scene, gltf.scene, this.projectBuildings);
         let outdoorFog = cityFullFogDistance;
+        let trafficSuppressed = disableTraffic;
         observeCityGraphics(rContext.scene, settings => {
             outdoorFog = settings.fogDistance ?? cityFullFogDistance;
+            trafficSuppressed = disableTraffic || settings.trafficEnabled === false;
+            setCityRiverEconomy(gltf.scene,trafficSuppressed);
         });
-        rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, this.projectBuildings, (swap ?? lift)?.projects),
+        rContext.cameraController.setOverviewCollision(new OverviewCollision(gltf.scene, this.projectBuildings, (swap ?? lift)?.projects, chunkStream?.deferredBounds()),
             () => !!(swap ?? lift)?.active,
-            (x,y,z,from) => this.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
+            (x,y,z,from) => !trafficSuppressed && this.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
         // Scene-wide render-only fog culling integrated with ChatGPT assistance.
         new StaticCityBatches(gltf.scene, cityUsesMobileGraphics());
         const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
@@ -146,6 +132,29 @@ export class Scene {
             if (!movable.includes(project)) fogCulling.trackStatic(project.exteriorRoot);
         }
         if (arrivalOverlay) fogCulling.trackStatic(arrivalOverlay);
+        if (chunkStream) {
+            // Late houses contain no path, lamp or interaction anchors. Their colliders
+            // were registered from the manifest before first render.
+            let lastCheck = -Infinity;
+            viewer.addEventListener('beforeRender', () => {
+                const now = performance.now();
+                if (rContext.cameraController.isInsideBuilding || now - lastCheck < 150) return;
+                lastCheck = now;
+                const {x,z} = rContext.camera.position;
+                rContext.camera.updateMatrixWorld();
+                const visible = cityChunkViewport(rContext.camera,x,z,outdoorFog);
+                chunkStream.update(x,z,outdoorFog,async model => {
+                    const root=model.scene;
+                    dimBackgroundBuildings(root);
+                    applyCityGrass(root);
+                    new StaticCityBatches(root,cityUsesMobileGraphics());
+                    markCityShadowMeshes(root);
+                    await viewer.prepareModels([root]).catch(() => undefined);
+                    gltf.scene.add(root);
+                    fogCulling.trackStatic(root);
+                },visible);
+            });
+        }
         if (loadSceneryActors) {
             let requested = false;
             viewer.addEventListener('beforeRender', () => {
@@ -187,17 +196,18 @@ export class Scene {
             const room = closedRoom();
             if (room !== hiddenFor) {
                 hiddenFor = room;
-                gltf.scene.visible = vehiclesGroup.visible = crowd.group.visible = !room;
+                gltf.scene.visible = !room;
                 if (arrivalOverlay) arrivalOverlay.visible = !room;
                 for (const project of this.projectBuildings) project.setClosedRoomVisibility(room);
             }
+            vehiclesGroup.visible = crowd.group.visible = !room && !trafficSuppressed;
             // The windowless Lava room keeps its own exterior platform as a doorstep.
             // Retain the city and simulation in memory for an immediate return.
             if (room) return;
             updateCityRiverWater(gltf.scene, rContext.camera, undefined, riverTrafficSeconds);
             const fog = rContext.scene.fog;
             fogCulling.setView(rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
-            for (const [mesh, poses] of this.vehiclesModelsPoses) {
+            if (!trafficSuppressed) for (const [mesh, poses] of this.vehiclesModelsPoses) {
                 fogCulling.writeVehicleInstances(mesh, poses, this.vehicleInstanceStyles.get(mesh));
             }
         });
@@ -212,8 +222,23 @@ export class Scene {
 
         // Art-directed riders are in the city; the animated pedestrians stay lazy (ChatGPT-assisted).
         const crowd = StreetCrowd.create(this.network.data, gltf.scene,
-            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors);
+            edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors, disableTraffic);
         rContext.scene.add(crowd.group);
+        if(loadTrafficModels) viewer.addEventListener('beforeRender',() => {
+            // Yield the first visible render before downloading optional traffic.
+            setTimeout(() => {
+                if(trafficSuppressed) return;
+                void loadTrafficModels().then(async ({vehicles,appearance}) => {
+                    if(trafficSuppressed) return;
+                    this.buildVehicleModels(vehicles,appearance);
+                    const models=[...this.vehiclesModelsPoses.keys()];
+                    for(const mesh of models) markCityShadowMeshes(mesh);
+                    await viewer.prepareModels(models).catch(()=>undefined);
+                    for(const mesh of models) vehiclesGroup.add(mesh);
+                    this.roadManager.populateVehicles(setup);
+                }).catch(error=>console.warn('Optional vehicle traffic unavailable:',error));
+            },50);
+        },{once:true});
         if (swap) {
             const access = new ParcelSwapAccess(swap, crowd, rContext.scene);
             installProjectParcelSwap(viewer, swap, () => {
@@ -233,13 +258,16 @@ export class Scene {
             signal: id => this.roadManager.readPedestrianDiagnostic(id) });
         let peopleLoadStarted = false;
         viewer.addEventListener("loop", ({ delta }) => {
-            const count = setup.pedestrianCountGetter();
+            const count = trafficSuppressed ? 0 : setup.pedestrianCountGetter();
             if (count > 0 && !peopleLoadStarted) {
                 peopleLoadStarted = true;
                 void crowd.loadPedestrians(setup.initialCityPackUrl).catch(error => console.warn("Pedestrian traffic could not load:", error));
             }
-            crowd.setPopulation(count);
-            const advanced = this.loop(delta, crowd, rContext.cameraController.streetFootPosition);
+            if(!trafficSuppressed) crowd.setPopulation(count);
+            // A hidden pedestrian must still be able to clear a lift hatch during sorting.
+            // Keep rendering/population suppressed and freeze again after settlement or cancellation.
+            const advanced = !trafficSuppressed || lift?.needsTrafficClearance
+                ? this.loop(delta, crowd, rContext.cameraController.streetFootPosition) : 0;
             riverTrafficSeconds += advanced;
             const isOverview = rContext.cameraController.isOverview;
             lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview,
@@ -255,7 +283,7 @@ export class Scene {
                 fog.near = THREE.MathUtils.lerp(fog.near, near, blend);
                 fog.far = THREE.MathUtils.lerp(fog.far, far, blend);
             }
-            if (!closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+            if (!trafficSuppressed && !closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
         });
     }
 
@@ -265,16 +293,21 @@ export class Scene {
         const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
         const debugPair = params.get('debug') === '1' && params.get('project-swap') === '1';
         const browsing = typeof document !== 'undefined';
+        const debug = cityDebugEnabled(params.toString());
+        const disableTraffic = browsing && !debug && extremeCityConnection();
         const catalog = browsing ? loadCityProjectCatalog().catch(() => undefined) : undefined;
         const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
             ? catalog?.then(data => data && parcelOrderFromCatalog(data))
             : undefined;
 
         const { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
-            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors } =
+            cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors, chunkStream, loadTrafficModels } =
             await loadCityAssets(setup.initialCityPackUrl, url => loader.loadAsync(url), { meshopt: MeshoptDecoder.supported,
                 astraStage1: usesAstraStage1(typeof location === 'undefined' ? '' : location.search),
                 splitStartup: browsing,
+                deferTraffic: browsing && !debug,
+                disableTraffic,
+                initialAspect: rContext.camera.aspect,
                 deferInteriors: params.get('project-lod') !== '0',
                 loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
             });
@@ -291,7 +324,39 @@ export class Scene {
             astraStage1,
             await initialOrder,
             loadSceneryActors,
+            chunkStream,
+            loadTrafficModels,
+            disableTraffic,
         )
+    }
+
+    private buildVehicleModels(vehiclesLibrary: GLTF,suvAppearance?:readonly VehicleAppearancePart[]):void {
+        for (const [mesh,poses] of new Map<THREE.InstancedMesh,THREE.Object3D[]>(vehiclesLibrary.scene.children.filter((object): object is THREE.Mesh =>
+                    object instanceof THREE.Mesh
+                ).map((model) => {
+                    let instMesh = new THREE.InstancedMesh(model.geometry, model.material, MAX_INSTANCED_MESH);
+                    instMesh.name = model.name
+                    instMesh.count = 0
+                    model.geometry.computeBoundingBox()
+                    return [instMesh, []];
+                })
+            )) this.vehiclesModelsPoses.set(mesh,poses);
+        // Split only the Astra SUV; all parts share the poses owned by the existing actor pool.
+        const originalSUV = suvAppearance?.length ? this.findVehicaleInstanceByName(astraSUVId) : undefined;
+        if (originalSUV && suvAppearance) {
+            const [original, poses] = originalSUV;
+            this.vehiclesModelsPoses.delete(original);
+            original.dispose();
+            for (const [i, { mesh, style }] of suvAppearance.entries()) {
+                const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, MAX_INSTANCED_MESH);
+                batch.name = i === 0 ? original.name : original.name + '.appearance.' + i;
+                // Simulation keeps its original full-body bounds, not the painted subset or optional rack.
+                if (i === 0) batch.geometry.boundingBox = original.geometry.boundingBox!.clone();
+                batch.count = 0;
+                this.vehiclesModelsPoses.set(batch, poses);
+                if (style) this.vehicleInstanceStyles.set(batch, style);
+            }
+        }
     }
 
     loop(delta: DeltaTime, crowd: StreetCrowd, streetVisitor?: THREE.Vector3): number {

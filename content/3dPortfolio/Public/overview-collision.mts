@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { ProjectBuilding } from './buildings.mjs';
 import { streetEyeHeight } from './city-street-walk.mjs';
+import type { CityChunkBounds } from './city-chunks.mjs';
 
 const clearance = 0.6;
 const down = new THREE.Vector3(0, -1, 0);
@@ -27,7 +28,7 @@ export class OverviewCollision {
     private readonly normalMatrix = new THREE.Matrix3();
     private rayTop = 0;
 
-    constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[], movable: readonly ProjectBuilding[] = []) {
+    constructor(city: THREE.Object3D, projects: readonly ProjectBuilding[], movable: readonly ProjectBuilding[] = [], deferred: readonly CityChunkBounds[] = []) {
         city.updateWorldMatrix(true, true);
         for (const project of projects) {
             if (project.boudingBox.isEmpty()) continue;
@@ -36,6 +37,9 @@ export class OverviewCollision {
             if (movable.includes(project)) this.moving.push({ source: project.boudingBox, expanded: bounds });
         }
 
+        for (const [x,y,z,x1,y1,z1] of deferred) {
+            this.addBuilding(new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(x1,y1,z1)));
+        }
         city.traverse(object => {
             if (object.userData.web_role === 'building') {
                 this.addBuilding(new THREE.Box3().setFromObject(object));
