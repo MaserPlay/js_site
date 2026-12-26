@@ -39,6 +39,12 @@ export class ProjectBuilding implements MouseInteractible {
     private facadeArt?: THREE.Object3D;
     private windowPreview?:THREE.Group;
     private visualShell?:THREE.Group;
+    private labelVisualBounds?:THREE.Box3;
+    private readonly labelWorldBounds=new THREE.Box3();
+    private labelBoundsDirty=true;
+    private labelSurfaceY=0;
+    private emergenceStarted=false;
+    private emergenceOffsetY=0;
     private exteriorLoaded=false;
     private exteriorPending?:Promise<void>;
     private exteriorError=false;
@@ -76,11 +82,48 @@ export class ProjectBuilding implements MouseInteractible {
     }
     get hasDeferredExterior():boolean {return !!this.loadExterior;}
     get canPrefetchExterior():boolean {return !this.exteriorLoaded&&!this.exteriorPending&&!this.exteriorError;}
+    get exteriorSettled():boolean {return this.exteriorLoaded||this.exteriorError;}
     onExteriorMount(callback:(root:THREE.Object3D)=>Promise<void>|void,preflight?:(root:THREE.Object3D)=>void):void {
         this.exteriorMounted=callback;this.exteriorPreflight=preflight;
     }
     // Move only the visual child, never the final collision box or authored entrance transform.
-    setEmergenceOffset(worldY:number):void {if(this.visualShell)this.visualShell.position.y=worldY/this.model.scale.y;}
+    setEmergenceOffset(worldY:number, surfaceY?:number):void {
+        if(!this.visualShell)return;
+        this.emergenceStarted=true;
+        this.emergenceOffsetY=worldY;
+        if(surfaceY!==undefined)this.labelSurfaceY=surfaceY;
+        this.visualShell.position.y=worldY/this.model.scale.y;
+        this.labelBoundsDirty=true;
+    }
+    /**
+     * Real rendered roof, not the always-present collision proxy. Cache the
+     * world bounds; only lifts, sorting or a new mounted shell move them.
+     * Return opacity from the amount of roof that has emerged above its shaft.
+     */
+    readLabelPose(anchor:THREE.Vector3, reducedMotion=false):number {
+        if(!this.placed||!this.model.visible||this.exteriorError)return 0;
+        let bounds=this.boudingBox;
+        if(this.hasDeferredExterior){
+            const shell=this.visualShell;
+            if(!shell||shell.parent!==this.model||!shell.visible||(!this.exteriorLoaded&&!this.emergenceStarted)||
+                !this.labelVisualBounds||this.labelVisualBounds.isEmpty())return 0;
+            if(this.labelBoundsDirty){
+                shell.updateWorldMatrix(true,false);
+                this.labelWorldBounds.copy(this.labelVisualBounds).applyMatrix4(shell.matrixWorld);
+                this.labelBoundsDirty=false;
+            }
+            bounds=this.labelWorldBounds;
+        }
+        if(bounds.isEmpty())return 0;
+        bounds.getCenter(anchor);
+        anchor.y=bounds.max.y+.65;
+        if(!this.parcelInMotion&&this.emergenceOffsetY>=0)return 1;
+        const exposed=bounds.max.y-this.labelSurfaceY;
+        if(exposed<=0)return 0;
+        if(reducedMotion)return 1;
+        const fadeHeight=Math.max(.35,Math.min(3.5,(bounds.max.y-bounds.min.y)*.55));
+        return THREE.MathUtils.smoothstep(exposed,0,fadeHeight);
+    }
     async ensureExterior(progress?:ModelProgress):Promise<void> {
         if(this.exteriorLoaded||!this.loadExterior)return;
         const report:ModelProgress=value=>{this.exteriorProgress=value;for(const listener of this.exteriorListeners)listener(value);};
@@ -90,6 +133,9 @@ export class ProjectBuilding implements MouseInteractible {
             this.exteriorPending=Promise.resolve().then(()=>this.loadExterior!(report)).then(async ({scene})=>{
                 this.visualShell=new THREE.Group();
                 this.visualShell.add(scene);
+                // One local geometry measurement when the visual arrives; collision metadata is unchanged.
+                this.labelVisualBounds=new THREE.Box3().setFromObject(this.visualShell);
+                this.labelBoundsDirty=true;
                 this.installWindowPreview(scene);
                 markCityShadowMeshes(this.visualShell);
                 this.exteriorPreflight?.(this.visualShell);
@@ -119,6 +165,8 @@ export class ProjectBuilding implements MouseInteractible {
         this.placed = true;
         this.setClosedRoomVisibility(this.closedRoom);
         this.model.position.fromArray(placement.position)
+        this.labelSurfaceY=placement.position[1];
+        this.labelBoundsDirty=true;
         this.model.position.y += liftOffset;
         this.model.quaternion.fromArray(placement.quaternion)
         this.model.scale.fromArray(placement.scale)
@@ -129,7 +177,9 @@ export class ProjectBuilding implements MouseInteractible {
     }
     get exteriorRoot(): THREE.Object3D { return this.model; }
     setParcelInMotion(moving: boolean): void { this.parcelInMotion = moving; }
-    setParcelMotionPosition(x: number, y: number, z: number): void {
+    setParcelMotionPosition(x: number, y: number, z: number, surfaceY?:number): void {
+        if(surfaceY!==undefined)this.labelSurfaceY=surfaceY;
+        this.labelBoundsDirty=true;
         const position = this.model.position;
         const dx = x - position.x, dy = y - position.y, dz = z - position.z;
         position.set(x, y, z);

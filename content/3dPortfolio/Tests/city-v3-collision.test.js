@@ -31,6 +31,29 @@ describe('Audited v3 city visual/collision pack',function(){
         assert.equal(await readCityCollisionManifest({...collision,walkable:{...collision.walkable,sha256:'a'.repeat(64)}},visual),undefined);
         assert.equal(await readCityCollisionManifest(collision,{...visual,core:{...visual.core,bytes:1}}),undefined);
     });
+    it('starts the two v3 metadata requests without waiting for roads or placement, but gates visual/proxy loading on provenance',async()=>{
+        const [T,{loadCityAssets}]=await Promise.all([import('three'),import(base+'city-assets.mjs')]);
+        const jsonCalls=[],modelCalls=[];
+        let releaseRoad,releasePlacement;
+        const road=new Promise(r=>releaseRoad=r),placement=new Promise(r=>releasePlacement=r);
+        const options={astraStage1:true,splitStartup:true,meshopt:true,allowFogPack:true,disableTraffic:true,
+            readJson:async url=>{const file=pack+url.slice('pack/'.length);jsonCalls.push(url);
+                if(url.endsWith('road-network.json'))await road;
+                if(url.endsWith('building-placements.json'))await placement;
+                return read(file);
+            }};
+        const pending=loadCityAssets('pack',async url=>{modelCalls.push(url);return {url,scene:new T.Group()};},options);
+        await new Promise(r=>setImmediate(r));
+        assert.equal(jsonCalls.filter(x=>x.includes('chunks-v3/')).length,2,'both small metadata reads already in flight');
+        assert(!jsonCalls.some(x=>x.includes('chunks-v2/')),'fallback metadata remains lazy');
+        assert(!modelCalls.some(x=>x.includes('/chunks-v3/')),'no unverified model starts');
+        releaseRoad();await new Promise(r=>setImmediate(r));
+        assert(!modelCalls.some(x=>x.includes('/chunks-v3/')),'placement also gates verified assets');
+        releasePlacement();const result=await pending;
+        assert(result.cityModel.url.endsWith('chunks-v3/city-core.glb'));
+        assert.equal(jsonCalls.filter(x=>x.includes('chunks-v3/')).length,2,'no repeat metadata requests');
+        assert.equal(modelCalls.filter(x=>x.endsWith('walkable.glb')).length,1);
+    });
     it('uses v3 plus independent proxy normally, falls back v2 before fetching visuals if proxy fails',async()=>{
         const [T,{loadCityAssets}]=await Promise.all([import('three'),import(base+'city-assets.mjs')]);
         let calls=[];const load=async url=>{calls.push(url);return {url,scene:new T.Group()};};

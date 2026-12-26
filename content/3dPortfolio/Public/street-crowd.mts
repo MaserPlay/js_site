@@ -468,8 +468,8 @@ export class StreetCrowd {
         this.updateVisuals(step, camera, fogFar);
     }
 
-    updateVisuals(delta: number, camera: THREE.Camera, fogFar?: number): void {
-        if (this.scheduleScooterModels) {
+    updateVisuals(delta: number, camera: THREE.Camera, fogFar?: number, allowActorDownloads = true): void {
+        if (allowActorDownloads && this.scheduleScooterModels) {
             void Promise.resolve().then(this.scheduleScooterModels);
             this.scheduleScooterModels = undefined;
         }

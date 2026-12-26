@@ -145,7 +145,7 @@ export class CityParcelLift {
         if(!hatch||!this.open){this.finishStartup(project);return;}
         this.startupWaiting.add(project);this.updateStartupGate();this.updateStartupApertures();
         const drop=Math.max(5,project.boudingBox.max.y-hatch.y+4.2);
-        project.setEmergenceOffset(-drop);
+        project.setEmergenceOffset(-drop,hatch.y);
         const occupied=()=>this.startupHatchOccupied(hatch);
         // Do not open beneath a walker already on the platform. Ordinary spawning
         // cannot enter a waiting lot, and this bounded wait handles pre-existing riders.
@@ -326,11 +326,11 @@ export class CityParcelLift {
             this.arrived = true;
         }
         const depth = this.depth = t < fall ? ease(t/fall) : t < fall+dark ? 1 : ease((end-t)/rise);
-        for (const {project, result, drop} of this.moving) {
+        for (const {project, result, drop, from, to} of this.moving) {
             const pos = this.arrived ? result.position : project.exteriorRoot.position.toArray();
             const surface = this.arrived ? result.position[1] :
                 this.currentHeights.get(project)!;
-            project.setParcelMotionPosition(pos[0], surface - drop * depth, pos[2]);
+            project.setParcelMotionPosition(pos[0], surface - drop * depth, pos[2], (this.arrived?to:from).hatch.y);
         }
         if (t < end) return false;
         for (const {project, to} of this.moving) {

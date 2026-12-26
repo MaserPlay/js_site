@@ -112,6 +112,12 @@ export class Scene {
         const initialSortApplied = lift?.placeInitial(initialProjectOrder) ?? false;
         installProjectLabels(viewer, rContext, this.projectBuildings);
         const lighting = new NightLighting(rContext.scene, gltf.scene, this.projectBuildings);
+        const deferredProjects=this.projectBuildings.filter(project=>project.hasDeferredExterior);
+        const prioritizeProjectTransfers=chunkStream?.network.prioritizeProjectTransfers;
+        // Failed shells settle too: optional traffic must not starve if an exterior
+        // is unavailable. Direct interior navigation keeps priority over scenery.
+        const allowActorDownloads=()=>!prioritizeProjectTransfers||
+            deferredProjects.every(project=>project.exteriorSettled);
         let outdoorFog = cityFullFogDistance;
         let trafficSuppressed = disableTraffic;
         observeCityGraphics(rContext.scene, settings => {
@@ -187,7 +193,7 @@ export class Scene {
             let requested = false;
             viewer.addEventListener('beforeRender', () => {
                 const { x, z } = rContext.camera.position;
-                if (requested || rContext.cameraController.isInsideBuilding || !nearCityScenery(x, z)) return;
+                if (requested || trafficSuppressed || !allowActorDownloads() || rContext.cameraController.isInsideBuilding || !nearCityScenery(x, z)) return;
                 requested = true;
                 void loadSceneryActors().then(async props => {
                     markCityShadowMeshes(props);
@@ -252,10 +258,13 @@ export class Scene {
         const crowd = StreetCrowd.create(this.network.data, gltf.scene,
             edgeId => this.roadManager.canPedestrianEnter(edgeId), roots => viewer.prepareModels(roots), astraStage1, loadSceneryActors, disableTraffic, collisionProxy?.root);
         rContext.scene.add(crowd.group);
+        let vehicleLoadScheduled=false;
         if(loadTrafficModels) viewer.addEventListener('beforeRender',() => {
+            if(vehicleLoadScheduled||trafficSuppressed||!allowActorDownloads())return;
+            vehicleLoadScheduled=true;
             // Yield the first visible render before downloading optional traffic.
             setTimeout(() => {
-                if(trafficSuppressed) return;
+                if(trafficSuppressed){vehicleLoadScheduled=false;return;}
                 void loadTrafficModels().then(async ({vehicles,appearance}) => {
                     if(trafficSuppressed) return;
                     this.buildVehicleModels(vehicles,appearance);
@@ -266,7 +275,7 @@ export class Scene {
                     this.roadManager.populateVehicles(setup,true);
                 }).catch(error=>console.warn('Optional vehicle traffic unavailable:',error));
             },50);
-        },{once:true});
+        });
         if (swap) {
             const access = new ParcelSwapAccess(swap, crowd, rContext.scene);
             installProjectParcelSwap(viewer, swap, () => {
@@ -278,7 +287,6 @@ export class Scene {
             installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
                 () => lift.prepare(), () => lift.cancel(), initialSortApplied);
         }
-        const deferredProjects=this.projectBuildings.filter(project=>project.hasDeferredExterior);
         if(deferredProjects.length){
             const signEnabled=typeof location==='undefined'||new URLSearchParams(location.search).get('project-signs')!=='0';
             for(const project of deferredProjects){
@@ -323,7 +331,7 @@ export class Scene {
         let peopleLoadStarted = false;
         viewer.addEventListener("loop", ({ delta }) => {
             const count = trafficSuppressed ? 0 : setup.pedestrianCountGetter();
-            if (count > 0 && !peopleLoadStarted) {
+            if (count > 0 && !peopleLoadStarted && allowActorDownloads()) {
                 peopleLoadStarted = true;
                 void crowd.loadPedestrians(setup.initialCityPackUrl).catch(error => console.warn("Pedestrian traffic could not load:", error));
             }
@@ -347,7 +355,7 @@ export class Scene {
                 fog.near = THREE.MathUtils.lerp(fog.near, near, blend);
                 fog.far = THREE.MathUtils.lerp(fog.far, far, blend);
             }
-            if (!trafficSuppressed && !closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined);
+            if (!trafficSuppressed && !closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined, allowActorDownloads());
         });
     }
 

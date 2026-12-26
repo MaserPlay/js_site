@@ -42,10 +42,17 @@ describe('Deferred city visual layers',function(){
         const project=new ProjectBuilding(first.data,first.model.scene,()=>{},first.loadInterior,undefined,first.loadFacade,first.localBounds,first.loadExterior);
         project.showProjectAt(placement);const final=project.boudingBox.clone();
         let settle;project.onExteriorMount(()=>new Promise(r=>settle=r));
+        assert.equal(project.exteriorSettled,false);
         let resolved=false;const loading=project.ensureExterior().then(()=>resolved=true);const same=project.ensureExterior();
         await new Promise(r=>setImmediate(r));assert.equal(resolved,false);assert.equal(urls.filter(p=>p.endsWith('.shell.glb')).length,2);
         project.setEmergenceOffset(-12);assert(project.boudingBox.equals(final));assert.equal(project.exteriorRoot.position.y,placement.position[1]);
         project.setEmergenceOffset(0);settle();await Promise.all([loading,same]);assert(resolved);assert.equal(project.exteriorRoot.children.length,1);
+        assert.equal(project.exteriorSettled,true);
+        const failed=new ProjectBuilding(first.data,new T.Group(),()=>{},undefined,undefined,undefined,first.localBounds,async()=>{throw Error('offline')});
+        assert.equal(failed.exteriorSettled,false);
+        await assert.rejects(failed.ensureExterior(),/offline/);
+        assert.equal(failed.exteriorSettled,true,'a failed facade cannot block all optional traffic');
+        assert.equal(failed.canPrefetchExterior,false);
     });
     it('upgrades flat paving after first frame without dropping a lift shader hook',async()=>{
         const [T,{applyCityPavingPalette}]=await Promise.all([import('three'),import(area+'city-paving.mjs')]);

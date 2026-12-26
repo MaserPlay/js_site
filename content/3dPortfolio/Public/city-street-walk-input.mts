@@ -4,8 +4,13 @@ export type StreetAction = { kind:'door' | 'sign'; activate: () => boolean };
 const keys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','ShiftLeft','ShiftRight']);
 const codes = new Map([['KeyW','ArrowUp'],['KeyA','ArrowLeft'],['KeyS','ArrowDown'],['KeyD','ArrowRight']]);
 
+export function cityStreetWalkEnabled(search: string): boolean {
+    return new URLSearchParams(search).getAll('street').join(',') === '1';
+}
+
 export function installCityStreetWalk(controller: CityCameraController, canvas: HTMLCanvasElement,
     actionAt: (event?: MouseEvent) => StreetAction | undefined, bindFrame: (update: () => void) => void): void {
+    if(typeof location==='undefined'||!cityStreetWalkEnabled(location.search))return;
     const start = document.querySelector<HTMLButtonElement>('#city-walk-start');
     const settings = document.querySelector<HTMLDetailsElement>('#city-settings');
     const hud = document.querySelector<HTMLElement>('#city-walk-hud');

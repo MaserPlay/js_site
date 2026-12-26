@@ -78,6 +78,11 @@ export class CityChunkNetwork {
         return this.hints.effectiveType==='slow-2g' ? .2 : this.hints.effectiveType==='2g' ? .6 :
             this.hints.effectiveType==='3g' ? 1.5 : 6;
     }
+    // A full actor pack takes tens of seconds at 3G rates. The initial
+    // measured throughput already accounts for concurrent startup downloads.
+    get prioritizeProjectTransfers():boolean {
+        return !!this.hints.saveData || this.mbps < 3;
+    }
     get concurrency():number {
         if(this.hints.saveData || this.mbps<1.5) return 1;
         return this.mbps>=12 ? 3 : 2;

@@ -126,6 +126,16 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
         ? Promise.all([readJson<unknown>(path('camera-area.json')), placementData, catalog])
             .then(matchesAuditedFogLayout).catch(() => false)
         : false;
+    // The v3 metadata audit is independent of the road/layout audit. Begin both
+    // together; the actual collision and visual assets remain gated by verification.
+    const candidateV3 = meshopt && allowFogPack && astraStage1 && splitStartup
+        ? Promise.all([readJson<unknown>(path('chunks-v3/manifest.json')),readJson<unknown>(path('chunks-v3/collision.json'))])
+            .then(async ([raw,collisionRaw])=>{
+                const manifest=readCityChunkManifest(raw);
+                const collision=manifest&&await readCityCollisionManifest(collisionRaw,manifest);
+                return manifest&&collision ? {manifest,collision} : undefined;
+            }).catch(()=>undefined)
+        : undefined;
     let loadSceneryActors: (() => Promise<Object3D>) | undefined;
     let chunkStream: CityChunkStream<Model> | undefined;
     let collisionProxy:{ root:Object3D; manifest:CityCollisionManifest }|undefined;
@@ -136,16 +146,12 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
                 if (astraStage1 && splitStartup) {
                     for(const version of ['chunks-v3','chunks-v2']) {
                         try {
-                            const [raw,collisionRaw] = await Promise.all([
-                                readJson<unknown>(path(version+'/manifest.json')),
-                                version==='chunks-v3' ? readJson<unknown>(path(version+'/collision.json')) : undefined,
-                            ]);
-                            const manifest = readCityChunkManifest(raw);
-                            if (!manifest) throw Error('Invalid city chunk manifest');
+                            const candidate=version==='chunks-v3' ? await candidateV3 : undefined;
+                            const manifest=version==='chunks-v3' ? candidate?.manifest : readCityChunkManifest(await readJson<unknown>(path(version+'/manifest.json')));
+                            if (!manifest) throw Error('Invalid or unverified city chunk manifest');
                             let proxy:typeof collisionProxy;
                             if(version==='chunks-v3') {
-                                const collision=await readCityCollisionManifest(collisionRaw,manifest);
-                                if(!collision)throw Error('Unverified collision manifest');
+                                const collision=candidate!.collision;
                                 const model=await loadCollisionModel(path(version+'/'+collision.walkable.file),collision.walkable.sha256);
                                 if(!model.scene)throw Error('Missing collision proxy scene');
                                 proxy={root:model.scene,manifest:collision};

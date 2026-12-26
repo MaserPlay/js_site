@@ -136,10 +136,15 @@ describe('Experimental city chunks',function(){
         assert.equal(network.concurrency,1);
         const fast=new api.CityChunkNetwork({downlink:30});
         assert.equal(fast.concurrency,3);
+        assert.equal(fast.prioritizeProjectTransfers,false);
+        assert.equal(new api.CityChunkNetwork({effectiveType:'3g'}).prioritizeProjectTransfers,true);
+        assert.equal(new api.CityChunkNetwork({downlink:9}).prioritizeProjectTransfers,false);
+        assert.equal(new api.CityChunkNetwork().prioritizeProjectTransfers,false);
         assert(fast.horizon(1000000)>network.horizon(1000000));
         assert(fast.horizon(1000000)>new api.CityChunkNetwork({downlink:1}).horizon(1000000));
         fast.observe(100000,1000);
         assert.equal(fast.concurrency,1);
+        assert.equal(fast.prioritizeProjectTransfers,true);
     });
     it('retains unloaded building collision before a chunk is available',async()=>{
         const {OverviewCollision}=await import(base+'overview-collision.mjs');
@@ -155,7 +160,7 @@ describe('Experimental city chunks',function(){
         const {earlyCityAssets}=await import(base+'city-early-load.mjs');
         const {loadCityAssets}=await import(base+'city-assets.mjs');
         assert(earlyCityAssets('',true).some(x=>x.endsWith('chunks-v3/manifest.json')));
-        assert(!earlyCityAssets('',true).some(x=>x.endsWith('.glb')));
+        assert.deepEqual(earlyCityAssets('',true).filter(x=>x.endsWith('.glb')).map(x=>x.split('/').at(-1)),['walkable.glb']);
         const readJson=async url=>JSON.parse(fs.readFileSync(src+url.slice('pack/'.length),'utf8'));
         const called=[];
         const loader=async url=>{called.push(url);return {url,scene:new THREE.Group()};};

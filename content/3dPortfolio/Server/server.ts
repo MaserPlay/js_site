@@ -1,6 +1,6 @@
 import { Content, Style } from "../../../server/content_class";
 import type { Request } from "express";
-import { cityViewOptions, cityDebugRequest } from "./view-data";
+import { cityViewOptions, cityDebugRequest, cityStreetWalkRequest } from "./view-data";
 import { cityAssetVersions, cityAssetCachePolicy } from './asset-cache';
 
 export default class extends Content {
@@ -15,7 +15,7 @@ export default class extends Content {
     }
 
     override async extendedOptions(req: Readonly<Request>) {
-        return { ...cityViewOptions, cityDebugPanel: cityDebugRequest(req.originalUrl), assetVersionsJson: JSON.stringify(await cityAssetVersions()).replace(/</g, '\\u003c') };
+        return { ...cityViewOptions, cityDebugPanel: cityDebugRequest(req.originalUrl), cityStreetWalk: cityStreetWalkRequest(req.originalUrl), assetVersionsJson: JSON.stringify(await cityAssetVersions()).replace(/</g, '\\u003c') };
     }
 
     override style(_req: Readonly<Request>): Style {

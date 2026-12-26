@@ -13,7 +13,7 @@ export function projectLabelsEnabled(saved: string | null, preview: string | nul
 }
 
 type Label = { project: ProjectBuilding; node: HTMLSpanElement; caption: HTMLSpanElement;
-    width: number; height: number; anchor: THREE.Vector3; placed: boolean; shown: boolean; x: number; y: number };
+    width: number; height: number; anchor: THREE.Vector3; opacity: number; drawnOpacity: number; shown: boolean; x: number; y: number };
 type Candidate = { label: Label; x: number; y: number; distance: number; left: number; right: number; top: number; bottom: number };
 
 export function installProjectLabels(viewer: Viewer, context: RenderContext, projects: readonly ProjectBuilding[]): void {
@@ -42,7 +42,7 @@ export function installProjectLabels(viewer: Viewer, context: RenderContext, pro
         node.style.visibility = 'hidden';
         layer.append(node);
         labels.push({ project, node, caption, width: 0, height: 0, anchor: new THREE.Vector3(),
-            placed: false, shown: false, x: NaN, y: NaN });
+            opacity: 0, drawnOpacity: NaN, shown: false, x: NaN, y: NaN });
     }
     let dirty = true, needsMeasure = true;
     choice.addEventListener('change', () => {
@@ -75,6 +75,7 @@ export function installProjectLabels(viewer: Viewer, context: RenderContext, pro
     const candidates: Candidate[] = [], occupied: Candidate[] = [];
     const settings = document.querySelector<HTMLDetailsElement>('#city-settings');
     const debugPanel = document.querySelector<HTMLElement>('#debug');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const setShown = (label: Label, shown: boolean) => {
         if (label.shown === shown) return;
         label.shown = shown;
@@ -100,12 +101,10 @@ export function installProjectLabels(viewer: Viewer, context: RenderContext, pro
             lastWidth = width; lastHeight = height;
         }
         for (const label of labels) {
-            const placed = label.project.exteriorRoot.visible && !label.project.boudingBox.isEmpty();
-            if (placed !== label.placed) { label.placed = placed; dirty = true; }
-            if (!placed) continue;
-            label.project.boudingBox.getCenter(point);
-            point.y = label.project.boudingBox.max.y + .65;
-            if (!point.equals(label.anchor)) { label.anchor.copy(point); dirty = true; }
+            const opacity=label.project.readLabelPose(point,reducedMotion.matches);
+            if(opacity!==label.opacity){label.opacity=opacity;dirty=true;}
+            if(opacity<=0)continue;
+            if(!point.equals(label.anchor)){label.anchor.copy(point);dirty=true;}
         }
         if (!dirty) return;
         dirty = false;
@@ -113,7 +112,7 @@ export function installProjectLabels(viewer: Viewer, context: RenderContext, pro
         camera.updateMatrixWorld();
         candidates.length = occupied.length = 0;
         for (const label of labels) {
-            if (!label.placed) continue;
+            if(label.opacity<=0)continue;
             const distance = label.anchor.distanceTo(camera.position);
             if (distance > 100) continue;
             projected.copy(label.anchor).project(camera);
@@ -129,6 +128,11 @@ export function installProjectLabels(viewer: Viewer, context: RenderContext, pro
             if (c.x !== c.label.x || c.y !== c.label.y) {
                 c.label.node.style.transform = 'translate('+c.x+'px,'+c.y+'px)';
                 c.label.x = c.x; c.label.y = c.y;
+            }
+            const opacity=Math.round(c.label.opacity*1000)/1000;
+            if(opacity!==c.label.drawnOpacity){
+                c.label.node.style.opacity=String(opacity);
+                c.label.drawnOpacity=opacity;
             }
             occupied.push(c);
         }

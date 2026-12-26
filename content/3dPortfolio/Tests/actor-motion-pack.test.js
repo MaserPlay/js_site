@@ -100,6 +100,10 @@ describe('Blender character motion sidecar', () => {
                 camera.lookAt(0, 0, 9);
                 camera.updateMatrixWorld(true);
                 assert.equal(reads.size, 0, 'actors are not needed for city construction');
+                traffic.updateVisuals(0,camera,undefined,false);
+                await new Promise(resolve=>setImmediate(resolve));
+                assert.equal(reads.size,0,'project-priority gate postpones actor transfers');
+                assert.equal(typeof traffic.scheduleScooterModels,'function','deferred scooter request remains queued');
                 const ridersReady = traffic.scheduleScooterModels();
                 traffic.scheduleScooterModels = undefined;
                 traffic.update(1 / 60, camera);

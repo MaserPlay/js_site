@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ejs = require('ejs');
-const { cityViewOptions, cityDebugRequest } = require('../../../node_modules/.city-tests/content/3dPortfolio/Server/view-data.js');
+const { cityViewOptions, cityDebugRequest, cityStreetWalkRequest } = require('../../../node_modules/.city-tests/content/3dPortfolio/Server/view-data.js');
 
 describe('City visitor settings', () => {
     let debug, graphics;
@@ -29,13 +29,29 @@ describe('City visitor settings', () => {
         }
     });
 
+    it('permits first-person controls only on the dedicated street=1 URL',async()=>{
+        const walk=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-street-walk-input.mjs');
+        for(const query of ['', '?street', '?street=0', '?debug=1', '?street=1&street=0', '?street=1&street=1', '?next=street%3D1']){
+            assert.equal(cityStreetWalkRequest('/content/3dPortfolio/'+query),false,query);
+            assert.equal(walk.cityStreetWalkEnabled(query),false,query);
+        }
+        for(const query of ['?street=1','?street=%31&debug=1']){
+            assert.equal(cityStreetWalkRequest('/content/3dPortfolio/'+query),true,query);
+            assert.equal(walk.cityStreetWalkEnabled(query),true,query);
+        }
+        const original=Object.getOwnPropertyDescriptor(global,'location');
+        Object.defineProperty(global,'location',{configurable:true,value:{search:''}});
+        try { walk.installCityStreetWalk(undefined,undefined,undefined,()=>{throw Error('bound input on ordinary route')}); }
+        finally { if(original) Object.defineProperty(global,'location',original); else delete global.location; }
+    });
+
     it('uses existing translations and never sends debug controls on ordinary requests', () => {
         const template = fs.readFileSync('content/3dPortfolio/index.ejs', 'utf8');
         for (const lang of ['en', 'ru']) {
             const dict = JSON.parse(fs.readFileSync('locales/' + lang + '.json', 'utf8'));
             const missing = [];
-            const render = cityDebugPanel => ejs.render(template, {
-                ...cityViewOptions, cityDebugPanel,
+            const render = (cityDebugPanel,cityStreetWalk=false) => ejs.render(template, {
+                ...cityViewOptions, cityDebugPanel,cityStreetWalk,
                 getLocale: () => lang,
                 __: key => {
                     if (!Object.hasOwn(dict, key)) missing.push(key);
@@ -43,7 +59,12 @@ describe('City visitor settings', () => {
                 },
                 js_module_include: name => name + '.mjs',
             });
-            const html = render(false), debugHtml = render(true);
+            const html = render(false), debugHtml = render(true), streetHtml=render(false,true);
+            for(const id of ['city-settings-panel-experiment','city-walk-start','city-walk-hud','city-walk-reticle']){
+                assert.ok(!html.includes('id="'+id+'"'),id);
+                assert.ok(!debugHtml.includes('id="'+id+'"'),id);
+                assert.ok(streetHtml.includes('id="'+id+'"'),id);
+            }
             assert.match(html, /href="\/content\/3dPortfolio\/Public\/city\.css"/);
             assert.match(html, /--city-action-housing-live: url\("data:image\/svg\+xml,/);
             assert.ok(cityViewOptions.settingsPinionPaths.every(p => p.startsWith('M')));

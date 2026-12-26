@@ -308,12 +308,14 @@
       </select>
       <p id="city-transition-speed-help"><%= __("City transition speed help") %></p>
     </fieldset>
+    <% if (cityStreetWalk) { %>
     <fieldset id="city-settings-panel-experiment" class="city-settings-module">
       <legend><%= __("City walk experiments") %></legend>
       <button id="city-walk-start" type="button" class="btn btn-sm btn-outline-light" aria-describedby="city-walk-help" disabled><%= __("City walk start") %></button>
       <p id="city-walk-help"><%= __("City walk help") %></p>
       <p id="city-walk-status" role="status" data-unavailable="<%= __("City walk unavailable") %>"></p>
     </fieldset>
+    <% } %>
   </div>
 </details>
 <aside id="city-camera-guide" aria-label="<%= __("City camera guide") %>" data-collapsed="false">
@@ -370,6 +372,7 @@
     });
   })();
 </script>
+<% if (cityStreetWalk) { %>
 <div id="city-walk-hud" hidden>
   <strong><%= __("City walk start") %></strong>
   <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
@@ -378,6 +381,7 @@
   <button type="button" id="city-walk-exit" class="btn btn-sm btn-outline-light"><%= __("Back to city") %></button>
 </div>
 <span id="city-walk-reticle" aria-hidden="true" hidden></span>
+<% } %>
 
 <% if (cityDebugPanel) { %>
 <details id="debug" class="card shadow" hidden open>

@@ -141,6 +141,8 @@ export class ProjectParcelSwap {
                 lerp(from.position[0], to.position[0], pose.travel),
                 lerp(from.position[1], to.position[1], pose.travel) + offset,
                 lerp(from.position[2], to.position[2], pose.travel),
+                lerp(this.shafts[this.reversed?opposite(i):i]!.rimY,
+                    this.shafts[this.reversed?i:opposite(i)]!.rimY,pose.travel),
             );
         }
         if (pose.travel === 1) this.arrived = true;

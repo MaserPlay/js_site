@@ -192,8 +192,14 @@ export function cityDebugRequest(requestUrl: string): boolean {
     return query >= 0 && new URLSearchParams(requestUrl.slice(query + 1)).getAll('debug').join(',') === '1';
 }
 
+export function cityStreetWalkRequest(requestUrl: string): boolean {
+    const query = requestUrl.indexOf('?');
+    return query >= 0 && new URLSearchParams(requestUrl.slice(query + 1)).getAll('street').join(',') === '1';
+}
+
 export const cityViewOptions = {
     cityDebugPanel: false,
+    cityStreetWalk: false,
     cityActionStyles,
     settingsGearPath,
     settingsRingPath,
