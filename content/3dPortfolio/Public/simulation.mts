@@ -26,6 +26,25 @@ export class RoadSimulationManager {
     private pendingParking?:{data:unknown;limit:number};
     private parkingRetryElapsed=0;
     private northParking?: NorthParking;
+    private suspendedVehicles?: VehicleActor[];
+
+    // Debug-only: freeze the parked poses but unregister hidden cars from road
+    // occupancy, so walkers do not wait for an invisible car at a crossing.
+    setDebugVehiclesEnabled(enabled:boolean):void {
+        const network=this.SContext.network;
+        if(enabled){
+            if(!this.suspendedVehicles)return;
+            for(const car of this.suspendedVehicles)network.spawnVehicleActor(car.edgeId,car);
+            this.suspendedVehicles=undefined;
+        } else if(!this.suspendedVehicles){
+            const edges=[...new Set(this.SContext.actors.map(car=>car.edgeId))];
+            this.suspendedVehicles=edges.flatMap(edge=>[...network.getVehiclesByEdgeId(edge)]);
+            for(const car of this.suspendedVehicles){
+                network.removeVehicleActor(car);
+                for(const controller of this.controllers)controller.releaseVehicle?.(car);
+            }
+        }
+    }
 
     public constructor(
         data: SimulationZonesData,
@@ -96,7 +115,7 @@ export class RoadSimulationManager {
         if (count > 0 && network.data.exportId === 'actors-runtime-candidate-v13-native-vehicles' &&
             usesOriginalPavingExport(network.data)) {
             void fetchJson<unknown>(setup.initialCityPackUrl + '/north-gardens-v1/parking.json')
-                .then(data => {const limit=Math.min(2,Math.ceil(count/2));if(late)this.pendingParking={data,limit};else this.seedNorthParking(data,limit);})
+                .then(data => {const limit=Math.min(2,Math.ceil(count/2));if(late||this.suspendedVehicles)this.pendingParking={data,limit};else this.seedNorthParking(data,limit);})
                 .catch(error => console.warn('North parking unavailable:', error));
         }
     }

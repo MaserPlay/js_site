@@ -51,7 +51,7 @@ type ActorView = {
     tripCorridor?: string;
 };
 
-type RiderView = { agent: StreetAgent; root: THREE.Group; bodyRadius: number };
+type RiderView = { index: number; agent: StreetAgent; root: THREE.Group; bodyRadius: number };
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
 
@@ -128,7 +128,9 @@ export class StreetCrowd {
     private scheduleScooterModels?: () => Promise<void>;
     private startScooters?: () => void;
     private trafficEnabled = true;
-    private readonly enabledWaiters = new Set<() => void>();
+    private pedestriansEnabled = true;
+    private scootersEnabled = true;
+    private readonly enabledWaiters = {walk: new Set<() => void>(), scooter: new Set<() => void>()};
     private readonly parseActor = createActorLoadQueue();
     private readonly actorLoader = createSharedActorLoader();
     private readonly prototypes: Prototype[] = [];
@@ -169,22 +171,52 @@ export class StreetCrowd {
     setTrafficEnabled(enabled: boolean): void {
         if(this.trafficEnabled !== enabled) this.frameTravel.clear();
         this.trafficEnabled=enabled;
-        if(!enabled)return;
-        for(const resolve of this.enabledWaiters)resolve();
-        this.enabledWaiters.clear();
-        const start=this.startScooters;
-        this.startScooters=undefined;
-        start?.();
+        this.resumeEnabledKinds();
     }
 
-    private waitForTraffic(): Promise<void> {
-        if(this.trafficEnabled)return Promise.resolve();
-        return new Promise(resolve=>this.enabledWaiters.add(resolve));
+    /** Debug-only independent switches. Disabled actors leave the collision and
+     * crossing simulation, retaining downloaded models for instant reuse. */
+    setDebugTrafficKinds(transport: boolean, pedestrians: boolean): void {
+        if(this.pedestriansEnabled!==pedestrians){
+            this.pedestriansEnabled=pedestrians;
+            if(!pedestrians){
+                while(this.views.length)this.removeView(this.views.length-1);
+                this.frameTravel.clear();
+            }
+        }
+        if(this.scootersEnabled!==transport){
+            this.scootersEnabled=transport;
+            if(!transport)for(const rider of this.riders){
+                this.traffic.remove(rider.agent);rider.root.visible=false;
+            }
+        }
+        this.resumeEnabledKinds();
+    }
+
+    private kindEnabled(kind: 'walk'|'scooter'): boolean {
+        return this.trafficEnabled && (kind==='walk'?this.pedestriansEnabled:this.scootersEnabled);
+    }
+    private resumeEnabledKinds(): void {
+        for(const kind of ['walk','scooter'] as const)if(this.kindEnabled(kind)){
+            for(const resolve of this.enabledWaiters[kind])resolve();
+            this.enabledWaiters[kind].clear();
+        }
+        if(this.kindEnabled('scooter')){
+            const start=this.startScooters;
+            this.startScooters=undefined;
+            start?.();
+        }
+    }
+    private async waitForTraffic(kind: 'walk'|'scooter'='walk'): Promise<void> {
+        while(!this.kindEnabled(kind))await new Promise<void>(resolve=>this.enabledWaiters[kind].add(resolve));
+    }
+    private spawnRider(index: number): StreetAgent | undefined {
+        const edge = this.footpaths[(index * 2) % this.footpaths.length];
+        return this.traffic.spawn(edge.id, index ? 0.1 : 0.74, "scooter", index ? 0.33 : 0.71);
     }
 
     private addRider(index: number): RiderView | undefined {
-        const edge = this.footpaths[(index * 2) % this.footpaths.length];
-        const agent = this.traffic.spawn(edge.id, index ? 0.1 : 0.74, "scooter", index ? 0.33 : 0.71);
+        const agent = this.spawnRider(index);
         if (!agent) return;
         const root = new THREE.Group();
         const pose = this.traffic.pose(agent);
@@ -192,13 +224,13 @@ export class StreetCrowd {
         root.position.set(pose.x, pose.y, pose.z);
         root.rotation.y = pose.yaw;
         this.group.add(root);
-        const view = { agent, root, bodyRadius: agent.halfLength };
+        const view = { index, agent, root, bodyRadius: agent.halfLength };
         this.riders.push(view);
         return view;
     }
 
-    private async loadActorVisual(loader: GLTFLoader, url: string): Promise<GLTF> {
-        if(!this.trafficEnabled) await this.waitForTraffic();
+    private async loadActorVisual(loader: GLTFLoader, url: string, kind: 'walk'|'scooter'='walk'): Promise<GLTF> {
+        if(!this.kindEnabled(kind)) await this.waitForTraffic(kind);
         // Keep transfers parallel; only expensive parse/binding work takes turns.
         const response = await fetch(cityAssetUrl(url));
         if (!response.ok) throw new Error('Cannot load actor: ' + response.status + ' ' + url);
@@ -206,12 +238,12 @@ export class StreetCrowd {
         return this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)));
     }
 
-    private async preferCompact<T>(base: string, load: (pack: string) => Promise<T>): Promise<T> {
+    private async preferCompact<T>(base: string, load: (pack: string) => Promise<T>, kind: 'walk'|'scooter'='walk'): Promise<T> {
         try {
             return await load(base + '-compact');
         } catch (error) {
             console.warn("The compact actor pack could not load; using the original Blender assets:", error);
-            await this.waitForTraffic();
+            await this.waitForTraffic(kind);
             return load(base);
         }
     }
@@ -222,9 +254,9 @@ export class StreetCrowd {
             // Legacy exports need runtime geometry repair. Never fetch that code on the current Blender path.
             this.scheduleScooterModels = async () => {
                 try {
-                    await this.waitForTraffic();
+                    await this.waitForTraffic('scooter');
                     const { scooterPrototypes } = await import("./scooter-models.mjs");
-                    await this.waitForTraffic();
+                    await this.waitForTraffic('scooter');
                     for (const [index, visual] of scooterPrototypes(city).entries()) {
                         const rider = this.addRider(index);
                         if (!rider) continue;
@@ -243,17 +275,17 @@ export class StreetCrowd {
                 if (!rider) return;
                 try {
                     const model = await this.preferCompact(base, pack =>
-                        this.loadActorVisual(this.actorLoader, pack + '/scooter-' + id + '.glb'));
+                        this.loadActorVisual(this.actorLoader, pack + '/scooter-' + id + '.glb','scooter'),'scooter');
                     const visual = preparedScooterPrototype(model.scene, id);
                     markCityShadowMeshes(visual);
-                    await this.waitForTraffic();
+                    await this.waitForTraffic('scooter');
                     await this.prepareAssets?.([visual]).catch(error => {
                         console.warn("Scooter graphics preparation could not complete:", error);
                     });
                     this.pendingScooterVisuals.set(rider,visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
-                    await this.waitForTraffic();
+                    await this.waitForTraffic('scooter');
                     legacy ??= Promise.all([loadSceneryActors?.() ?? Promise.resolve(city), import("./scooter-models.mjs")])
                         .then(([source, { scooterPrototypes }]) => scooterPrototypes(source)).catch(error => {
                         console.warn('Authored scooter fallback unavailable:', error);
@@ -342,7 +374,7 @@ export class StreetCrowd {
 
     /** Change population without restarting the crossing controllers or reloading models. */
     setPopulation(count: number, delta=0, camera?:THREE.Camera, fogFar?:number): void {
-        if(!this.trafficEnabled)return;
+        if(!this.kindEnabled('walk'))return;
         count = normalizePedestrianCount(count, 0);
         for (let i = this.views.length - 1; i >= 0; i--) {
             if (this.traffic.finishedPortalTrip(this.views[i].agent)) this.removeView(i);
@@ -472,7 +504,7 @@ export class StreetCrowd {
     // Export only explicit numeric and state fields, never serialize a live Three.js graph.
     captureDiagnosticWalkers() {
         const n = (value: number) => Math.round(value * 1000) / 1000;
-        return ([...this.views, ...this.riders] as (ActorView | RiderView)[]).map(view => {
+        return ([...this.views, ...this.riders] as (ActorView | RiderView)[]).filter(view=>this.traffic.agents.includes(view.agent)).map(view => {
             const { agent, root } = view;
             const pose = this.traffic.pose(agent);
             return {
@@ -496,6 +528,10 @@ export class StreetCrowd {
 
     advanceTraffic(delta: number, clearanceOnly = false): void {
         if(!this.trafficEnabled && !clearanceOnly)return;
+        if(this.kindEnabled('scooter'))for(const rider of this.riders)if(!this.traffic.agents.includes(rider.agent)){
+            const replacement=this.spawnRider(rider.index);
+            if(replacement){rider.agent=replacement;const pose=this.traffic.pose(replacement);rider.root.position.set(pose.x,pose.y,pose.z);rider.root.rotation.y=pose.yaw;}
+        }
         this.traffic.update(delta);
         if(clearanceOnly)return;
         // Sum every simulation substep; the last speed alone would miss
@@ -513,19 +549,21 @@ export class StreetCrowd {
 
     updateVisuals(delta: number, camera: THREE.Camera, fogFar?: number, allowActorDownloads = true): void {
         if(!this.trafficEnabled)return;
-        if (allowActorDownloads && this.scheduleScooterModels) {
+        if (this.kindEnabled('scooter') && allowActorDownloads && this.scheduleScooterModels) {
             void Promise.resolve().then(this.scheduleScooterModels);
             this.scheduleScooterModels = undefined;
         }
         this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         this.viewVolume.setFromProjectionMatrix(this.viewProjection);
-        for (const view of this.riders) this.positionActor(view.agent, view.root, delta, camera, fogFar);
-        if(this.pendingScooterVisuals.size){
+        const activeRiders=this.kindEnabled('scooter')?this.riders.filter(view=>this.traffic.agents.includes(view.agent)):[];
+        for (const view of activeRiders)this.positionActor(view.agent, view.root, delta, camera, fogFar);
+        if(this.kindEnabled('scooter')&&this.pendingScooterVisuals.size){
             const visibility=new CityActorVisibility(camera,fogFar);
-            for(const [rider,visual] of this.pendingScooterVisuals)if(visibility.hiddenPerson(rider.root.position)){
+            for(const [rider,visual] of this.pendingScooterVisuals)if(this.traffic.agents.includes(rider.agent)&&visibility.hiddenPerson(rider.root.position)){
                 rider.root.add(visual);this.pendingScooterVisuals.delete(rider);
             }
         }
+        if(!this.kindEnabled('walk'))return;
         for (const view of this.views) this.positionActor(view.agent, view.root, delta, camera, fogFar);
         for (const view of this.views) {
             const speed = delta > 0 ? (this.frameTravel.get(view.agent) ?? 0) / delta : 0;
@@ -549,7 +587,7 @@ export class StreetCrowd {
             // clock must also stop advancing when simulated horizontal travel ends.
             view.walk.setEffectiveTimeScale(pedestrianWalkRate(speed, view.walkCycleSpeedMps));
             view.mixer.update(delta);
-            view.plantedStop?.update(delta, walking, footAnchorBudget(view, this.views, this.riders));
+            view.plantedStop?.update(delta, walking, footAnchorBudget(view, this.views, activeRiders));
         }
         this.frameTravel.clear();
     }

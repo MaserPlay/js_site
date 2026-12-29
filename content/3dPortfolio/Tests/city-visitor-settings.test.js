@@ -60,6 +60,12 @@ describe('City visitor settings', () => {
                 js_module_include: name => name + '.mjs',
             });
             const html = render(false), debugHtml = render(true), streetHtml=render(false,true);
+            for(const [name,key] of [['transport','City transport'],['pedestrians','City pedestrians'],['water','City detailed water']]){
+                assert.ok(!html.includes('data-city-feature="'+name+'"'));
+                assert.ok(!streetHtml.includes('data-city-feature="'+name+'"'));
+                assert.ok(debugHtml.includes('data-city-feature="'+name+'"'));
+                assert.ok(debugHtml.includes(dict[key]));
+            }
             for(const id of ['city-settings-panel-experiment','city-walk-start','city-walk-hud','city-walk-reticle']){
                 assert.ok(!html.includes('id="'+id+'"'),id);
                 assert.ok(!debugHtml.includes('id="'+id+'"'),id);

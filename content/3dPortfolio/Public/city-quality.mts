@@ -36,6 +36,8 @@ export interface CityGraphicsSettings {
     streetLightLimit?: number;
     roomLightLimit?: number;
     trafficEnabled?: boolean;
+    transportEnabled?: boolean;
+    pedestriansEnabled?: boolean;
     riverEconomy?: boolean;
     ambient: number;
     moon: number;
@@ -226,6 +228,11 @@ export function installCityGraphics(
     const manual = root?.querySelector<HTMLFieldSetElement>('[data-city-manual]');
     const stats = root?.querySelector<HTMLOutputElement>('[data-city-frame-stats]');
     const fpsDisplay = root?.closest('#debug')?.querySelector<HTMLElement>('#debug-fps');
+    const transport = root?.querySelector<HTMLInputElement>('[data-city-feature="transport"]');
+    const pedestrians = root?.querySelector<HTMLInputElement>('[data-city-feature="pedestrians"]');
+    const water = root?.querySelector<HTMLInputElement>('[data-city-feature="water"]');
+    const countVehicles = root?.closest('#debug')?.querySelector<HTMLInputElement>('#starting-vehicles-count');
+    const countPeople = root?.closest('#debug')?.querySelector<HTMLInputElement>('#pedestrian-count');
     const state = new CityGraphicsState(settings);
     cities.set(scene, state);
 
@@ -247,10 +254,14 @@ export function installCityGraphics(
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);
         const visitorEconomy = !root && visitorMode?.value === "economy";
+        const explicitTransport=transport?.checked ?? true, explicitPeople=pedestrians?.checked ?? true;
+        if(countVehicles)countVehicles.disabled=!explicitTransport;
+        if(countPeople)countPeople.disabled=!explicitPeople;
         state.apply({...effective,
-            trafficEnabled: !!root || (!visitorEconomy && (!automatic() || !traffic.disabled)),
+            ...(root ? {transportEnabled:explicitTransport,pedestriansEnabled:explicitPeople} : {}),
+            trafficEnabled: (root ? explicitTransport || explicitPeople : false) || (!root && !visitorEconomy && (!automatic() || !traffic.disabled)),
             // The river is off to the side: make it cheap on the first adaptive quality reduction.
-            riverEconomy: !root && (visitorEconomy || (automatic() && (governor.tier > 0 || traffic.disabled))),
+            riverEconomy: root ? water?.checked === false : visitorEconomy || (automatic() && (governor.tier > 0 || traffic.disabled)),
         });
         if (manual) manual.disabled = automatic();
         if (root) root.dataset.cityQualityTier = automatic() ? String(governor.tier) : 'manual';
@@ -261,13 +272,14 @@ export function installCityGraphics(
         if (!Object.hasOwn(settings, key)) continue;
         input.addEventListener('change', () => {
             if (key === 'shadows') settings.shadows = (input as HTMLInputElement).checked;
-            else if (key !== 'simpleGlass' && key !== 'trafficEnabled' && key !== 'riverEconomy') {
+            else if (key !== 'simpleGlass' && key !== 'trafficEnabled' && key !== 'transportEnabled' && key !== 'pedestriansEnabled' && key !== 'riverEconomy') {
                 const value = Number(input.value);
                 if (Number.isFinite(value)) settings[key] = value;
             }
             apply();
         });
     }
+    for(const input of [transport,pedestrians,water])input?.addEventListener('change',apply);
     const changeMode = () => {
         governor.restart();
         traffic.restart();

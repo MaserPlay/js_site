@@ -53,6 +53,74 @@ describe('Economy city traffic and river', () => {
         }
     });
 
+    it('independently changes debug transport, pedestrians and water in Auto without persistence or reload',async()=>{
+        const api=await import(moduleUrl('city-quality'));
+        const oldDoc=global.document,oldStorage=global.localStorage;
+        try{
+            const doc=new EventTarget(); doc.querySelector=()=>null;global.document=doc;
+            global.localStorage={getItem:()=>null,setItem:()=>assert.fail('debug switch persisted')};
+            function check(){const input=new EventTarget();input.checked=true;return input;}
+            const transport=check(),pedestrians=check(),water=check(),mode=new EventTarget();mode.value='auto';
+            const cars={},people={};
+            const root={querySelector:s=>({'[data-city-feature="transport"]':transport,'[data-city-feature="pedestrians"]':pedestrians,'[data-city-feature="water"]':water,'[data-city-auto]':mode}[s]??null),querySelectorAll:()=>[],closest:()=>({querySelector:s=>({'#starting-vehicles-count':cars,'#pedestrian-count':people}[s]??null)}),dataset:{}};
+            const scene={},renderer={getPixelRatio:()=>1,setPixelRatio:()=>{}};
+            const runtime=api.installCityGraphics(scene,renderer,root);
+            const read=()=>{const s=api.currentCityGraphics(scene);return [s.transportEnabled,s.pedestriansEnabled,s.riverEconomy,s.trafficEnabled];};
+            assert.deepEqual(read(),[true,true,false,true]);
+            const toggle=(input,checked)=>{input.checked=checked;input.dispatchEvent(new Event('change'));};
+            toggle(transport,false);assert.deepEqual(read(),[false,true,false,true]);assert.equal(cars.disabled,true);assert.equal(people.disabled,false);
+            toggle(pedestrians,false);assert.deepEqual(read(),[false,false,false,false]);
+            toggle(water,false);assert.deepEqual(read(),[false,false,true,false]);
+            toggle(transport,true);assert.deepEqual(read(),[true,false,true,true]);
+            for(let now=0;now<65000;now+=100)runtime.update(now);
+            assert.deepEqual(read(),[true,false,true,true],'automatic graphics does not override explicit switches');
+            toggle(pedestrians,true);toggle(water,true);assert.deepEqual(read(),[true,true,false,true]);
+        }finally{if(oldDoc===undefined)delete global.document;else global.document=oldDoc;if(oldStorage===undefined)delete global.localStorage;else global.localStorage=oldStorage;}
+    });
+
+    it('removes hidden scooters/walkers from avoidance and defers their separate model paths',async()=>{
+        const [T,{StreetCrowd}]=await Promise.all([import('three'),import(moduleUrl('street-crowd'))]);
+        const city=new T.Group();const edge=(id,x)=>({id,from:id+'a',to:id+'b',mode:'pedestrian',kind:'sidewalk',widthMetres:2,points:[[x,0,0],[x,0,50]]});
+        const crowd=StreetCrowd.create({edges:[edge('west',-5),edge('east',5)],controls:[],signalGroups:[]},city,()=>true,undefined,undefined,undefined,false,city,false);
+        crowd.setDebugTrafficKinds(false,true);crowd.setTrafficEnabled(true);
+        assert.equal(crowd.riders.length,0);assert.equal(crowd.scheduleScooterModels,undefined);
+        let scooterReady=false;void crowd.waitForTraffic('scooter').then(()=>scooterReady=true);await tick();assert.equal(scooterReady,false);
+        const source=new T.Group();const make=name=>new T.AnimationClip(name,1,[]);
+        crowd.prototypes.push({model:{id:'test',animations:{}},source,walk:make('Walk'),idle:make('Idle'),plantOnStop:false});
+        crowd.setPopulation(2);assert.equal(crowd.traffic.agents.filter(a=>a.kind==='walk').length,2);
+        crowd.setDebugTrafficKinds(true,false);await tick();assert(scooterReady);assert.equal(crowd.traffic.agents.filter(a=>a.kind==='walk').length,0);
+        let walkerReady=false;void crowd.waitForTraffic('walk').then(()=>walkerReady=true);await tick();assert.equal(walkerReady,false);
+        // The legacy scooter visuals are only downloaded when explicitly requested; add two mock riders.
+        assert.equal(typeof crowd.scheduleScooterModels,'function');crowd.addRider(0);crowd.addRider(1);
+        const roots=crowd.riders.map(r=>r.root);assert.equal(roots.length,2);
+        crowd.setDebugTrafficKinds(false,true);await tick();assert(walkerReady);assert.equal(crowd.traffic.agents.length,0);assert(roots.every(root=>!root.visible));
+        crowd.setPopulation(2);assert.equal(crowd.traffic.agents.filter(a=>a.kind==='walk').length,2);
+        crowd.setDebugTrafficKinds(true,false);crowd.advanceTraffic(.01);
+        assert.equal(crowd.traffic.agents.filter(a=>a.kind==='scooter').length,2);assert.deepEqual(crowd.riders.map(r=>r.root),roots,'reuse existing scooter roots');
+    });
+
+    it('unregisters frozen cars from road occupancy and restores the original lane order',async()=>{
+        const {RoadSimulationManager}=await import(moduleUrl('simulation'));
+        const a={id:'a',edgeId:'east'},b={id:'b',edgeId:'east'},c={id:'c',edgeId:'west'};
+        const lanes={east:[b,a],west:[c]},released=[];
+        const manager={SContext:{actors:[a,b,c],network:{getVehiclesByEdgeId:e=>lanes[e],removeVehicleActor:car=>lanes[car.edgeId].splice(lanes[car.edgeId].indexOf(car),1),spawnVehicleActor:(e,car)=>lanes[e].push(car)}},controllers:[{releaseVehicle:car=>released.push(car)}]};
+        const toggle=enabled=>RoadSimulationManager.prototype.setDebugVehiclesEnabled.call(manager,enabled);
+        toggle(false);toggle(false);assert.deepEqual(lanes,{east:[],west:[]});assert.deepEqual(released,[b,a,c]);assert.deepEqual(manager.SContext.actors,[a,b,c]);
+        toggle(true);toggle(true);assert.deepEqual(lanes,{east:[b,a],west:[c]});
+    });
+
+    it('steps only the enabled road/crowd systems while keeping the detailed river clock independent',async()=>{
+        const {Scene}=await import(moduleUrl('scene'));
+        let controls=0,car=0,roads=0,crowdSteps=0,clear=0;
+        const instance={roadManager:{updateControllers:()=>controls++,update:()=>roads++},actors:[{update:()=>car++}]};
+        const crowd={advanceTraffic:(_step,clearanceOnly)=>{if(clearanceOnly)clear++;else crowdSteps++;}};
+        const loop=(enabled,vehicles,water,clearance=false)=>Scene.prototype.loop.call(instance,.1,crowd,undefined,enabled,clearance,vehicles,water);
+        assert.equal(loop(true,false,true),.1);assert.deepEqual([controls,car,roads,crowdSteps,clear],[3,0,0,3,0]);
+        assert.equal(loop(false,false,true),.1);assert.deepEqual([controls,car,roads,crowdSteps,clear],[3,0,0,3,0]);
+        assert.equal(loop(false,false,false),0);assert.equal(loop(false,false,false,true),0);assert.deepEqual([controls,car,roads,crowdSteps,clear],[6,0,0,3,3]);
+        assert.equal(loop(true,true,false),.1);assert.deepEqual([controls,car,roads,crowdSteps,clear],[9,3,3,6,3]);
+    });
+
     it('uses hysteresis to recover Auto traffic only after a sustained higher-quality interval', async () => {
         const {CityTrafficGovernor}=await import(moduleUrl('city-quality'));
         const traffic=new CityTrafficGovernor();
