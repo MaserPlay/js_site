@@ -139,7 +139,7 @@ export class CityParcelLift {
     }
     finishStartup(project:ProjectBuilding):void {this.startupWaiting.delete(project);this.updateStartupGate();this.updateStartupApertures();}
     prepareStartupVisual(root:T.Object3D):void {this.shade(root);}
-    /** Keep the original black depth-fog aperture open through the entire rise. */
+    /** Keep the depth-fog shaft aperture open through the entire rise. */
     async emergeStartup(project:ProjectBuilding):Promise<void> {
         const hatch=this.lotOf.get(project)?.hatch;
         if(!hatch||!this.open){this.finishStartup(project);return;}

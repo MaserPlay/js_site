@@ -3,7 +3,8 @@ import type { Object3D } from 'three';
 const moving = new WeakSet<Object3D>();
 
 export function keepCityTransformLive(object: Object3D): void {
-    moving.add(object);
+    // A boat may be activated after the economy-mode static snapshot was built.
+    for(let node: Object3D | null = object; node; node = node.parent) moving.add(node);
 }
 
 /** The authored exterior is stationary; retain original nodes and their collision matrices. */
@@ -29,7 +30,7 @@ export function cacheStaticCityWorld(root: Object3D): void {
         }
         // Late billboards and scenery are not in the snapshot and retain normal updates.
         for (const child of this.children) {
-            if (!staticBranches.has(child)) child.updateMatrixWorld(force);
+            if (!staticBranches.has(child) || moving.has(child)) child.updateMatrixWorld(force);
         }
     };
 }

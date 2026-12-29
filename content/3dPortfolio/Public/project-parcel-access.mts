@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { ProjectParcelSwap } from './project-parcel-swap.mjs';
-import { createParcelDepthShading, installBakedDividerOpening, installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
+import { createParcelShaftBacking, createParcelDepthShading, installBakedDividerOpening, installParcelPromenadeOpenings } from './project-parcel-surface.mjs';
 import type { ParcelArrival, StreetAgent, StreetPose } from './sidewalk-traffic.mjs';
 import type { StreetCrowd } from './street-crowd.mjs';
 
@@ -54,19 +54,14 @@ export class ParcelSwapAccess {
             }
         });
         // A dark visual backing below/outside both swept volumes; nothing crosses the passage.
-        const tunnelMaterial = new T.MeshBasicMaterial({ color: 0x020304, fog: false, toneMapped: false, side: T.BackSide });
         const minX = Math.min(...swap.shafts.map(s => s.minX)) - .3;
         const maxX = Math.max(...swap.shafts.map(s => s.maxX)) + .3;
         const minZ = Math.min(...swap.shafts.map(s => s.minZ)) - .3;
         const maxZ = Math.max(...swap.shafts.map(s => s.maxZ)) + .3;
         const top = Math.max(...swap.shafts.map(s => s.liningBottom)) + .85;
         const bottom = swap.tunnelFloorY;
-        const geometry = new T.BoxGeometry(maxX - minX, top - bottom, maxZ - minZ);
-        // Keep only the interior side walls and floor, with no roof across the lift path.
-        geometry.clearGroups();
-        geometry.addGroup(0, 12, 0); // ±X
-        geometry.addGroup(18, 18, 0); // -Y, ±Z; omit +Y
-        const backing = new T.Mesh(geometry, [tunnelMaterial]);
+        const backing = createParcelShaftBacking(maxX - minX, top - bottom, maxZ - minZ,
+            Math.max(...swap.shafts.map(s => s.rimY)) - top);
         backing.name = 'City parcel tunnel backing';
         backing.position.set((minX + maxX) / 2, (top + bottom) / 2, (minZ + maxZ) / 2);
         this.shafts.add(backing);

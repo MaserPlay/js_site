@@ -12,10 +12,10 @@ import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
 import { cityStartupScreen } from './city-startup-screen.mjs';
 import { cityStartupPack } from './city-early-load.mjs';
 import { installCityProjectPress } from './city-project-press.mjs';
-import { installCityStreetWalk, type StreetAction } from './city-street-walk-input.mjs';
+import type { StreetAction } from './city-street-walk-input.mjs';
 
 import * as NOTIFICATIONS from "./notification.mjs"
-import * as DEBUG from "./debug.mjs"
+import { cityDebugEnabled, DEFAULT_STARTING_VEHICLES, DEFAULT_PEDESTRIAN_COUNT } from './debug-controls.mjs';
 
 export class ViewerEvent extends Event {
     constructor(
@@ -158,7 +158,15 @@ export class Viewer extends EventTarget {
                     console.warn("Camera area unavailable; using the default bounds.", error);
                     return undefined;
                 });
-            await Promise.resolve().then(() => DEBUG.setup(this)).catch(NOTIFICATIONS.error);
+            // The visitor uses the normal simulation defaults; only opt-in debug pages need the panel.
+            if (cityDebugEnabled(location.search)) {
+                await import("./debug.mjs").then(debug => {
+                    setupData = { ...setupData, simulationSpeedModificator: debug.modificateDelta,
+                        startingVehiclesCountGetter: debug.getStartingVehiclesCount,
+                        pedestrianCountGetter: debug.getPedestrianCount };
+                    debug.setup(this);
+                }).catch(NOTIFICATIONS.error);
+            }
             const city = await import('./scene.mjs');
             await city.setup(this, setupData);
             glass?.track(scene);
@@ -201,8 +209,13 @@ export class Viewer extends EventTarget {
                 if (event && target?.streetEntranceDistance?.(camera.position) !== undefined)
                     return { kind:'door', activate:() => target.onClicked(ray) };
             };
-            installCityStreetWalk(cameraController, canvas, streetAction,
-                callback => this.addEventListener('beforeRender', callback));
+            // The server renders the start button only for an explicit street=1 request.
+            if (document.getElementById("city-walk-start")) {
+                await import("./city-street-walk-input.mjs").then(({ installCityStreetWalk }) =>
+                    installCityStreetWalk(cameraController, canvas, streetAction,
+                        callback => this.addEventListener("beforeRender", callback)))
+                    .catch(error => console.warn("Optional street controls unavailable:", error));
+            }
             const timer = new THREE.Timer();
             timer.connect(document);
 
@@ -234,6 +247,20 @@ export class Viewer extends EventTarget {
                     draw(time);
                     firstFrame = false;
                     startup.reveal();
+                    // Measure navigation through the first complete city render, before deferred loading.
+                    const ready = performance.mark("city-ready");
+                    if (new URLSearchParams(location.search).get("city-load-debug") === "1") {
+                        const resources = (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+                            .filter(entry => entry.responseEnd <= ready.startTime)
+                            .map(entry => ({
+                                resource: entry.name, type: entry.initiatorType,
+                                startMs: Math.round(entry.startTime), endMs: Math.round(entry.responseEnd),
+                                durationMs: Math.round(entry.duration), transferBytes: entry.transferSize,
+                            }));
+                        console.info("City first frame ready:", Math.round(ready.startTime), "ms since navigation");
+                        console.table(resources);
+                        debugger;
+                    }
                 } catch (error) {
                     renderer.setAnimationLoop(null);
                     startup.fail();
@@ -264,7 +291,7 @@ NOTIFICATIONS.addExecptionListeners()
 export const viewer = new Viewer({
     canvasSelector: "#canvas", 
     initialCityPackUrl: cityStartupPack,
-    simulationSpeedModificator: DEBUG.modificateDelta,
-    startingVehiclesCountGetter: DEBUG.getStartingVehiclesCount,
-    pedestrianCountGetter: DEBUG.getPedestrianCount
+    simulationSpeedModificator: delta => delta,
+    startingVehiclesCountGetter: () => DEFAULT_STARTING_VEHICLES,
+    pedestrianCountGetter: () => DEFAULT_PEDESTRIAN_COUNT
 })

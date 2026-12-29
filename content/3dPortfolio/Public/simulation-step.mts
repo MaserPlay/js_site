@@ -11,3 +11,12 @@ export function advanceCitySimulation(delta: number, advance: (step: number) => 
     for (let i = 0; i < steps; i++) advance(step);
     return seconds;
 }
+
+// When hidden traffic must clear a parcel hatch, do only the pedestrian/road-signal
+// work the lift needs. Cars, vehicle spawns and boats stay suspended.
+export function advanceCityTraffic(delta: number, enabled: boolean, clearance: boolean,
+    advance: (step: number) => void, clearPedestrians: (step: number) => void): number {
+    if(enabled)return advanceCitySimulation(delta,advance);
+    if(clearance)advanceCitySimulation(delta,clearPedestrians);
+    return 0;
+}

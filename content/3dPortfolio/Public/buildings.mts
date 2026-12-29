@@ -320,19 +320,26 @@ export class ProjectBuilding implements MouseInteractible {
                 catch (error) { console.warn('Interior shader preflight failed:', error); }
             }
             handoff.update(0);
+            const release = () => {
+                handoff.restorePreview();
+                stopFloors?.();
+                exhibits?.dispose();
+                stopLinks?.();
+                disposeInterior(scene);
+            };
+            // The request may have been cancelled during GPU preparation. Do not
+            // attach a stale room to the scene, even for one frame.
+            if (signal.aborted) {
+                release();
+                return { update: () => {}, release: () => {} };
+            }
             this.model.add(scene);
             return {
                 walkSpace: onFoot ? makeWalkSpace() : undefined,
                 update: handoff.update,
-                release: () => {
-                    handoff.restorePreview();
-                    stopFloors?.();
-                    exhibits?.dispose();
-                    stopLinks?.();
-                    disposeInterior(scene);
-                },
+                release,
             };
-        }, () => {}, this.modelId, () => this.open(), () => camera.isWalkingStreet===onFoot && !this.parcelInMotion && toWorld(doorway).distanceToSquared(points[0])<1e-6);
+        }, () => {}, this.modelId, () => camera.isWalkingStreet===onFoot && this.model.visible && !this.parcelInMotion && toWorld(doorway).distanceToSquared(points[0])<1e-6);
     }
 }
 

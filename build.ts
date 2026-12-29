@@ -270,7 +270,10 @@ async function miniBuildJs() {
     const minPath = minPathFor(file);
     if (minifiedSources.get(file) === withMinImports && fs.existsSync(minPath)) continue;
 
-    const minified = UglifyJS.minify(withMinImports, { module: file.endsWith('.mjs') });
+    // Retain the opt-in city first-frame breakpoint only in its entry module.
+    const cityEntry = file === path.resolve(destDir, 'content/3dPortfolio/Public/index.mjs');
+    const minified = UglifyJS.minify(withMinImports, { module: file.endsWith('.mjs'),
+      compress: { drop_debugger: !cityEntry } });
     if (minified.error) {
       throw new Error('Uglify failed: ' + file, { cause: minified.error });
     }

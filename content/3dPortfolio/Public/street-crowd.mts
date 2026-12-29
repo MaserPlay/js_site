@@ -12,7 +12,7 @@ import { SidewalkTraffic } from './sidewalk-traffic.mjs';
 import type { StreetAgent } from './sidewalk-traffic.mjs';
 import { fetchJson } from './utils.mjs';
 import { cityAssetUrl } from './city-asset-url.mjs';
-import { preparedScooterPrototype, scooterPrototypes } from './scooter-models.mjs';
+import { preparedScooterPrototype } from './scooter-prepared.mjs';
 import { actorMotionPackBase } from './actor-motion-pack.mjs';
 import { walkablePavement } from './walkable-pavement.mjs';
 import { normalizePedestrianCount } from './debug-controls.mjs';
@@ -126,6 +126,9 @@ export class StreetCrowd {
     private readonly pendingScooterVisuals=new Map<RiderView,THREE.Object3D>();
     private spawnElapsed=0;
     private scheduleScooterModels?: () => Promise<void>;
+    private startScooters?: () => void;
+    private trafficEnabled = true;
+    private readonly enabledWaiters = new Set<() => void>();
     private readonly parseActor = createActorLoadQueue();
     private readonly actorLoader = createSharedActorLoader();
     private readonly prototypes: Prototype[] = [];
@@ -149,7 +152,8 @@ export class StreetCrowd {
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
         prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1,
-        loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false, collisionRoot:THREE.Object3D=city): StreetCrowd {
+        loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false, collisionRoot:THREE.Object3D=city,
+        startEnabled = !disabled): StreetCrowd {
         const paved = disabled ? [] : network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
         const crowd = new StreetCrowd(new SidewalkTraffic(disabled ? {...network,edges:[]} : network, mayCross, disabled ? undefined : walkablePavement(collisionRoot, paved), stage1?.crossingIds),
@@ -157,8 +161,25 @@ export class StreetCrowd {
         for (const visit of disabled ? [] : cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
-        if (footpaths.length) crowd.addScooters(city, loadSceneryActors);
+        if (footpaths.length) crowd.startScooters = () => crowd.addScooters(city, loadSceneryActors);
+        crowd.setTrafficEnabled(!disabled && startEnabled);
         return crowd;
+    }
+
+    setTrafficEnabled(enabled: boolean): void {
+        if(this.trafficEnabled !== enabled) this.frameTravel.clear();
+        this.trafficEnabled=enabled;
+        if(!enabled)return;
+        for(const resolve of this.enabledWaiters)resolve();
+        this.enabledWaiters.clear();
+        const start=this.startScooters;
+        this.startScooters=undefined;
+        start?.();
+    }
+
+    private waitForTraffic(): Promise<void> {
+        if(this.trafficEnabled)return Promise.resolve();
+        return new Promise(resolve=>this.enabledWaiters.add(resolve));
     }
 
     private addRider(index: number): RiderView | undefined {
@@ -177,6 +198,7 @@ export class StreetCrowd {
     }
 
     private async loadActorVisual(loader: GLTFLoader, url: string): Promise<GLTF> {
+        if(!this.trafficEnabled) await this.waitForTraffic();
         // Keep transfers parallel; only expensive parse/binding work takes turns.
         const response = await fetch(cityAssetUrl(url));
         if (!response.ok) throw new Error('Cannot load actor: ' + response.status + ' ' + url);
@@ -189,6 +211,7 @@ export class StreetCrowd {
             return await load(base + '-compact');
         } catch (error) {
             console.warn("The compact actor pack could not load; using the original Blender assets:", error);
+            await this.waitForTraffic();
             return load(base);
         }
     }
@@ -196,10 +219,20 @@ export class StreetCrowd {
     private addScooters(city: THREE.Object3D, loadSceneryActors?: () => Promise<THREE.Object3D>): void {
         const base = this.actorPack;
         if (!base) {
-            scooterPrototypes(city).forEach((visual, index) => {
-                markCityShadowMeshes(visual);
-                this.addRider(index)?.root.add(visual);
-            });
+            // Legacy exports need runtime geometry repair. Never fetch that code on the current Blender path.
+            this.scheduleScooterModels = async () => {
+                try {
+                    await this.waitForTraffic();
+                    const { scooterPrototypes } = await import("./scooter-models.mjs");
+                    await this.waitForTraffic();
+                    for (const [index, visual] of scooterPrototypes(city).entries()) {
+                        const rider = this.addRider(index);
+                        if (!rider) continue;
+                        markCityShadowMeshes(visual);
+                        this.pendingScooterVisuals.set(rider,visual);
+                    }
+                } catch (error) { console.warn("Optional legacy scooter visuals unavailable:", error); }
+            };
             return;
         }
         const models = ([6, 7] as const).map((id, index) => ({ id, index, rider: this.addRider(index) }));
@@ -213,13 +246,16 @@ export class StreetCrowd {
                         this.loadActorVisual(this.actorLoader, pack + '/scooter-' + id + '.glb'));
                     const visual = preparedScooterPrototype(model.scene, id);
                     markCityShadowMeshes(visual);
+                    await this.waitForTraffic();
                     await this.prepareAssets?.([visual]).catch(error => {
                         console.warn("Scooter graphics preparation could not complete:", error);
                     });
                     this.pendingScooterVisuals.set(rider,visual);
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
-                    legacy ??= (loadSceneryActors?.() ?? Promise.resolve(city)).then(scooterPrototypes).catch(error => {
+                    await this.waitForTraffic();
+                    legacy ??= Promise.all([loadSceneryActors?.() ?? Promise.resolve(city), import("./scooter-models.mjs")])
+                        .then(([source, { scooterPrototypes }]) => scooterPrototypes(source)).catch(error => {
                         console.warn('Authored scooter fallback unavailable:', error);
                         return [];
                     });
@@ -238,11 +274,12 @@ export class StreetCrowd {
     }
 
     async loadPedestrians(baseUrl: string): Promise<void> {
+        await this.waitForTraffic();
         const baseline = () => this.loadPrototypes(baseUrl, false);
         const motion = this.actorPack ? this.preferCompact(this.actorPack, pack =>
             this.loadPrototypes(pack, true)).catch(error => {
             console.warn("The Blender walking pack could not load; using v13 walkers:", error);
-            return baseline();
+            return this.waitForTraffic().then(baseline);
         }) : baseline();
         const corridor = this.exportIdentity.exportId && this.exportIdentity.citySha256
             ? fetchJson<unknown>(baseUrl + (this.stage1 ? "/astra-stage1" : "") + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
@@ -256,6 +293,7 @@ export class StreetCrowd {
             this.traffic.addPortalTrip(edge, crossings, pauses));
         // Loading is already asynchronous; warm the GPU before adding the first visible rigs.
         // Normal rendering remains the fallback if pre-warming is not supported.
+        await this.waitForTraffic();
         await this.prepareAssets?.(prototypes.map(({ source }) => source)).catch(error => {
             console.warn("Pedestrian graphics preparation could not complete:", error);
         });
@@ -263,7 +301,9 @@ export class StreetCrowd {
     }
 
     private async loadPrototypes(baseUrl: string, requireOverrides: boolean): Promise<Prototype[]> {
+        await this.waitForTraffic();
         const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
+        await this.waitForTraffic();
         if (requireOverrides && catalog.models.length !== 4) throw new Error("Incomplete Blender pedestrian catalog");
         const loader = this.actorLoader;
         const prototypes: Prototype[] = [];
@@ -302,6 +342,7 @@ export class StreetCrowd {
 
     /** Change population without restarting the crossing controllers or reloading models. */
     setPopulation(count: number, delta=0, camera?:THREE.Camera, fogFar?:number): void {
+        if(!this.trafficEnabled)return;
         count = normalizePedestrianCount(count, 0);
         for (let i = this.views.length - 1; i >= 0; i--) {
             if (this.traffic.finishedPortalTrip(this.views[i].agent)) this.removeView(i);
@@ -453,8 +494,10 @@ export class StreetCrowd {
         this.parcelOffsets = offsets;
     }
 
-    advanceTraffic(delta: number): void {
+    advanceTraffic(delta: number, clearanceOnly = false): void {
+        if(!this.trafficEnabled && !clearanceOnly)return;
         this.traffic.update(delta);
+        if(clearanceOnly)return;
         // Sum every simulation substep; the last speed alone would miss
         // travel just before a pedestrian stops during a slow render frame.
         for (const { agent } of this.views) {
@@ -469,6 +512,7 @@ export class StreetCrowd {
     }
 
     updateVisuals(delta: number, camera: THREE.Camera, fogFar?: number, allowActorDownloads = true): void {
+        if(!this.trafficEnabled)return;
         if (allowActorDownloads && this.scheduleScooterModels) {
             void Promise.resolve().then(this.scheduleScooterModels);
             this.scheduleScooterModels = undefined;

@@ -52,11 +52,12 @@ const riverSurfaceName = /(?:^|\/\s*)river_water$/i;
 const riverEconomy = new WeakMap<THREE.Object3D, (enabled:boolean)=>void>();
 export function setCityRiverEconomy(city:THREE.Object3D,enabled:boolean):void { riverEconomy.get(city)?.(enabled); }
 
-const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number, trafficSeconds?: number) => void>();
+const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number, trafficSeconds?: number, skipOffscreen?: boolean) => void>();
 
 /** Advance the hull transforms before frustum/shadow evaluation and share the water clock. */
-export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera, seconds?: number, trafficSeconds?: number): void {
-    riverUpdates.get(city)?.(camera, seconds, trafficSeconds);
+export function updateCityRiverWater(city: THREE.Object3D, camera: THREE.Camera, seconds?: number, trafficSeconds?: number,
+    skipOffscreen = false): void {
+    riverUpdates.get(city)?.(camera, seconds, trafficSeconds, skipOffscreen);
 }
 
 export { riverVertexLift };
@@ -87,11 +88,21 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
         return flats.get(side)!;
     };
     if(startEconomy) {
-        // Metered connections can avoid wave tessellation and boat-route CPU work
-        // entirely. The authored boat meshes are embedded in the core already.
+        // Start weak devices on literal flat geometry/material: no custom shader, tessellation,
+        // route checks, wakes or wave CPU work. Build detailed water only if quality recovers.
+        const originals = surfaces.map(({mesh}) => ({mesh, material:mesh.material}));
         for(const {mesh,side} of surfaces)mesh.material=flat(side);
         for(const {node} of boatsToShow)node.visible=false;
         riverUpdates.set(city,()=>{});
+        riverEconomy.set(city,enabled=>{
+            if(enabled)return;
+            for(const {mesh,material} of originals)mesh.material=material;
+            for(const {node,visible} of boatsToShow)node.visible=visible;
+            for(const material of flats.values())material.dispose();
+            riverUpdates.delete(city);
+            riverEconomy.delete(city);
+            applyCityRiverWater(city,lift);
+        });
         return;
     }
 
@@ -156,8 +167,17 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
         for(const {node,visible} of boatsToShow)node.visible=!enabled&&visible;
     });
     const eye = new THREE.Vector3();
-    riverUpdates.set(city, (camera, seconds, trafficSeconds) => {
+    // Conservatively include the entire river plus hulls, wakes and their possible Y motion.
+    const visualBounds = bounds.clone().expandByScalar(20);
+    const view = new THREE.Frustum(), projection = new THREE.Matrix4();
+    riverUpdates.set(city, (camera, seconds, trafficSeconds, skipOffscreen) => {
         if(economy)return;
+        if(skipOffscreen){
+            camera.updateMatrixWorld();
+            view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+            // Time is absolute, so a visible river resumes at the current phase without catch-up work.
+            if(!view.intersectsBox(visualBounds))return;
+        }
         ticked = true;
         time.value = seconds ?? (performance.now() - startedAt) * 0.001;
         if (!boats.length) return;

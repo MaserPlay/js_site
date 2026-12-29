@@ -36,6 +36,7 @@ export interface CityGraphicsSettings {
     streetLightLimit?: number;
     roomLightLimit?: number;
     trafficEnabled?: boolean;
+    riverEconomy?: boolean;
     ambient: number;
     moon: number;
     street: number;
@@ -160,15 +161,24 @@ export class CityQualityGovernor {
 /** Only after Auto exhausts all quality tiers and stays severely slow. */
 export class CityTrafficGovernor {
     private since?:number;
+    private recoveredSince?:number;
     disabled=false;
     sample(now:number,eligible:boolean,fps:number):boolean {
-        if(this.disabled)return false;
+        if(this.disabled){
+            // Do not immediately restore traffic just because removing it improved FPS.
+            // Auto must first recover above its minimum quality tier and sustain good FPS.
+            if(eligible||!Number.isFinite(fps)||fps<28){this.recoveredSince=undefined;return false;}
+            this.recoveredSince??=now;
+            if(now-this.recoveredSince<16000)return false;
+            this.disabled=false;this.reset();return true;
+        }
         if(!eligible||!Number.isFinite(fps)||fps>=14){this.since=undefined;return false;}
         this.since??=now;
         if(now-this.since<6000)return false;
         this.disabled=true;return true;
     }
-    reset():void{this.since=undefined;}
+    reset():void{this.since=this.recoveredSince=undefined;}
+    restart():void{this.disabled=false;this.reset();}
 }
 
 type CityGraphicsListener = (settings: Readonly<CityGraphicsSettings>) => void;
@@ -189,6 +199,10 @@ class CityGraphicsState {
 }
 
 const cities = new WeakMap<object, CityGraphicsState>();
+
+export function currentCityGraphics(scene: object): Readonly<CityGraphicsSettings> | undefined {
+    return cities.get(scene)?.settings;
+}
 
 export function observeCityGraphics(scene: object, listener: CityGraphicsListener): void {
     cities.get(scene)?.register(listener);
@@ -232,7 +246,12 @@ export function installCityGraphics(
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);
-        state.apply({...effective,trafficEnabled: !!root || !automatic() || !traffic.disabled});
+        const visitorEconomy = !root && visitorMode?.value === "economy";
+        state.apply({...effective,
+            trafficEnabled: !!root || (!visitorEconomy && (!automatic() || !traffic.disabled)),
+            // The river is off to the side: make it cheap on the first adaptive quality reduction.
+            riverEconomy: !root && (visitorEconomy || (automatic() && (governor.tier > 0 || traffic.disabled))),
+        });
         if (manual) manual.disabled = automatic();
         if (root) root.dataset.cityQualityTier = automatic() ? String(governor.tier) : 'manual';
     };
@@ -242,7 +261,7 @@ export function installCityGraphics(
         if (!Object.hasOwn(settings, key)) continue;
         input.addEventListener('change', () => {
             if (key === 'shadows') settings.shadows = (input as HTMLInputElement).checked;
-            else if (key !== 'simpleGlass' && key !== 'trafficEnabled') {
+            else if (key !== 'simpleGlass' && key !== 'trafficEnabled' && key !== 'riverEconomy') {
                 const value = Number(input.value);
                 if (Number.isFinite(value)) settings[key] = value;
             }
@@ -251,7 +270,7 @@ export function installCityGraphics(
     }
     const changeMode = () => {
         governor.restart();
-        traffic.reset();
+        traffic.restart();
         apply();
     };
     visitorMode?.addEventListener("change", () => {
@@ -275,7 +294,7 @@ export function installCityGraphics(
             if (governor.sample(now, !document.hidden, automatic() && warmedUp, goal)) apply();
             if (governor.stats && reported !== governor.stats) {
                 reported = governor.stats;
-                if(traffic.sample(now,!root&&automatic()&&warmedUp&&governor.tier===tierCount-1,reported.fps))apply();
+                if(!root&&automatic()&&warmedUp&&traffic.sample(now,governor.tier===tierCount-1,reported.fps))apply();
                 const summary = automatic() ? String(governor.tier + 1) + '/' + tierCount : '—';
                 if (stats) stats.value = summary + ' · ' + reported.p90Ms.toFixed(1) + ' / ' + reported.maxMs.toFixed(0) + ' ms';
                 if (fpsDisplay) fpsDisplay.textContent = reported.fps.toFixed(1);

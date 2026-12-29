@@ -295,7 +295,7 @@ describe('Project interior streaming', function () {
         assert(!room.visible && preview.visible);
         assert.equal(proxy.material.opacity,1);
     });
-    it('flies toward the exterior, releases control on slow loads, cancels cleanly and reverses the blend', async () => {
+    it('loads entirely before a single flight; cancels cleanly and reverses the blend', async () => {
         const [T,{CityCameraController}]=await Promise.all([import('three'),import(area+'camera.mjs')]);
         const original=global.window; global.window=new EventTarget();
         const canvas=Object.assign(new EventTarget(),{style:{}});
@@ -304,125 +304,144 @@ describe('Project interior streaming', function () {
         const orbit=Object.assign(new EventTarget(),{target:new T.Vector3(),object:cam.clone(),enabled:true,update(){}});
         const controller=new CityCameraController(cam,orbit,canvas,back);
         const waiting=()=>new Promise(resolve=>setImmediate(resolve));
+        const deferred=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j;});return {promise,resolve,reject};};
         const points=[new T.Vector3(0,0,-1),new T.Vector3(0,0,-3),new T.Vector3(0,0,-5)];
+        const pointer=(type,x=0,y=0)=>Object.assign(new Event(type),{pointerId:9,clientX:x,clientY:y,pointerType:'mouse'});
+        const nav=[];
+        controller.onNavigationChange((id,failed)=>nav.push({id,failed}));
+        const blend=[], released=[];
+        const prepare=name=>({update:value=>blend.push(value),release:()=>released.push(name)});
         try {
-            let resolve, released=0;
-            const blend=[];
-            const prepare=()=>({update: value=>blend.push(value), release:()=>released++});
-            const pending=new Promise(r=>resolve=r);
-            assert(controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
-            assert(!controller.enterBuildingWhenReady(...points,()=>pending,assert.fail,lava.id));
+            cam.position.z=orbit.object.position.z=60;
+            const slow=deferred();
+            let signal, attempts=0;
+            assert(controller.enterBuildingWhenReady(...points,s=>{signal=s;attempts++;return slow.promise;},assert.fail,lava.id));
+            assert(controller.enterBuildingWhenReady(...points,()=>{assert.fail('duplicate request must not prepare again');},assert.fail,lava.id));
             await waiting();
-            controller.update(1);
-            assert.equal(cam.position.z,0, 'a short doorway route holds before the visible handoff');
-            back.dispatchEvent(new Event('click'));
-            controller.update(1);
-            assert(controller.isOverview);
-            resolve(prepare()); await waiting();
+            assert.equal(attempts,1);
+            assert.equal(controller.navigationRoomId,lava.id);
+            assert(!back.hidden && orbit.enabled && controller.canInteractOverview);
+            for (let i=0;i<4;i++) {
+                controller.update(20);
+                assert.equal(cam.position.z,60,'no approach (or reverse flight) while downloading');
+            }
             assert.deepEqual(blend,[]);
-            assert.equal(released,1);
-            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
+            back.dispatchEvent(new Event('click'));
+            assert(signal.aborted);
+            assert(back.hidden && controller.canInteractOverview);
+            slow.resolve(prepare('cancelled'));await waiting();
+            controller.update(20);
+            assert.equal(cam.position.z,60);
+            assert.deepEqual(released,['cancelled']);
+            assert.equal(controller.navigationRoomId,undefined);
+
+            // A long, ready visit flies straight in, exactly once, from the
+            // currently displayed camera pose.
+            const ready=deferred();
+            assert(controller.enterBuildingWhenReady(...points,()=>ready.promise,assert.fail,lava.id));
             await waiting();
-            assert.equal(controller.interiorBuildingId,undefined);
+            canvas.dispatchEvent(pointer('pointerdown'));
+            ready.resolve(prepare('long'));await waiting();
+            controller.update(.2);
+            assert.equal(cam.position.z,60,'ready room must not interrupt an active pointer');
+            global.window.dispatchEvent(pointer('pointerup'));
+            controller.update(0);
+            let previous=cam.position.z;
+            for(let i=0;i<25;i++){
+                controller.update(.1);
+                assert(cam.position.z<=previous+1e-6,'flight never retreats after readiness');
+                previous=cam.position.z;
+            }
+            assert.equal(controller.interiorBuildingId,lava.id);
+            assert.equal(blend.at(-1),1);
+            controller.leaveForNavigation();controller.update(20);
+            assert(controller.isOverview && orbit.enabled);
+            assert.equal(blend.at(-1),0);
+            assert.deepEqual(released,['cancelled','long']);
+
+            // Explicit interruption of a real, ready approach still reverses the
+            // existing material blend smoothly.
+            cam.position.z=orbit.object.position.z=0;
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare('partial'),assert.fail,lava.id));
+            await waiting();
             controller.update(.3);
             const partial=blend.at(-1);
-            assert(partial > 0 && partial < 1);
+            assert(partial>0 && partial<1);
             back.dispatchEvent(new Event('click'));
             controller.update(0);
             assert.equal(blend.at(-1),partial,'reversal has no visual jump');
             controller.update(2);
-            assert.equal(released,2);
-            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
-            await waiting();
-            controller.update(2);
-            assert.equal(controller.interiorBuildingId,lava.id);
-            assert.equal(blend.at(-1),1);
-            back.dispatchEvent(new Event('click'));
-            assert.equal(controller.interiorBuildingId,undefined);
-            assert.equal(released,2);
-            controller.update(.5);
-            assert(blend.at(-1) > 0 && blend.at(-1) < 1);
-            controller.update(2);
             assert(controller.isOverview);
             assert.equal(blend.at(-1),0);
-            assert.equal(released,3);
-            // The normal long overview approach now starts on the first frame.
-            cam.position.z = 60;
-            orbit.object.position.z = 60;
-            let resolveLong, entrySignal, staleReady=0, stopStaleReady;
-            const longPending = new Promise(r => resolveLong = r);
-            assert(controller.enterBuildingWhenReady(...points, signal => {
-                entrySignal=signal;
-                stopStaleReady=controller.onRoomReady(lava.id, () => staleReady++, signal);
-                return longPending;
-            }, assert.fail, lava.id));
-            controller.update(.2);
-            assert(cam.position.z < 60, 'camera begins moving while data is loading');
-            controller.update(20);
-            const heldZ = cam.position.z;
-            assert(heldZ > points[0].z);
-            controller.update(20);
-            assert(controller.canInteractOverview && orbit.enabled,'slow entry releases orbit control');
-            assert.equal(controller.navigationRoomId,lava.id,'URL keeps selected project while waiting');
+            assert.deepEqual(released,['cancelled','long','partial']);
+
+            // A deliberate camera drag while waiting means the visitor wants
+            // to browse, not get whisked into a previously selected room.
+            cam.position.z=orbit.object.position.z=60;
+            const drag=deferred();
+            let dragSignal;
+            assert(controller.enterBuildingWhenReady(...points,s=>{dragSignal=s;return drag.promise;},assert.fail,lava.id));
+            await waiting();
+            canvas.dispatchEvent(pointer('pointerdown'));
+            drag.resolve(prepare('dragged'));await waiting();
+            canvas.dispatchEvent(pointer('pointermove',40,0));
             orbit.object.position.z=75;
-            controller.update(.1);
-            assert.equal(cam.position.z,75,'user can move while room downloads');
-            const pointer = type=>Object.assign(new Event(type),{pointerId:9});
-            canvas.dispatchEvent(pointer('pointerdown'));
-            resolveLong(prepare()); await waiting();
-            controller.update(.1);
-            assert.equal(cam.position.z,75,'completed download never interrupts active gesture');
-            global.window.dispatchEvent(pointer('pointerup'));
-            controller.update(.1);controller.update(.1);
-            assert(controller.canInteractOverview,'allow gesture inertia to settle');
-            controller.update(.1);
-            controller.update(.01);
-            assert(cam.position.z < 75 && cam.position.z > points[0].z,'automatically enters from current camera');
-            controller.update(20);
-            assert.equal(controller.interiorBuildingId, lava.id);
-            assert.equal(staleReady,1);
-            controller.leaveForNavigation(); controller.update(20); stopStaleReady();
-            // Cancel an already prepared room while a gesture still keeps the camera outside.
-            let resolveReady;
-            const readyLater=new Promise(r=>resolveReady=r);
-            assert(controller.enterBuildingWhenReady(...points,()=>readyLater,assert.fail,lava.id));
-            await waiting();controller.update(20);controller.update(20);
-            canvas.dispatchEvent(pointer('pointerdown'));
-            resolveReady(prepare());await waiting();
-            controller.leaveForNavigation();
-            global.window.dispatchEvent(pointer('pointerup'));
-            controller.update(.1);controller.update(.1);controller.update(.1);controller.update(20);
-            assert(controller.canInteractOverview && !controller.navigationRoomId,'cancelled ready room never resumes');
-            // Cancel a pending entry, then revisit it before the old preparation resolves.
-            let releaseStale;
-            const stale = new Promise(r=>releaseStale=r);
-            assert(controller.enterBuildingWhenReady(...points, signal => {
-                entrySignal=signal;
-                controller.onRoomReady(lava.id,()=>staleReady++,signal);
-                return stale;
+            global.window.dispatchEvent(pointer('pointerup',40,0));
+            controller.update(.1);controller.update(20);
+            assert(dragSignal.aborted);
+            assert.equal(controller.navigationRoomId,undefined);
+            assert.equal(cam.position.z,75);
+            assert.deepEqual(released,['cancelled','long','partial','dragged']);
+
+            // Selecting another building while the first is downloading must
+            // abort the older ticket and discard late resources, never callbacks.
+            const old=deferred();
+            let oldSignal, oldReady=0;
+            const another='building.avenue.04';
+            assert(controller.enterBuildingWhenReady(...points,s=>{
+                oldSignal=s;controller.onRoomReady(lava.id,()=>oldReady++,s);return old.promise;
             },assert.fail,lava.id));
             await waiting();
-            controller.leaveForNavigation();
-            assert(entrySignal.aborted);
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare('new'),assert.fail,another));
+            assert(oldSignal.aborted);
+            await waiting();controller.update(20);
+            assert.equal(controller.interiorBuildingId,another);
+            old.resolve(prepare('stale'));await waiting();
+            assert.equal(oldReady,0);
+            assert.equal(controller.interiorBuildingId,another);
+            assert(released.includes('stale'));
+            controller.leaveForNavigation();controller.update(20);
+            assert(released.includes('new'));
+
+            // Scrolling or a stale surveyed route cancels without moving.
+            const zoom=deferred();
+            assert(controller.enterBuildingWhenReady(...points,()=>zoom.promise,assert.fail,lava.id));
+            await waiting();canvas.dispatchEvent(new Event('wheel'));
+            zoom.resolve(prepare('zoom'));await waiting();
             controller.update(20);
-            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
+            assert(controller.canInteractOverview&&!controller.navigationRoomId);
+            assert(released.includes('zoom'));
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare('outdated'),assert.fail,lava.id,()=>false));
+            await waiting();controller.update(20);
+            assert(controller.canInteractOverview&&!controller.navigationRoomId);
+            assert(released.includes('outdated'));
+            assert(nav.some(event=>event.id===undefined&&event.failed),'stale route clears navigation');
+
+            const offline=deferred();
+            let failed=0;
+            assert(controller.enterBuildingWhenReady(...points,()=>offline.promise,()=>failed++,lava.id));
             await waiting();
+            const startZ=cam.position.z;
+            offline.reject(Error('offline'));await waiting();
             controller.update(20);
-            assert.equal(staleReady,1,'canceled room callbacks never run during another visit');
-            releaseStale(prepare()); await waiting();
-            controller.leaveForNavigation(); controller.update(20);
-            let rejectNetwork;
-            const networkFailure = new Promise((_,reject)=>rejectNetwork=reject);
-            let failed=0, retried=0;
-            assert(controller.enterBuildingWhenReady(...points,()=>networkFailure,()=>failed++,lava.id,()=>retried++));
-            await waiting(); controller.update(20); controller.update(20);
-            rejectNetwork(Error('offline')); await waiting();
             assert.equal(failed,1);
-            assert.equal(controller.navigationRoomId,undefined);
-            assert(controller.canInteractOverview);
-            assert.equal(retried,0);
-            assert(controller.enterBuildingWhenReady(...points,async()=>prepare(),assert.fail,lava.id));
-            await waiting();controller.update(20);assert.equal(controller.interiorBuildingId,lava.id);
+            assert.equal(cam.position.z,startZ);
+            assert(controller.canInteractOverview&&!controller.navigationRoomId);
+
+            // A later fresh selection works normally after cancellation/failure.
+            assert(controller.enterBuildingWhenReady(...points,async()=>prepare('last'),assert.fail,lava.id));
+            await waiting();controller.update(20);
+            assert.equal(controller.interiorBuildingId,lava.id);
         } finally { if(original===undefined) delete global.window; else global.window=original; }
     });
 });

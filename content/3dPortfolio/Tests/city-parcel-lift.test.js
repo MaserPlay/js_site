@@ -233,6 +233,37 @@ describe('Seven project city lift', () => {
         assert.equal(shader.uniforms.cityLiftOpen1.value,false);
     });
 
+    it('uses open, unlit shaft geometry with an even depth falloff and no bright floor seam', async () => {
+        const { createParcelShaftBacking } = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/project-parcel-surface.mjs');
+        const shaft = createParcelShaftBacking(18, 14, 12);
+        assert.equal(shaft.geometry.groups.length, 2, 'same draw group count as the original backing');
+        assert.equal(shaft.material[0].vertexColors, true);
+        assert.equal(shaft.material[0].fog, false);
+        assert.equal(shaft.material[0].toneMapped, false);
+        assert.equal(shaft.material[0].side, T.BackSide);
+        const {position, normal, color} = shaft.geometry.attributes;
+        const sample = (x, z) => Array.from({length:position.count}, (_, i) => i)
+            .filter(i => normal.getX(i) === x && normal.getZ(i) === z && normal.getY(i) === 0)
+            .map(i => ({ y:position.getY(i), c:new T.Color().fromBufferAttribute(color, i) }))
+            .sort((a,b) => b.y-a.y);
+        const ink = new T.Color().setRGB(.009, .012, .018, T.SRGBColorSpace);
+        const equalInk = c => c.distanceTo ? c.distanceTo(ink) < 1e-6 :
+            Math.abs(c.r-ink.r)+Math.abs(c.g-ink.g)+Math.abs(c.b-ink.b) < 1e-6;
+        const east = sample(1,0), north = sample(0,1);
+        assert.ok(east[0].c.r > .025 && east[0].c.r < .08);
+        assert.notEqual(east[0].c.r, north[0].c.r, 'subtle differences make corners legible');
+        for (let i=1; i<east.length; i++) assert.ok(east[i].c.r <= east[i-1].c.r);
+        for (const vertex of east.filter(v => 7.23-v.y >= 3.6)) assert.ok(equalInk(vertex.c));
+        for (let i=0;i<position.count;i++) if(normal.getY(i)<-.5)
+            assert.ok(equalInk(new T.Color().fromBufferAttribute(color,i)), 'floor and wall share the same dark ink');
+        // Only the floor should intersect a straight-down ray through the shaft.
+        shaft.updateMatrixWorld(true);
+        const ray = new T.Raycaster(new T.Vector3(.2,10,.2), new T.Vector3(0,-1,0));
+        const hits = ray.intersectObject(shaft);
+        assert.equal(hits.length,1);
+        assert.equal(hits[0].point.y,-7);
+    });
+
     it('rejects incomplete ordering without dropping a building', () => {
         const p=['a','b','c'];
         assert.deepEqual(assignCityProjects(['x','b','b','a','c'],p,s=>s),['b','a','c']);
