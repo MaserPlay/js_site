@@ -1,0 +1,46 @@
+Pinned city UI dependencies, fetched via HTTPS on 2026-12-30.
+Names omit min suffix to preserve exact vendor bytes through the existing build.
+Bootstrap 5.3.8 CSS and JS and jQuery 3.7.1 validated against pinned SRI.
+Bootstrap Icons 1.13.1 copied unchanged, including relative font paths.
+site.css is a byte-identical snapshot of the site owner’s own public stylesheet.
+Update this path version and integrity hashes when upgrading dependencies.
+
+bootstrap.css (232111 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css
+SHA-256 d85327d99c7a3ee1f9b5d0500d1370acea3ad2db39c163c2f51f232baedbdede
+
+bootstrap.bundle.js (80496 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js
+SHA-256 e4fd49181388c48ec5040bd3fe66f57c29c8e67fcd8502b3354b96ec7ab47cc7
+
+jquery.js (87533 bytes)
+https://code.jquery.com/jquery-3.7.1.min.js
+SHA-256 fc9a93dd241f6b045cbff0481cf4e1901becd0e12fb45166a8f17f95823f0b1a
+
+bootstrap-icons.css (87008 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css
+SHA-256 a5d6387a32ca3baec4d02336b5b3edab50c9dd518355576a011ea3dd9c1d884e
+
+fonts/bootstrap-icons.woff2 (134044 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/fonts/bootstrap-icons.woff2
+SHA-256 6c75710364a1ca5604267716f6d28997b26319fdb078cf11e0b42ab66ff2ea61
+
+fonts/bootstrap-icons.woff (180288 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/fonts/bootstrap-icons.woff
+SHA-256 f55513b7b591cb84a3b87ff0e34ea24d4831d6fedc22e54b911ca64b5b544a15
+
+bootstrap-LICENSE (1093 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/LICENSE
+SHA-256 4620c84ad5ce8602ff65640ed6b7c8b78ebb9e036584f0ebc1ccc88206a4bb51
+
+jquery-LICENSE (1097 bytes)
+https://cdn.jsdelivr.net/npm/jquery@3.7.1/LICENSE.txt
+SHA-256 d4db9ebe6f29f5168eac45ad713f055623ac5d0dcd5ba92da23d650ae012020d
+
+bootstrap-icons-LICENSE (1093 bytes)
+https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/LICENSE
+SHA-256 0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969
+
+site.css (2924 bytes)
+https://maserplay.ru/css/site.min.css
+SHA-256 6390eb86d63bde57d280dd46e98ea000ec335ab25ce4bc04837e6899d0fcee67

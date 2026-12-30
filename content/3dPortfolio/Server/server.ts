@@ -15,7 +15,7 @@ export default class extends Content {
     }
 
     override async extendedOptions(req: Readonly<Request>) {
-        return { ...cityViewOptions, cityDebugPanel: cityDebugRequest(req.originalUrl), cityStreetWalk: cityStreetWalkRequest(req.originalUrl), assetVersionsJson: JSON.stringify(await cityAssetVersions()).replace(/</g, '\\u003c') };
+        return { ...cityViewOptions, localCityUi:true, cityDebugPanel: cityDebugRequest(req.originalUrl), cityStreetWalk: cityStreetWalkRequest(req.originalUrl), assetVersionsJson: JSON.stringify(await cityAssetVersions()).replace(/</g, '\\u003c') };
     }
 
     override style(_req: Readonly<Request>): Style {

@@ -10,9 +10,15 @@
     <meta name="author" content="MaserPlay">
     <title><%= name %> - JS MaserPlay's Projects</title>
     <meta name="description" content="<%= description %>">
+    <% if (typeof localCityUi !== 'undefined' && localCityUi) { %>
+    <link href="/vendor/city-ui-v1/bootstrap.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB">
+    <link href="/vendor/city-ui-v1/site.css" rel="stylesheet">
+    <link href="/vendor/city-ui-v1/bootstrap-icons.css" rel="stylesheet">
+    <% } else { %>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
     <link href="<%= css_include('https://maserplay.ru/css/site') %>" rel="stylesheet" />
     <link rel="stylesheet" href="<%= css_include('https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons') %>">
+    <% } %>
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="<%= name %> - JS MaserPlay's Projects" />
@@ -53,8 +59,13 @@
     <%- include(pageLayout.template, { body }) %>
 </body>
         
+<% if (typeof localCityUi !== 'undefined' && localCityUi) { %>
+<script defer src="/vendor/city-ui-v1/jquery.js" integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo="></script>
+<script defer src="/vendor/city-ui-v1/bootstrap.bundle.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI"></script>
+<% } else { %>
 <script defer src="<%= js_include('https://code.jquery.com/jquery-3.7.1') %>"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+<% } %>
 <script defer src="<%= js_include('/index') %>"></script>
 <% if (is_content_file_exists(js_include("index"))) { %>
     <script defer src="<%= js_include('index') %>"></script>
