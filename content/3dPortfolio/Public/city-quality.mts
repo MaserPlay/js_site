@@ -23,6 +23,13 @@ export function cityUsesMobileGraphics(): boolean {
     return typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 }
 
+/** Controlled refraction comparison; maximum quality remains physical unless
+ * the visitor explicitly supplies the diagnostic cheap-glass override. Auto uses the
+ * existing sustained-load/recovery hysteresis before changing refraction. */
+export function cityDesktopGlassExperiment(search:string):'force'|'adaptive'|undefined {
+    const params=new URLSearchParams(search);
+    return params.get('city-glass')==='cheap'?'force':params.get('city-desktop-glass')==='0'?undefined:'adaptive';
+}
 export interface CityGraphicsSettings {
     scale: number;
     shadows: boolean;
@@ -233,6 +240,7 @@ export function installCityGraphics(
     setSimpleGlass?: (enabled: boolean) => void,
 ) {
     const mobile = cityUsesMobileGraphics();
+    const desktopGlass=cityDesktopGlassExperiment(typeof location==='undefined'?'':location.search);
     const tierCount = mobile ? mobileCityTiers.length : cityQualityTiers.length;
     const governor = new CityQualityGovernor(mobile);
     const traffic = new CityTrafficGovernor();
@@ -271,6 +279,8 @@ export function installCityGraphics(
         const effective = visitorMode?.value === "maximum" ? maximumCityGraphics(settings)
             : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, tierCount - 1, undefined, mobile)
             : automatic() ? cityGraphicsForTier(settings, governor.tier, undefined, mobile) : { ...settings };
+        if(!mobile&&(desktopGlass==='force'||desktopGlass==='adaptive'&&
+            (visitorMode?.value==='economy'||automatic()&&governor.tier>0)))effective.simpleGlass=true;
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);

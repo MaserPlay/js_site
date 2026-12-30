@@ -5,7 +5,7 @@ import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
-import { cityUsesMobileGraphics, installCityGraphics } from './city-quality.mjs';
+import { cityUsesMobileGraphics, cityDesktopGlassExperiment, installCityGraphics } from './city-quality.mjs';
 import { CityMobileGlass } from './city-mobile-glass.mjs';
 import { installPhotoViewSetting } from './city-project-shell-data.mjs';
 import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
@@ -87,7 +87,9 @@ export class Viewer extends EventTarget {
             const context = this.context!
 
             this.addRenderer(renderer);
-            const glass = cityUsesMobileGraphics() ? new CityMobileGlass() : undefined;
+            const glass = (cityUsesMobileGraphics()||cityDesktopGlassExperiment(location.search)) ? new CityMobileGlass() : undefined;
+            if(glass&&new URLSearchParams(location.search).get('city-perf-profile')==='1')
+                scene.userData.cityGlassProfile=(simple:boolean)=>glass.setSimple(simple);
             const graphics = installCityGraphics(scene, renderer, document.getElementById('city-graphics'),
                 enabled => glass?.setSimple(enabled));
             const prepare = createRenderAssetPreparation(renderer, camera, scene);

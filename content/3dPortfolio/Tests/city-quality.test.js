@@ -29,6 +29,12 @@ describe('City graphics quality', () => {
         assert.deepEqual(run(new api.CityQualityGovernor(),0,18000,47),[1,2,3,4]);
     });
 
+    it('uses adaptive desktop refraction by default with explicit rollback and comparison switches',()=>{
+        assert.equal(api.cityDesktopGlassExperiment(''),'adaptive');
+        assert.equal(api.cityDesktopGlassExperiment('city-glass=cheap'),'force');
+        assert.equal(api.cityDesktopGlassExperiment('city-desktop-glass=1'),'adaptive');
+        assert.equal(api.cityDesktopGlassExperiment('city-desktop-glass=0'),undefined);
+    });
     it('starts mobile Auto below native DPR and reduces the cost of glass, lights and shadows', () => {
         const tiers = [0, 1, 2, 3, 4].map(tier => api.cityGraphicsForTier(
             {...api.defaultCityGraphics}, tier, 3, true));
