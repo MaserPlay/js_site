@@ -42,26 +42,48 @@ export function readCityChunkManifest(value:unknown): CityChunkManifest | undefi
 }
 
 export function cityChunkDistance(chunk:Pick<CityChunk,'entries'>, x:number,z:number):number {
-    return Math.min(...chunk.entries.map(({bounds:b})=>Math.hypot(Math.max(b[0]-x,0,x-b[3]),Math.max(b[2]-z,0,z-b[5]))));
+    let squared=Infinity;
+    for(const {bounds:b} of chunk.entries){
+        const dx=Math.max(b[0]-x,0,x-b[3]), dz=Math.max(b[2]-z,0,z-b[5]);
+        squared=Math.min(squared,dx*dx+dz*dz);
+    }
+    return Math.sqrt(squared);
 }
 const startupPosition = [0,22,12] as const;
+export function cityChunkViewportDistance(camera: { projectionMatrix:Matrix4; matrixWorldInverse:Matrix4 },
+    x:number,z:number,fog:number): (chunk:CityChunk)=>number {
+    const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const box=new Box3(), horizon=(fog+1)**2;
+    return chunk=>{
+        let nearest=Infinity;
+        for(const {bounds:b} of chunk.entries){
+            const dx=Math.max(b[0]-x,0,x-b[3]), dz=Math.max(b[2]-z,0,z-b[5]), squared=dx*dx+dz*dz;
+            if(squared>horizon||squared>=nearest)continue;
+            box.min.set(b[0]-1,b[1]-1,b[2]-1);box.max.set(b[3]+1,b[4]+1,b[5]+1);
+            if(frustum.intersectsBox(box))nearest=squared;
+        }
+        return Math.sqrt(nearest);
+    };
+}
 export function cityChunkViewport(camera: { projectionMatrix:Matrix4; matrixWorldInverse:Matrix4 },
     x:number,z:number,fog:number): (chunk:CityChunk)=>boolean {
-    const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const box=new Box3();
-    return chunk=>chunk.entries.some(({bounds:b})=>{
-        if(Math.hypot(Math.max(b[0]-x,0,x-b[3]),Math.max(b[2]-z,0,z-b[5]))>fog+1)return false;
-        box.min.set(b[0]-1,b[1]-1,b[2]-1);box.max.set(b[3]+1,b[4]+1,b[5]+1);
-        return frustum.intersectsBox(box);
-    });
+    const distance=cityChunkViewportDistance(camera,x,z,fog);
+    return chunk=>Number.isFinite(distance(chunk));
 }
-export function cityInitialChunks(manifest: CityChunkManifest, aspect:number):CityChunk[] {
+// The audited first view has a gap between nearby blocks (~42m) and the distant skyline (~98m).
+// Start in a gentle fog bank, allowing the viewer to use the streets while the skyline streams.
+export const cityProgressiveStartupFog = 75;
+
+export function cityInitialChunks(manifest: CityChunkManifest, aspect:number, fog=cityFullFogDistance):CityChunk[] {
     const camera=new PerspectiveCamera(75,aspect>0 && Number.isFinite(aspect)?aspect:16/9);
     camera.position.fromArray(startupPosition);
     camera.lookAt(0,2,-20);
     camera.updateMatrixWorld();
     const visible=cityChunkViewport(camera,startupPosition[0],startupPosition[2],cityFullFogDistance);
-    return manifest.chunks.filter(visible).sort((a,b)=>cityChunkDistance(a,startupPosition[0],startupPosition[2])-cityChunkDistance(b,startupPosition[0],startupPosition[2]));
+    // Include nearby groups which will be visible as the visitor turns; the narrow portrait
+    // camera can initially see only the far end of the same groups, not their nearest entry.
+    return manifest.chunks.filter(chunk=>visible(chunk)&&cityChunkDistance(chunk,startupPosition[0],startupPosition[2])<=fog+1)
+        .sort((a,b)=>cityChunkDistance(a,startupPosition[0],startupPosition[2])-cityChunkDistance(b,startupPosition[0],startupPosition[2]));
 }
 
 export type NetworkHints = {downlink?:number;effectiveType?:string;saveData?:boolean};
@@ -144,8 +166,8 @@ export class CityChunkStream<Model extends LoadedModel> {
         catch(error){this.states.set(chunk.id,'failed');throw error;}
         finally{this.active--;}
     }
-    async loadInitial(aspect:number):Promise<Model> {
-        const selected=cityInitialChunks(this.manifest,aspect);
+    async loadInitial(aspect:number, fog=cityFullFogDistance):Promise<Model> {
+        const selected=cityInitialChunks(this.manifest,aspect,fog);
         // The core counts against the same concurrency budget as the other
         // required transfers; wait for any in-flight jobs before falling back.
         let core: Model | undefined;
@@ -172,6 +194,21 @@ export class CityChunkStream<Model extends LoadedModel> {
             if (model.scene.children.length) core.scene.add(...model.scene.children.slice());
         }
         return core;
+    }
+    /** Keep unmounted visible chunks in the fog, not in a visible hole in the skyline.
+     * Failed optional chunks settle, so a failed request cannot permanently darken the entire city. */
+    coveredFogDistance(x:number,z:number,requested:number,visible:(chunk:CityChunk)=>boolean,
+        visibleDistance?:(chunk:CityChunk)=>number):number {
+        let reached=requested;
+        for(const chunk of this.manifest.chunks){
+            const state=this.states.get(chunk.id);
+            if(state==='loaded'||state==='failed')continue;
+            const distance=visibleDistance?.(chunk)??cityChunkDistance(chunk,x,z);
+            if(distance>requested+1||!visible(chunk))continue;
+            // Retain a walkable near neighbourhood even when a visitor outruns a slow link.
+            reached=Math.min(reached,Math.max(28,distance-3));
+        }
+        return reached;
     }
     /** Keep collision for deferred houses from the verified bounds before the camera can move. */
     deferredBounds():CityChunkBounds[] {

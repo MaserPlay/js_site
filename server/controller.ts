@@ -6,6 +6,8 @@ import { getContentAssetAccess } from './content-registry';
 
 /** Registration order: public files, sitemap, device check, dynamic routes, errors. */
 export function registerRoutes(app: express.Express): void {
+    // The city ships an exact, pinned copy and doesn't need a third-party CDN to reach Three.js.
+    app.use('/vendor/three-0.186.1', express.static('static/vendor/three-0.186.1', { immutable: true, maxAge: '30d' }));
     app.use('/', express.static('static'));
     const serveContent = express.static('content');
     const serveWithoutLastModified = express.static('content', { lastModified: false });

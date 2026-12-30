@@ -1,4 +1,5 @@
-import { takeEarlyCityCatalog } from './city-early-load.mjs';
+import { loadCityProjectCatalog, peekCityProjectCatalog, photoMode, photoViewSetting } from './city-project-shell-data.mjs';
+export { loadCityProjectCatalog, photoMode, preferredPhotoMode, installPhotoViewSetting } from './city-project-shell-data.mjs';
 // Wall-mounted project media, developed with ChatGPT assistance.
 import * as T from 'three';
 import type { CityCameraController } from './camera.mjs';
@@ -7,35 +8,9 @@ import { warnAlert } from './notification.mjs';
 import { projectExhibitPath, projectExhibitMaxFov } from './project-exhibit-paths.mjs';
 import { cityProjectInfo, fallbackProjectInfoLabels, paintProjectInfo, type CityProjectInfo } from './project-info.mjs';
 import { CityResourceCache } from './city-resource-cache.mjs';
-import { defaultParcelSort, fetchParcelCatalog, parseParcelSortChoice } from './project-parcel-sort.mjs';
 
 const apiOrigin = 'https://maserplay.ru';
 const readAPI = apiOrigin + '/api/comment/list';
-const viewPref = 'city-photo-view-v1';
-type PhotoMode = 'scene' | 'fullscreen';
-export function preferredPhotoMode(value: string | null, coarsePointer: boolean, reducedMotion: boolean): PhotoMode {
-    if (value === 'scene' || value === 'fullscreen') return value;
-    return coarsePointer || reducedMotion ? 'fullscreen' : 'scene';
-}
-export function installPhotoViewSetting(): void {
-    const input = document.querySelector<HTMLSelectElement>('#city-photo-view');
-    if (!input) return;
-    try {
-        const stored = localStorage.getItem(viewPref);
-        if (stored === 'scene' || stored === 'fullscreen') input.value = stored;
-    } catch { /* private browsing can disable storage */ }
-    input.addEventListener('change', () => {
-        try { localStorage.setItem(viewPref,input.value); } catch { /* still applies for this page */ }
-    });
-}
-function photoViewSetting(): string | null {
-    return document.querySelector<HTMLSelectElement>('#city-photo-view')?.value ?? null;
-}
-export function photoMode(): PhotoMode {
-    return preferredPhotoMode(photoViewSetting(),
-        matchMedia('(pointer: coarse)').matches,matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
-
 // Distance from the camera to a readable image, with both axes inside the view.
 export function exhibitView(distance: number, width: number, height: number, aspect: number,
     normalFov: number, obstacleDistance = Infinity): { travel: number; fov: number } {
@@ -136,15 +111,8 @@ const size = (image: CanvasImageSource) => {
     return { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height };
 };
 
-const catalogCache = new CityResourceCache<string, unknown[]>();
 const reviewCache = new CityResourceCache<string, ReviewResult>();
 const screenshotCache = new CityResourceCache<string, HTMLImageElement>(20);
-
-export function loadCityProjectCatalog(): Promise<unknown[]> {
-    return catalogCache.get(defaultParcelSort, async () =>
-        (await takeEarlyCityCatalog()) ??
-        fetchParcelCatalog(parseParcelSortChoice(defaultParcelSort)!, fetch, AbortSignal.timeout(2500)));
-}
 
 const maxInput = 512 * 1024;
 const entities: Record<string, string> = Object.assign(Object.create(null), {
@@ -247,7 +215,7 @@ export function beginProjectExhibitData(project: string): ProjectExhibitData {
     const locale = typeof getLocale === 'function' ? getLocale() : document.documentElement.lang;
     const content = (raw: unknown[]) =>
         ({photos: cityPhotoUrls(raw, project), info: cityProjectInfo(raw, project, locale)});
-    const raw = catalogCache.peek(defaultParcelSort);
+    const raw = peekCityProjectCatalog();
     const reviews = reviewCache.peek(project.toLowerCase());
     return {
         ...content(raw ?? []), reviews,

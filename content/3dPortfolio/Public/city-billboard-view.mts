@@ -1,6 +1,6 @@
 import type { PerspectiveCamera, Vector3 } from 'three';
 import type { CityCameraController } from './camera.mjs';
-import { photoMode } from './project-exhibits.mjs';
+import { photoMode } from './city-project-shell-data.mjs';
 
 export type BannerCard = { title: string; description: string; button: string; link?: string; image?: string; background?: string; accent?: string };
 type Panel = { center: Vector3; normal: Vector3; width: number; height: number };

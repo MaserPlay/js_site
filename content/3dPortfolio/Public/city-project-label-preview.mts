@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Viewer } from './index.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
-import { loadCityProjectCatalog } from './project-exhibits.mjs';
+import { loadCityProjectCatalog } from './city-project-shell-data.mjs';
 
 const storageKey = 'city-project-labels';
 

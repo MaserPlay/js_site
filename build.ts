@@ -187,8 +187,27 @@ const jsExt = /\.(m?js)$/;
 const minJsExt = /\.min\.(m?js)$/;
 const minPathFor = (file: string) => file.replace(jsExt, '.min.$1');
 
+// Keep the pinned, licensed third-party modules intact; gzip is handled by Express.
+const cityThreeVersion = '0.186.1';
+const cityThreeFiles = ['LICENSE', 'build/three.module.js', 'build/three.core.js',
+  'examples/jsm/controls/OrbitControls.js', 'examples/jsm/loaders/GLTFLoader.js',
+  'examples/jsm/libs/meshopt_decoder.module.js', 'examples/jsm/utils/BufferGeometryUtils.js',
+  'examples/jsm/utils/SkeletonUtils.js'];
+async function copyCityThreeVendor(): Promise<void> {
+  const source = path.resolve('node_modules/three');
+  const pkg = JSON.parse(await fs.promises.readFile(path.join(source,'package.json'),'utf8')) as {version:string};
+  if(pkg.version!==cityThreeVersion)throw new Error('Update the city vendor import map when updating Three.js');
+  const target=path.resolve(destDir,'static/vendor/three-'+cityThreeVersion);
+  for(const name of cityThreeFiles){
+    const destination=path.join(target,name);
+    await fs.promises.mkdir(path.dirname(destination),{recursive:true});
+    await fs.promises.copyFile(path.join(source,name),destination);
+  }
+}
+
 function isClientScript(file: string): boolean {
   const parts = path.relative(destDir, file).split(path.sep);
+  if(parts[0]==='static'&&parts[1]==='vendor')return false;
   return ['static', 'content'].includes(parts[0]) &&
     !parts.includes('scripts') && !parts.includes('Server') && !/^server\.(m?js)$/.test(path.basename(file)) &&
     jsExt.test(file) && !minJsExt.test(file);
@@ -331,6 +350,7 @@ function clearBuildDir() {
     }
     console.log("Clearing finished!")
   } else if (args.watch) {
+    await copyCityThreeVendor();
     runTscWatch();
     const watcher = chokidar.watch(srcDir, {
       ignored: [
@@ -402,6 +422,7 @@ function clearBuildDir() {
     await copyFilesInit()
     runTsc()
     await miniBuildJs()
+    await copyCityThreeVendor()
     await writeAssetVersions()
     console.log("Finish!")
   }

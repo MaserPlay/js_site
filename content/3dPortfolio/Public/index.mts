@@ -7,7 +7,7 @@ import { prepareCityPrograms } from './city-shader-startup.mjs';
 import { installCityLightLoop } from './city-light-loop.mjs';
 import { cityUsesMobileGraphics, installCityGraphics } from './city-quality.mjs';
 import { CityMobileGlass } from './city-mobile-glass.mjs';
-import { installPhotoViewSetting } from './project-exhibits.mjs';
+import { installPhotoViewSetting } from './city-project-shell-data.mjs';
 import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
 import { cityStartupScreen } from './city-startup-screen.mjs';
 import { cityStartupPack } from './city-early-load.mjs';
@@ -57,7 +57,7 @@ export class Viewer extends EventTarget {
         super();
         const startup = cityStartupScreen(document);
         (async () => {
-            const canvas = $(setupData.canvasSelector)[0]!;
+            const canvas = document.querySelector(setupData.canvasSelector);
 
             if (!canvas || !(canvas instanceof HTMLCanvasElement)) {
                 throw new Error(`canvas not found: ${setupData.canvasSelector}`);

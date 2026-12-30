@@ -33,7 +33,10 @@ describe('City startup module graph', () => {
             'debug','scene-diagnostics','city-street-walk-input','city-billboards','city-billboard-view',
             'scooter-models','scooter-fit','scooter-rider-pose',
             'scooter-arm-geometry','scooter-leg-geometry','scooter-wheel-geometry',
+            'project-exhibits','project-info','project-panel-surfaces','project-exhibit-paths','final-contact-links',
         ]) assert(!startup.has(optional+'.mjs'), optional+' was loaded eagerly');
+        assert(startup.has('city-project-shell-data.mjs'));
+        assert(graph(['project-exhibits.mjs']).has('project-panel-surfaces.mjs'));
         assert(startup.has('street-crowd.mjs'));
         assert(startup.has('scooter-prepared.mjs'));
         const deferred = graph(['scooter-models.mjs']);

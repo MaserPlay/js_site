@@ -28,3 +28,23 @@ describe('Static city matrices', () => {
         assert.equal(boat.matrixWorld.elements[12], 14);
     });
 });
+
+describe('Streamed static city matrices',()=>{
+    it('caches only explicitly static late geometry and invalidates when a branch becomes live',async()=>{
+        const {Group}=await import('three');
+        const {cacheStaticCityWorld,cacheStaticCityBranch,keepCityTransformLive}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-static-world.mjs');
+        const scene=new Group(), city=new Group(), branch=new Group(), leaf=new Group(), moving=new Group();
+        scene.add(city); cacheStaticCityWorld(city);
+        city.add(branch,moving);branch.add(leaf);
+        branch.position.x=5;leaf.position.x=3; cacheStaticCityBranch(city,branch);
+        let updates=0;
+        const original=branch.updateMatrixWorld;
+        branch.updateMatrixWorld=function(force){updates++;original.call(this,force);};
+        for(let i=0;i<120;i++){moving.position.x=i;scene.updateMatrixWorld(true);}
+        assert.equal(updates,0);
+        assert.equal(leaf.matrixWorld.elements[12],8);
+        assert.equal(moving.matrixWorld.elements[12],119);
+        keepCityTransformLive(leaf);leaf.position.x=10;scene.updateMatrixWorld(true);
+        assert.equal(updates,1);assert.equal(leaf.matrixWorld.elements[12],15);
+    });
+});

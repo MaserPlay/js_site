@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { Scene } from './scene.mjs';
 import type { ModelProgress } from './city-deferred-models.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
-import { beginProjectExhibitData, ProjectExhibits } from './project-exhibits.mjs';
-import { addFinalContactLinks, prepareCafeLinks } from './final-contact-links.mjs';
+
 import { projectInteriorFloors } from './project-interior-floors.mjs';
 import { makeProjectWindowPreview } from './project-window-preview.mjs';
 import { prepareInteriorHandoff } from './project-interior-handoff.mjs';
@@ -268,9 +267,14 @@ export class ProjectBuilding implements MouseInteractible {
             if(signal.aborted)return {update:()=>{},release:()=>{}};
             const isCafe = this.modelId === 'building.avenue.08';
             const project = this.technical_name;
-            const exhibitData = project ? beginProjectExhibitData(project) : undefined;
-            const [{ scene }, cafeLinks] = await Promise.all([
-                load(progress => report(progress.done ? { stage:'prepare' } : { stage:'download', ...progress })), isCafe ? prepareCafeLinks() : [],
+            // Optional room UI is not part of the overview's critical module graph.
+            // Request its code and data alongside the chosen interior, not after it finishes.
+            const exhibit=project ? import('./project-exhibits.mjs').then(api=>({api,data:api.beginProjectExhibitData(project)}))
+                .catch(error=>{console.warn('Project panels unavailable:',error);return undefined;}) : undefined;
+            const cafe=isCafe ? import('./final-contact-links.mjs').then(async api=>({api,links:await api.prepareCafeLinks()}))
+                .catch(error=>{console.warn('Cafe panels unavailable:',error);return undefined;}) : undefined;
+            const [{ scene }, exhibitUI, cafeUI] = await Promise.all([
+                load(progress => report(progress.done ? { stage:'prepare' } : { stage:'download', ...progress })), exhibit, cafe,
             ]);
             if (signal.aborted) {
                 disposeInterior(scene);
@@ -279,9 +283,9 @@ export class ProjectBuilding implements MouseInteractible {
             report({stage:'prepare'});
             markCityShadowMeshes(scene);
             const ctx = this.rContext();
-            const exhibits = project && exhibitData
-                ? new ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId, exhibitData, signal) : undefined;
-            const stopLinks = isCafe ? addFinalContactLinks(scene, ctx.camera, camera, cafeLinks, signal) : undefined;
+            const exhibits = project && exhibitUI
+                ? new exhibitUI.api.ProjectExhibits(project, scene, this.model, ctx.camera, camera, this.modelId, exhibitUI.data, signal) : undefined;
+            const stopLinks = cafeUI?.api.addFinalContactLinks(scene, ctx.camera, camera, cafeUI.links, signal);
             const upperReviews = scene.getObjectsByProperty('type', 'Mesh').some(node =>
                 node.userData.web_role === 'review-surface' && Number(node.userData.city_floor) === 2);
             const floors = upperReviews ? projectInteriorFloors(this.modelId) : undefined;
