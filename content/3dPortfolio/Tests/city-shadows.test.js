@@ -1,10 +1,10 @@
 // Shadow setup and fog regression tests developed with ChatGPT assistance.
 const assert = require('node:assert/strict');
-let THREE, CityShadowMap, markCityShadowMeshes, isBoundedCityShadowCaster, CityFogCulling;
+let THREE, CityShadowMap, markCityShadowMeshes, isBoundedCityShadowCaster, CityFogCulling, shadowNormalBias;
 
 before(async () => {
     THREE = await import('three');
-    ({ CityShadowMap, markCityShadowMeshes, isBoundedCityShadowCaster } =
+    ({ CityShadowMap, markCityShadowMeshes, isBoundedCityShadowCaster, shadowNormalBias } =
         await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-shadows.mjs'));
     ({ CityFogCulling } = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-fog-culling.mjs'));
 });
@@ -65,6 +65,12 @@ describe('Bounded night shadows', () => {
         assert.equal(moon.shadow.needsUpdate, false);
         map.update(focus, start + 40);
         assert.equal(moon.shadow.needsUpdate, true);
+    });
+
+    it('narrows the shadow contact bias for sharp desktop maps without under-biasing coarse maps',()=>{
+        assert.equal(shadowNormalBias(55,2048),.035);
+        assert.ok(shadowNormalBias(30,512)>.07);
+        assert.ok(shadowNormalBias(38,1024)>.035);
     });
 
     it('continues culling fogged city geometry and instanced traffic without disabling their shadows', () => {

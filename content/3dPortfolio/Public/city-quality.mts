@@ -46,8 +46,22 @@ export interface CityGraphicsSettings {
 }
 
 export const defaultCityGraphics: Readonly<CityGraphicsSettings> = {
-    scale: 1, shadows: true, shadowHz: 30, shadowSize: 1024, shadowRange: 38, shadowStrength: 0.85, ambient: 1, moon: 1, street: 1, rooms: 1,
+    scale: 1, shadows: true, shadowHz: 30, shadowSize: 1024, shadowRange: 38, shadowStrength: 1, ambient: 1, moon: 1, street: 1, rooms: 1,
 };
+
+/** Keep the unshadowed night atmosphere in economy. With a real moon
+ * map, shift some hemisphere fill to directional light so silhouettes remain
+ * visible beneath buildings, not just on the walls. */
+export function cityNightLightLevels(settings:Readonly<CityGraphicsSettings>) {
+    const t=settings.shadows?Math.max(0,Math.min(1,settings.shadowStrength)):0;
+    return {ambient:(.55-.19*t)*settings.ambient,moon:(.36+.32*t)*settings.moon};
+}
+
+export function cityShadowStatus(settings:Readonly<CityGraphicsSettings>,automatic:boolean,ru:boolean):string {
+    if(settings.shadows&&settings.shadowStrength>0)return ru?'Тени: включены':'Shadows: on';
+    return automatic?(ru?'Тени: отключены автоматически для FPS':'Shadows: reduced automatically for FPS')
+        :(ru?'Тени: отключены':'Shadows: off');
+}
 
 function maximumCityGraphics(base: CityGraphicsSettings, deviceScale = globalThis.devicePixelRatio || 1): CityGraphicsSettings {
     // Match the physical display up to 2x; higher DPRs cost disproportionately more fill rate.
@@ -237,6 +251,13 @@ export function installCityGraphics(
     cities.set(scene, state);
 
     const visitorMode = document.querySelector<HTMLSelectElement>("#city-public-quality");
+    const qualityHelp = document.getElementById("city-quality-help");
+    const shadowStatus = qualityHelp ? document.createElement("output") : undefined;
+    if(shadowStatus){
+        shadowStatus.className="city-shadow-status";
+        shadowStatus.setAttribute("aria-live","polite");
+        qualityHelp!.appendChild(shadowStatus);
+    }
     const storageKey = "city-visitor-quality";
     if (visitorMode) {
         try {
@@ -263,6 +284,10 @@ export function installCityGraphics(
             // The river is off to the side: make it cheap on the first adaptive quality reduction.
             riverEconomy: root ? water?.checked === false : visitorEconomy || (automatic() && (governor.tier > 0 || traffic.disabled)),
         });
+        if(shadowStatus){
+            const message=cityShadowStatus(effective,automatic(),document.documentElement.lang.startsWith("ru"));
+            if(shadowStatus.textContent!==message)shadowStatus.textContent=message;
+        }
         if (manual) manual.disabled = automatic();
         if (root) root.dataset.cityQualityTier = automatic() ? String(governor.tier) : 'manual';
     };

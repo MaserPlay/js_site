@@ -297,6 +297,7 @@
   }
   .city-settings-panel p { margin: 0; color: #cbd5e0; font-size: .79rem; line-height: 1.45; }
   .city-settings-panel p:empty { display: none; }
+  .city-shadow-status { display:block; margin-top:.26rem; color:#badacf; font-size:.75rem; }
   .city-settings-sort-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .38rem; }
   .city-settings-panel :is(select,.city-settings-sort-direction) {
     min-width: 0; min-height: 2.52rem; border: 1px solid #8799a6; border-radius: .24rem; padding: .35rem .55rem;

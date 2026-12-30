@@ -103,6 +103,21 @@ describe('City graphics quality', () => {
         assert.equal(api.cityGraphicsForTier({...current, shadows: false}, 0).shadows, false);
     });
 
+    it('balances night lighting against the actual shadow map and explains automatic reductions',()=>{
+        const opts={...api.defaultCityGraphics};
+        const lights=api.cityNightLightLevels(opts);
+        assert.ok(Math.abs(lights.ambient-.36)<1e-8);
+        assert.ok(Math.abs(lights.moon-.68)<1e-8);
+        assert.deepEqual(api.cityNightLightLevels({...opts,shadows:false}),{ambient:.55,moon:.36});
+        assert.deepEqual(api.cityNightLightLevels({...opts,shadowStrength:0}),{ambient:.55,moon:.36});
+        const adjusted=api.cityNightLightLevels({...opts,moon:1.5,ambient:.5});
+        assert.ok(Math.abs(adjusted.moon-1.02)<1e-8);
+        assert.ok(Math.abs(adjusted.ambient-.18)<1e-8);
+        assert.equal(api.cityShadowStatus(opts,true,true),'Тени: включены');
+        assert.match(api.cityShadowStatus({...opts,shadows:false},true,true),/автоматически/);
+        assert.equal(api.cityShadowStatus({...opts,shadows:false},false,false),'Shadows: off');
+    });
+
     it('changes shadow map cadence, coverage and resolution without changing shader cast flags', () => {
         const scene = new T.Scene();
         const moon = new T.DirectionalLight();

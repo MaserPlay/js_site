@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { cityFullFogDistance, installCityFog } from './city-fog.mjs';
 import { CityShadowMap } from './city-shadows.mjs';
-import { defaultCityGraphics, observeCityGraphics } from './city-quality.mjs';
+import { defaultCityGraphics, cityNightLightLevels, observeCityGraphics } from './city-quality.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 
 type Fixture = {
@@ -82,9 +82,9 @@ export class NightLighting {
         if (!this.usesHorizontalFog) console.warn("Using stock fog: Three.js fog chunks have changed.");
         scene.fog = new THREE.Fog(night, 84, cityFullFogDistance);
 
-        const ambient = new THREE.HemisphereLight(0xb4cdfd, 0x746e9b, 0.55);
+        const ambient = new THREE.HemisphereLight(0xb4cdfd, 0x746e9b, cityNightLightLevels(defaultCityGraphics).ambient);
         ambient.name = 'Night ambient';
-        const moon = new THREE.DirectionalLight(0xa6c0ff, 0.36);
+        const moon = new THREE.DirectionalLight(0xa6c0ff, cityNightLightLevels(defaultCityGraphics).moon);
         moon.name = 'Moon fill';
         scene.add(ambient, moon);
         this.shadows = new CityShadowMap(scene, moon);
@@ -114,8 +114,9 @@ export class NightLighting {
                 light.visible = i < (settings.streetLightLimit ?? outdoorLightBudget);
             for (const [i, light] of this.roomLights.entries())
                 light.visible = i < (settings.roomLightLimit ?? indoorLightBudget);
-            ambient.intensity = 0.55 * settings.ambient;
-            moon.intensity = 0.36 * settings.moon;
+            const levels=cityNightLightLevels(settings);
+            ambient.intensity = levels.ambient;
+            moon.intensity = levels.moon;
             this.shadows.setQuality(settings);
         });
     }

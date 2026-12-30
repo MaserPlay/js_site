@@ -10,6 +10,9 @@ export function prepareCityShadows(scene: THREE.Scene, renderer: ShadowRenderer)
 }
 
 const radius = 38;
+// Keep the contact edge near the geometry on a high-resolution map; at
+// coarser quality increase the bias in proportion to its world-space texel.
+export const shadowNormalBias=(range:number,size:number)=>Math.max(.035,1.3*range/size);
 const moonOffset = new THREE.Vector3(-45, 75, -30);
 const boundedCasters = new WeakSet<THREE.Mesh>();
 
@@ -48,9 +51,9 @@ export class CityShadowMap {
     constructor(scene: THREE.Scene, private readonly light: THREE.DirectionalLight) {
         light.castShadow = true;
         light.shadow.mapSize.set(1024, 1024);
-        light.shadow.intensity = 0.85;
+        light.shadow.intensity = 1;
         light.shadow.bias = -0.00035;
-        light.shadow.normalBias = 0.09;
+        light.shadow.normalBias = shadowNormalBias(radius,1024);
         light.shadow.autoUpdate = false;
         light.shadow.needsUpdate = true;
         const camera = light.shadow.camera;
@@ -90,6 +93,7 @@ export class CityShadowMap {
         // the shader variant stable when automatic quality toggles shadows.
         shadow.intensity = this.enabled ? settings.shadowStrength : 0;
         if (changedSize) shadow.mapSize.set(settings.shadowSize, settings.shadowSize);
+        shadow.normalBias = shadowNormalBias(settings.shadowRange,settings.shadowSize);
         if (changedRange) {
             camera.left = camera.bottom = -settings.shadowRange;
             camera.right = camera.top = settings.shadowRange;
