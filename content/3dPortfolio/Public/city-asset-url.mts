@@ -1,5 +1,5 @@
 // Content-addressed HTTP cache keys, without a service worker or persistent app storage.
-type AssetVersions = Readonly<Record<string, string>>;
+export type AssetVersions = Readonly<Record<string, string>>;
 const prefix = '/content/3dPortfolio/Public/';
 
 export function versionCityAssetUrl(raw: string, versions: AssetVersions, page: string): string {
@@ -16,11 +16,15 @@ export function versionCityAssetUrl(raw: string, versions: AssetVersions, page: 
 }
 
 let versions: AssetVersions | undefined;
-export function cityAssetUrl(url: string): string {
-    if (typeof document === 'undefined') return url;
+export function cityAssetVersionsForPage():AssetVersions {
+    if(typeof document==='undefined')return {};
     if (!versions) {
         try { versions = JSON.parse(document.getElementById('city-asset-versions')?.textContent ?? '{}'); }
         catch { versions = {}; }
     }
-    return versionCityAssetUrl(url, versions ?? {}, document.baseURI);
+    return versions ?? {};
+}
+export function cityAssetUrl(url: string): string {
+    if (typeof document === 'undefined') return url;
+    return versionCityAssetUrl(url, cityAssetVersionsForPage(), document.baseURI);
 }

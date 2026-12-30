@@ -31,6 +31,19 @@ describe('City fog culling', () => {
         assert.equal(mesh.intersectsFrustum(openFrustum()), true);
     });
 
+    it('applies the same focus-centered fog boundary during overview zoom',async()=>{
+        const {setCityFogCenter}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-fog.mjs');
+        const root=new THREE.Group(),near=new THREE.Mesh(new THREE.BoxGeometry(),standard()),far=new THREE.Mesh(new THREE.BoxGeometry(),standard());
+        near.position.z=-12;far.position.z=-60;root.add(near,far);
+        const camera=new THREE.PerspectiveCamera(),focus=new THREE.Vector3(0,0,-10),culling=new CityFogCulling();
+        culling.trackStatic(root);
+        for(const z of [30,0,-5]){
+            camera.position.z=z;
+            setCityFogCenter(camera,focus);culling.setView(camera,25);
+            assert(near.intersectsFrustum(openFrustum()));
+            assert(!far.intersectsFrustum(openFrustum()));
+        }
+    });
     it('preserves ordinary frustum rejection and materials without opaque fog', () => {
         const root = new THREE.Group();
         const fogged = new THREE.Mesh(new THREE.BoxGeometry(), standard());

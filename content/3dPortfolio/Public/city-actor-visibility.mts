@@ -1,5 +1,6 @@
 // Snapshot the current camera once per spawn batch. Actors appear only outside
 // the frustum or completely obscured by both supported fog distance modes.
+import { cityFogCenter } from './city-fog.mjs';
 import { Box3, Frustum, Matrix4, Vector3, type Camera } from 'three';
 export class CityActorVisibility {
     private readonly frustum=new Frustum();
@@ -13,8 +14,8 @@ export class CityActorVisibility {
         if(!this.frustum.intersectsBox(this.box))return true;
         const far=this.fogFar;
         if(far===undefined)return false;
-        const eye=this.camera.matrixWorld.elements, view=this.camera.matrixWorldInverse.elements;
-        const dx=Math.max(min.x-eye[12],0,eye[12]-max.x),dz=Math.max(min.z-eye[14],0,eye[14]-max.z);
+        const center=cityFogCenter(this.camera),view=this.camera.matrixWorldInverse.elements;
+        const dx=Math.max(min.x-center.x,0,center.x-max.x),dz=Math.max(min.z-center.z,0,center.z-max.z);
         const nearestDepth=-(Math.max(view[2]*min.x,view[2]*max.x)+Math.max(view[6]*min.y,view[6]*max.y)+Math.max(view[10]*min.z,view[10]*max.z)+view[14]);
         return dx*dx+dz*dz>far*far&&nearestDepth>far;
     }

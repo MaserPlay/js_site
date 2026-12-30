@@ -161,6 +161,26 @@ describe('Night lighting', () => {
 });
 
 describe('City fog shader', () => {
+    it('keeps the shared fog anchor fixed as an overview camera zooms and blends mode changes',async()=>{
+        const {CityFogAnchor,setCityFogCenter,cityFogCenter,cityFogEyeToCenter}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-fog.mjs');
+        const anchor=new CityFogAnchor(),camera=new THREE.PerspectiveCamera(),target=vector(2,1,-20);
+        camera.position.set(0,22,12);
+        setCityFogCenter(camera,anchor.update(camera.position,target,true,100));
+        assert.deepEqual(cityFogCenter(camera).toArray(),target.toArray());
+        assert.equal(cityFogEyeToCenter.y,32);
+        camera.position.set(1,10,-10);
+        setCityFogCenter(camera,anchor.update(camera.position,target,true,200));
+        assert.deepEqual(cityFogCenter(camera).toArray(),target.toArray());
+        assert.equal(cityFogEyeToCenter.y,10);
+        const middle=anchor.update(camera.position,target,false,300).clone();
+        assert(middle.distanceTo(camera.position)>0);
+        assert(middle.distanceTo(target)>0);
+        assert(anchor.update(camera.position,target,false,700).equals(camera.position));
+        assert(installCityFog());
+        assert.match(THREE.ShaderChunk.fog_vertex,/cityFogEyeToCenter/);
+        assert.equal(THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms).cityFogEyeToCenter.value,cityFogEyeToCenter);
+        assert.equal(THREE.UniformsUtils.clone(THREE.UniformsLib.fog).cityFogEyeToCenter.value,cityFogEyeToCenter);
+    });
     it('uses the world-horizontal offset and applies the patch only once', () => {
         assert(installCityFog());
         assert.match(THREE.ShaderChunk.fog_vertex, /vCityFogOffsetXZ = \(mvPosition\.xyz \* mat3\(viewMatrix\)\)\.xz/);

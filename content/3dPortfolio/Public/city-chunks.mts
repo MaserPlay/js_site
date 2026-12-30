@@ -143,6 +143,26 @@ function measureNetwork(network:CityChunkNetwork,url:string,start:number,bytes:n
     network.observe(bytes,performance.now()-start);
 }
 
+/** Remember gaps seen from the same orbit focus. Pulling the camera away
+ * cannot forget a pending gap and widen the entire fog band; only loading
+ * its geometry permits the fog to retreat. Panning starts a new coverage area. */
+export class CityChunkCoverage {
+    private readonly seen=new Map<string,number>();
+    private x=Infinity;private z=Infinity;private overview?:boolean;private movement=0;
+    begin(x:number,z:number,overview:boolean):void {
+        if(this.overview!==overview||Math.hypot(x-this.x,z-this.z)>2){
+            this.seen.clear();this.x=x;this.z=z;this.overview=overview;
+        }
+        this.movement=Math.hypot(x-this.x,z-this.z);
+    }
+    distance(chunk:CityChunk,visibleDistance:number):number {
+        // Never replace the nearest seen part with a farther part just because
+        // the zoom frustum changed; bounded pan allowance is conservative.
+        if(Number.isFinite(visibleDistance))this.seen.set(chunk.id,
+            Math.min(this.seen.get(chunk.id)??Infinity,visibleDistance));
+        return Math.max(0,(this.seen.get(chunk.id)??Infinity)-this.movement);
+    }
+}
 type LoadedModel = {scene:Object3D};
 type ChunkStatus = 'loading'|'loaded'|'failed';
 export class CityChunkStream<Model extends LoadedModel> {
@@ -215,6 +235,11 @@ export class CityChunkStream<Model extends LoadedModel> {
             reached=Math.min(reached,Math.max(28,distance-3));
         }
         return reached;
+    }
+    /** Read-only profiling snapshot of actual resident visual chunks. */
+    profile():{loaded:string[];loading:string[];failed:string[]} {
+        const by=(status:ChunkStatus)=>this.manifest.chunks.filter(c=>this.states.get(c.id)===status).map(c=>c.id);
+        return {loaded:by('loaded'),loading:by('loading'),failed:by('failed')};
     }
     /** Keep collision for deferred houses from the verified bounds before the camera can move. */
     deferredBounds():CityChunkBounds[] {

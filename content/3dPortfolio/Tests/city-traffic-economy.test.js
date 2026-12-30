@@ -12,7 +12,7 @@ describe('Economy city traffic and river', () => {
         try {
             let ratio=1;
             const doc=new EventTarget(), select=new EventTarget();
-            select.value='auto'; doc.querySelector=()=>select;
+            select.value='auto'; doc.querySelector=()=>select;doc.getElementById=()=>null;
             global.document=doc;
             const storage=new Map([['city-visitor-quality','economy']]);
             global.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
@@ -57,7 +57,7 @@ describe('Economy city traffic and river', () => {
         const api=await import(moduleUrl('city-quality'));
         const oldDoc=global.document,oldStorage=global.localStorage;
         try{
-            const doc=new EventTarget(); doc.querySelector=()=>null;global.document=doc;
+            const doc=new EventTarget(); doc.querySelector=()=>null;doc.getElementById=()=>null;global.document=doc;
             global.localStorage={getItem:()=>null,setItem:()=>assert.fail('debug switch persisted')};
             function check(){const input=new EventTarget();input.checked=true;return input;}
             const transport=check(),pedestrians=check(),water=check(),mode=new EventTarget();mode.value='auto';

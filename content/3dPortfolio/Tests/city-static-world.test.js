@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict');
 
 describe('Static city matrices', () => {
+    it('uses the stationary transform cache by default with an explicit diagnostic rollback',async()=>{
+        const {cityStaticCacheEnabled}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-static-world.mjs');
+        assert.equal(cityStaticCacheEnabled('',false),true);
+        assert.equal(cityStaticCacheEnabled('',true),true);
+        assert.equal(cityStaticCacheEnabled('?city-static-cache=1',false),true);
+        assert.equal(cityStaticCacheEnabled('?city-static-cache=0',true),false);
+    });
     it('does not rewalk the stationary exterior but updates boats, late children and relocated roots', async () => {
         const {Group} = await import('three');
         const {cacheStaticCityWorld, keepCityTransformLive} = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-static-world.mjs');

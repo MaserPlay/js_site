@@ -56,6 +56,7 @@ export class Viewer extends EventTarget {
     constructor(setupData: ViewerSetupData) {
         super();
         const startup = cityStartupScreen(document);
+        performance.mark("city-viewer-start");
         (async () => {
             const canvas = document.querySelector(setupData.canvasSelector);
 
@@ -168,6 +169,7 @@ export class Viewer extends EventTarget {
                 }).catch(NOTIFICATIONS.error);
             }
             const city = await import('./scene.mjs');
+            performance.mark('city-modules-ready');
             await city.setup(this, setupData);
             glass?.track(scene);
 
@@ -183,6 +185,7 @@ export class Viewer extends EventTarget {
                     console.warn("Could not preflight the city shaders; drawing normally:", error));
             }
 
+            performance.mark('city-programs-ready');
             const streetAction = (event?: MouseEvent): StreetAction | undefined => {
                 if (!cameraController.canInteractStreet) return;
                 if (!event) {

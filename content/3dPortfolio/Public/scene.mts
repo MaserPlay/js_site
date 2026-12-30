@@ -15,23 +15,23 @@ import { updateCityRiverWater, setCityRiverEconomy } from './city-river-water.mj
 import { ProjectBuilding, ProjectsManager } from "./buildings.mjs";
 import { NightLighting } from './lighting.mjs';
 import { OverviewCollision } from './overview-collision.mjs';
-import { StaticCityBatches } from './static-city-batches.mjs';
+import { StaticCityBatches, cityStaticBatchTile } from './static-city-batches.mjs';
 import { cityUsesMobileGraphics, currentCityGraphics, observeCityGraphics } from './city-quality.mjs';
-import { cacheStaticCityWorld, cacheStaticCityBranch } from './city-static-world.mjs';
+import { cacheStaticCityWorld, cacheStaticCityBranch, cityStaticCacheEnabled } from './city-static-world.mjs';
 import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { ParcelSwapAccess } from './project-parcel-access.mjs';
 import { CityParcelLift } from './city-parcel-lift.mjs';
 import { parcelOrderFromCatalog } from './project-parcel-sort.mjs';
 import { loadCityProjectCatalog } from './city-project-shell-data.mjs';
-import { cityFullFogDistance, cityOverviewOrbitLimit } from './city-fog.mjs';
+import { cityFullFogDistance, CityFogAnchor, cityFogCenter, setCityFogCenter, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCityTraffic } from './simulation-step.mjs';
 import { CityDeferredTrafficAsset } from './city-deferred-traffic.mjs';
 import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
-import { cityChunkViewportDistance, extremeCityConnection, cityProgressiveStartupFog, type CityChunk, type CityChunkStream } from './city-chunks.mjs';
+import { cityChunkViewportDistance, CityChunkCoverage, extremeCityConnection, cityProgressiveStartupFog, type CityChunk, type CityChunkStream } from './city-chunks.mjs';
 import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, cityLawnMode, cityV3ProceduralLawnCore, type CityCollisionManifest } from './city-collision-assets.mjs';
 import { dimBackgroundBuildings } from './city-building-light.mjs';
 import { applyCityGrass, isCityLawn } from './city-grass.mjs';
@@ -127,6 +127,14 @@ export class Scene {
             rContext.scene.fog.far=coveredFog;
             rContext.scene.fog.near=Math.min(84,coveredFog*.66);
         }
+        const fogAnchor=new CityFogAnchor(), coverage=new CityChunkCoverage();
+        let visualDelta=0;
+        // CameraController has already applied the final camera pose before this event.
+        viewer.addEventListener('beforeRender',()=>{
+            if(lighting.usesHorizontalFog)setCityFogCenter(rContext.camera,
+                fogAnchor.update(rContext.camera.position,rContext.controls.target,
+                    rContext.cameraController.isOverview,performance.now()));
+        });
         let trafficSuppressed = disableTraffic;
         let transportSuppressed = disableTraffic, pedestriansSuppressed = disableTraffic;
         let debugKinds = false, detailedWater = !disableTraffic;
@@ -150,7 +158,9 @@ export class Scene {
             () => !!(swap ?? lift)?.active,
             (x,y,z,from) => !transportSuppressed && this.actors.some(actor => actor.blocksStreetFoot(x,y,z,from)));
         // Scene-wide render-only fog culling integrated with ChatGPT assistance.
-        new StaticCityBatches(gltf.scene, cityUsesMobileGraphics());
+        const mobileBatches=cityUsesMobileGraphics();
+        const batchTile=cityStaticBatchTile(typeof location==='undefined'?'':location.search,mobileBatches);
+        new StaticCityBatches(gltf.scene, mobileBatches,batchTile);
         const indoorLod = typeof location === 'undefined' || new URLSearchParams(location.search).get('project-lod') !== '0';
         const closedRoom = () => indoorLod && rContext.cameraController.interiorBuildingId === 'building.avenue.03'
             ? rContext.cameraController.interiorBuildingId : undefined;
@@ -169,7 +179,7 @@ export class Scene {
             setTimeout(()=>loadOptionalVisuals({
                 gardens:model=>{
                     const root=model.scene;
-                    new StaticCityBatches(root,cityUsesMobileGraphics());markCityShadowMeshes(root);
+                    new StaticCityBatches(root,mobileBatches,batchTile);markCityShadowMeshes(root);
                     void viewer.prepareModels([root]).catch(()=>undefined).then(()=>{
                         gltf.scene.add(root);fogCulling.trackStatic(root);cacheStaticCityBranch(gltf.scene,root);
                     });
@@ -191,29 +201,39 @@ export class Scene {
             // Late houses contain no path, lamp or interaction anchors. Their colliders
             // were registered from the manifest before first render.
             let lastCheck = -Infinity, firstFrame = true;
+            const lastEye=new THREE.Vector3(Infinity,Infinity,Infinity), lastRotation=new THREE.Quaternion();
+            const lastAnchor=new THREE.Vector3(Infinity,Infinity,Infinity);
+            if(typeof location!=='undefined'&&new URLSearchParams(location.search).get('city-perf-profile')==='1')
+                rContext.scene.userData.cityChunkProfile=()=>chunkStream.profile();
             viewer.addEventListener('beforeRender', () => {
-                // Background requests must not enter the first-draw path.
-                if(firstFrame){firstFrame=false;return;}
-                const now = performance.now();
-                if (rContext.cameraController.isInsideBuilding || now - lastCheck < 150) return;
-                lastCheck = now;
-                const {x,z} = rContext.camera.position;
-                rContext.camera.updateMatrixWorld();
-                const viewportDistance = cityChunkViewportDistance(rContext.camera,x,z,outdoorFog);
+                const first=firstFrame;firstFrame=false;
+                const now = performance.now(),camera=rContext.camera;
+                if(rContext.cameraController.isInsideBuilding)return;
+                const center=cityFogCenter(camera);
+                if(!first&&now-lastCheck<150&&lastEye.distanceToSquared(camera.position)<.5&&
+                    lastAnchor.distanceToSquared(center)<.5&&lastRotation.angleTo(camera.quaternion)<.04)return;
+                lastCheck=now;lastEye.copy(camera.position);lastAnchor.copy(center);lastRotation.copy(camera.quaternion);
+                const {x,z}=center;
+                coverage.begin(x,z,rContext.cameraController.isOverview);
+                camera.updateMatrixWorld();
+                const viewportDistance = cityChunkViewportDistance(camera,x,z,outdoorFog);
                 const viewportCache = new Map<CityChunk,number>();
                 const distance = (chunk:CityChunk)=>{
                     let value=viewportCache.get(chunk);
                     if(value===undefined){value=viewportDistance(chunk);viewportCache.set(chunk,value);}
                     return value;
                 };
-                const visible=(chunk:CityChunk)=>Number.isFinite(distance(chunk));
-                if(streamFog)coveredFog=chunkStream.coveredFogDistance(x,z,outdoorFog,visible,distance);
+                const stableDistance=(chunk:CityChunk)=>coverage.distance(chunk,distance(chunk));
+                const visible=(chunk:CityChunk)=>Number.isFinite(stableDistance(chunk));
+                if(streamFog)coveredFog=chunkStream.coveredFogDistance(x,z,outdoorFog,visible,stableDistance);
+                // Compute first-view coverage, but keep new transfers out of the first-draw path.
+                if(first)return;
                 // Keep fetching at the requested quality distance, not the temporary fog limit.
                 chunkStream.update(x,z,outdoorFog,async model => {
                     const root=model.scene;
                     dimBackgroundBuildings(root);
                     applyCityGrass(root);
-                    new StaticCityBatches(root,cityUsesMobileGraphics());
+                    new StaticCityBatches(root,mobileBatches,batchTile);
                     markCityShadowMeshes(root);
                     await viewer.prepareModels([root]).catch(() => undefined);
                     gltf.scene.add(root);
@@ -222,6 +242,22 @@ export class Scene {
                 },visible);
             });
         }
+        viewer.addEventListener('beforeRender',()=>{
+            const fog=rContext.scene.fog;
+            if(!(fog instanceof THREE.Fog)||!lighting.usesHorizontalFog)return;
+            const shortRange=indoorLod&&rContext.cameraController.isInsideBuilding;
+            const far=shortRange?Math.min(outdoorFog,78):Math.min(outdoorFog,coveredFog);
+            const near=shortRange?Math.min(40,far*.66):Math.min(84,far*.66);
+            const rate=streamFog&&!shortRange?(far>fog.far?2.6:12):7;
+            const blend=1-Math.exp(-Math.max(0,Math.min(visualDelta,.15))*rate);
+            // Newly exposed unloaded geometry must never peek through while the fog contracts.
+            if(streamFog&&!shortRange&&coveredFog<outdoorFog&&far<fog.far){
+                fog.far=far;fog.near=Math.min(fog.near,near);
+            }else{
+                fog.far=THREE.MathUtils.lerp(fog.far,far,blend);
+                fog.near=THREE.MathUtils.lerp(fog.near,near,blend);
+            }
+        });
         if (loadSceneryActors) {
             const scenery = new CityDeferredTrafficAsset(loadSceneryActors, async props => {
                 markCityShadowMeshes(props);
@@ -367,7 +403,7 @@ export class Scene {
         contactShadows?.install(gltf.scene);
         contactShadows?.update();
         viewer.addEventListener('beforeRender',()=>contactShadows?.update());
-        if (cityUsesMobileGraphics()) cacheStaticCityWorld(gltf.scene);
+        if(cityStaticCacheEnabled(typeof location==='undefined'?'':location.search,mobileBatches))cacheStaticCityWorld(gltf.scene);
         this.roadManager.setOccupiedCrosswalks(crowd.traffic.occupiedCrosswalks, crowd.traffic.waitingCrosswalks,
             crowd.traffic.readyPriorityCrosswalks);
         if (typeof document !== "undefined" && document.getElementById("download-city-diagnostics")) {
@@ -394,20 +430,8 @@ export class Scene {
             const isOverview = rContext.cameraController.isOverview;
             lighting.update(isOverview ? rContext.controls.target : rContext.camera.position, isOverview,
                 rContext.cameraController.activeRoomLighting);
-            const fog = rContext.scene.fog;
-            if (fog instanceof THREE.Fog && lighting.usesHorizontalFog) {
-                // Add fog before culling the far exterior through windows; never switch off nearby traffic.
-                const indoors = rContext.cameraController.isInsideBuilding;
-                const shortRange = indoorLod && indoors;
-                const far = shortRange ? Math.min(outdoorFog, 78) : Math.min(outdoorFog, coveredFog);
-                const near = shortRange ? Math.min(40,far*.66) : Math.min(84, far * 0.66);
-                // Visual streaming follows real, not simulation time. Expand gently when geometry
-                // is ready; tighten more promptly if the visitor turns into an unstreamed area.
-                const rate=streamFog && !shortRange ? (far>fog.far ? 2.6 : 12) : 7;
-                const blend = 1 - Math.exp(-Math.max(0, Math.min(realDelta, .15)) * rate);
-                fog.near = THREE.MathUtils.lerp(fog.near, near, blend);
-                fog.far = THREE.MathUtils.lerp(fog.far, far, blend);
-            }
+            visualDelta=realDelta;
+            const fog=rContext.scene.fog;
             if (!trafficSuppressed && !closedRoom()) crowd.updateVisuals(advanced, rContext.camera, lighting.usesHorizontalFog && fog instanceof THREE.Fog ? fog.far : undefined, allowActorDownloads());
         });
     }
@@ -475,7 +499,8 @@ export class Scene {
                 loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
             });
 
-        return new Scene(
+        if(browsing)performance.mark('city-assets-ready');
+        const result=new Scene(
             vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements, gltf, vehiclesLibrary,
             projectModels.map(({ data, model, loadInterior, loadFacade,localBounds,loadExterior }) =>
                 new ProjectBuilding(data, model.scene, () => rContext, loadInterior, roots => viewer.prepareModels(roots), loadFacade,localBounds,loadExterior)),
@@ -494,6 +519,8 @@ export class Scene {
             collisionProxy,
             progressiveChunks,
         )
+        if(browsing)performance.mark('city-scene-ready');
+        return result;
     }
 
     private buildVehicleModels(vehiclesLibrary: GLTF,suvAppearance?:readonly VehicleAppearancePart[]):void {

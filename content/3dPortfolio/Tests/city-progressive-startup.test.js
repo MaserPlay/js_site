@@ -42,6 +42,26 @@ describe('Progressive city skyline',()=>{
         assert.equal(stream.coveredFogDistance(0,12,138,selected),138);
         assert.equal(calls.filter(c=>c===item.file).length,1);
     });
+    it('cannot reveal a pending skyline gap merely because the orbit camera zooms or turns',async()=>{
+        const {CityChunkCoverage,CityChunkStream,CityChunkNetwork,cityInitialChunks,cityProgressiveStartupFog}=await import(base+'city-chunks.mjs');
+        const {Group}=await import('three');
+        const coverage=new CityChunkCoverage(),stream=new CityChunkStream(manifest,x=>x,async()=>({scene:new Group()}),new CityChunkNetwork({saveData:true}));
+        await stream.loadInitial(16/9,cityProgressiveStartupFog);
+        const item=cityInitialChunks(manifest,16/9).find(c=>!stream.profile().loaded.includes(c.id));
+        coverage.begin(0,-20,true);
+        let visibleDistance=72;
+        const d=c=>coverage.distance(c,c===item?visibleDistance:Infinity);
+        const visible=c=>Number.isFinite(d(c));
+        assert.equal(stream.coveredFogDistance(0,-20,138,visible,d),69);
+        visibleDistance=Infinity;
+        coverage.begin(0,-20,true); // zoom changes the frustum, not the focus
+        assert.equal(stream.coveredFogDistance(0,-20,138,visible,d),69);
+        stream.update(0,-20,138,()=>{},visible);
+        await new Promise(r=>setImmediate(r));
+        assert.equal(stream.coveredFogDistance(0,-20,138,visible,d),138);
+        coverage.begin(10,-20,true); // panning opens a new coverage area
+        assert.equal(d(item),Infinity);
+    });
     it('does not leave an opaque fog bank forever if a nonessential chunk fails', async()=>{
         const {CityChunkNetwork,CityChunkStream,cityInitialChunks,cityProgressiveStartupFog}=await import(base+'city-chunks.mjs');
         const {Group}=await import('three');

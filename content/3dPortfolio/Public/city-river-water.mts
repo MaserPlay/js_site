@@ -1,5 +1,6 @@
 // Night river material and Three.js adapter developed with ChatGPT assistance.
 import * as THREE from 'three';
+import { cityFogCenter, cityFogEyeToCenter } from './city-fog.mjs';
 import { limitRiverDraw, riverBankAttribute, subdivideRiverStrips } from './river-wave-geometry.mjs';
 import { navigatingRiverBoats, riverLiftGLSL, riverVertexLift } from './river-wave-motion.mjs';
 import { authoredBoatReach } from './river-boat-route.mjs';
@@ -124,10 +125,9 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
         if (tessellated) {
             mesh.geometry = tessellated;
             animated.push(mesh);
-            const eyePosition = new THREE.Vector3();
             mesh.onBeforeRender = (_renderer, scene, camera) => {
                 const far = scene.fog instanceof THREE.Fog ? scene.fog.far : Infinity;
-                limitRiverDraw(tessellated, camera.getWorldPosition(eyePosition).z, far);
+                limitRiverDraw(tessellated, cityFogCenter(camera).z, far);
             };
         }
         const key = side * 2 + Number(Boolean(tessellated));
@@ -137,7 +137,7 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
                 name: 'City river night water',
                 glslVersion: THREE.GLSL3,
                 defines: tessellated ? { RIVER_VERTICAL_WAVES: 1 } : {},
-                uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), riverTime: time,
+                uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), cityFogEyeToCenter:{value:cityFogEyeToCenter},riverTime: time,
                     riverAcrossX: { value: riverAcrossX } },
                 vertexShader, fragmentShader,
                 side, fog: true, toneMapped: false,

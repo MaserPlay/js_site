@@ -22,6 +22,12 @@ export function keepCityTransformLive(object: Object3D): void {
     for(let node: Object3D | null = object; node; node = node.parent) moving.add(node);
 }
 
+/** Use the same verified stationary transform cache on both device classes.
+ * Keep an explicit diagnostic rollback without changing visual asset policy. */
+export function cityStaticCacheEnabled(search:string,_mobile:boolean):boolean {
+    return new URLSearchParams(search).get('city-static-cache')!=='0';
+}
+
 /** The authored exterior is stationary; retain original nodes and their collision matrices. */
 export function cacheStaticCityWorld(root: Object3D): void {
     if(cachedBranches.has(root))return;

@@ -1,3 +1,4 @@
+import { cityFogCenter } from './city-fog.mjs';
 import { CityActorVisibility } from './city-actor-visibility.mjs';
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
@@ -599,7 +600,8 @@ export class StreetCrowd {
         // Finish the same smooth turn toward the zebra even after the feet stop.
         const angle = (shift?.yaw ?? pose.yaw) - root.rotation.y;
         root.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-delta * 9));
+        const center=cityFogCenter(camera);
         root.visible = !shift?.hidden && (fogFar === undefined ||
-            Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) <= fogFar + 2);
+            Math.hypot(root.position.x - center.x, root.position.z - center.z) <= fogFar + 2);
     }
 }

@@ -1,6 +1,7 @@
 // Render-only distance culling for the city, developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { isBoundedCityShadowCaster } from './city-shadows.mjs';
+import { cityFogCenter } from './city-fog.mjs';
 import type { VehicleInstanceStyle } from './vehicle-appearance.mjs';
 
 function hasOpaqueFog(material: THREE.Material): boolean {
@@ -23,7 +24,7 @@ export class CityFogCulling {
     private readonly instanceBounds = new THREE.Box3();
 
     setView(camera: THREE.Camera, far: number | undefined): void {
-        camera.getWorldPosition(this.cameraPosition);
+        this.cameraPosition.copy(cityFogCenter(camera));
         // Keep a small margin past the end of the fog ramp.
         this.farSquared = far === undefined ? Infinity : (far + 1) ** 2;
     }

@@ -18,10 +18,14 @@ function isStaticDetail(object: THREE.Object3D): object is Source {
     return true;
 }
 
+/** Allow controlled desktop tile-size comparisons without touching device presets. */
+export function cityStaticBatchTile(search:string,mobile:boolean):number {
+    const value=new URLSearchParams(search).get('city-batch-tile');
+    return value==='24'||value==='32'||value==='48'?Number(value):mobile?48:24;
+}
 /** Share draws between copies of the same geometry/material, but only within one tile. */
 export class StaticCityBatches {
-    constructor(city: THREE.Object3D, combinePlantTints = false) {
-        const tileSize = combinePlantTints ? 48 : 24;
+    constructor(city: THREE.Object3D, combinePlantTints = false, tileSize = combinePlantTints ? 48 : 24) {
         const tintKey = new WeakMap<THREE.MeshStandardMaterial, string | undefined>();
         const tinted = new Map<string, THREE.MeshStandardMaterial>();
         function plantTintKey(material: THREE.MeshStandardMaterial): string | undefined {

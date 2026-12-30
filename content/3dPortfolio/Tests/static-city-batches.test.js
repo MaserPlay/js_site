@@ -1,10 +1,10 @@
 // Static-city batching tests developed with ChatGPT assistance.
 const assert = require('node:assert/strict');
 
-let THREE, StaticCityBatches;
+let THREE, StaticCityBatches, cityStaticBatchTile;
 before(async () => {
     THREE = await import('three');
-    ({ StaticCityBatches } = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/static-city-batches.mjs'));
+    ({ StaticCityBatches, cityStaticBatchTile } = await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/static-city-batches.mjs'));
 });
 
 function fixture() {
@@ -26,6 +26,22 @@ function fixture() {
 }
 
 describe('Static city batches', () => {
+    it('preserves established desktop/mobile defaults and exposes controlled tile comparisons',()=>{
+        assert.equal(cityStaticBatchTile('',false),24);
+        assert.equal(cityStaticBatchTile('',true),48);
+        assert.equal(cityStaticBatchTile('city-batch-tile=32',false),32);
+        assert.equal(cityStaticBatchTile('city-batch-tile=48',false),48);
+        assert.equal(cityStaticBatchTile('city-batch-tile=1000',false),24);
+        const {city,plant}=fixture();
+        const copies=[plant(0,0),plant(0,2),plant(0,25)];
+        new StaticCityBatches(city,false,48);
+        const batches=city.getObjectByName('Static vegetation batches').children;
+        // Fixture is translated/rotated. The first two retain the exact transform and
+        // the enlarged tile can combine a third copy formerly across a 24m boundary.
+        assert.equal(batches.length,1);
+        assert.equal(batches[0].count,3);
+        assert(copies.every(m=>!m.visible));
+    });
     it('combines mobile vegetation tint variants without changing source colors', () => {
         const { city, material, plant } = fixture();
         material.color.setHex(0x224466);
