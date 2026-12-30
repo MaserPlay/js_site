@@ -1,0 +1,46 @@
+const assert=require('node:assert/strict');
+const base='../../../node_modules/.city-tests/content/3dPortfolio/Public/';
+describe('Grounded project contact shadows',()=>{
+    it('patches only eligible pavement and preserves the existing shader, real surfaces and render properties',async()=>{
+        const T=await import('three');
+        const {CityProjectContactShadows}=await import(base+'city-project-contact-shadows.mjs');
+        const groundMaterial=new T.MeshStandardMaterial();
+        groundMaterial.onBeforeCompile=shader=>{shader.fragmentShader+='\n// existing lift shader';};
+        groundMaterial.customProgramCacheKey=()=> 'existing';
+        const mesh=new T.Mesh(new T.PlaneGeometry(5,5),groundMaterial);mesh.name='FS_mesh_v10_project_promenades002';
+        const roof=new T.Mesh(mesh.geometry,groundMaterial);roof.name='roof';
+        const city=new T.Group();city.add(mesh,roof);
+        const shadows=new CityProjectContactShadows([{readContactShadow:(r,p)=>{r.set(5,6,2,3);p.set(.6,1,1.5,0);}}]);
+        shadows.install(city); shadows.update();
+        assert.notEqual(mesh.material,groundMaterial);assert.equal(roof.material,groundMaterial);
+        assert.equal(mesh.material.transparent,false);
+        const shader={...T.ShaderLib.standard,uniforms:{}};mesh.material.onBeforeCompile(shader);
+        assert(shader.fragmentShader.includes('existing lift shader'));
+        assert(shader.fragmentShader.includes('outgoingLight *= 1.0-cityContactOcclusion()'));
+        assert(shader.fragmentShader.includes('smoothstep(-.30,p.z,d)'));
+        assert.deepEqual(shader.uniforms.cityContactRects.value[0].toArray(),[5,6,2,3]);
+        assert.deepEqual(shader.uniforms.cityContactParameters.value[0].toArray(),[.6,1,1.5,0]);
+        assert.equal(shader.uniforms.cityContactParameters.value[1].y,0);
+        assert.equal(mesh.material.customProgramCacheKey(),'existing|city-project-contact-v1');
+        const patched=mesh.material;shadows.install(city);assert.equal(mesh.material,patched);
+    });
+    it('uses actual lower walls rather than the larger platform and patches platform receivers only',async()=>{
+        const T=await import('three');
+        const {CityProjectContactShadows,projectContactBounds}=await import(base+'city-project-contact-shadows.mjs');
+        const root=new T.Group();
+        const wall=new T.Mesh(new T.BoxGeometry(4,4,6),new T.MeshStandardMaterial({name:'Facade concrete'}));
+        wall.position.y=2;root.add(wall);
+        const pavement=new T.Mesh(new T.BoxGeometry(12,.1,12),new T.MeshStandardMaterial({name:'City v09 • pedestrian stone'}));
+        root.add(pavement);
+        const roof=new T.Mesh(new T.BoxGeometry(6,.2,8),new T.MeshStandardMaterial({name:'roof'}));
+        roof.position.y=4.1;root.add(roof);
+        const bounds=projectContactBounds(root);
+        assert.deepEqual(bounds.min.toArray(),[-2,0,-3]);
+        assert.deepEqual(bounds.max.toArray(),[2,4,3]);
+        const shadow=new CityProjectContactShadows([]);
+        const originalWall=wall.material,originalPave=pavement.material;
+        shadow.install(root,true);
+        assert.equal(wall.material,originalWall);
+        assert.notEqual(pavement.material,originalPave);
+    });
+});

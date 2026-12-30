@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Scene } from './scene.mjs';
 import type { ModelProgress } from './city-deferred-models.mjs';
 import { markCityShadowMeshes } from './city-shadows.mjs';
+import { projectContactBounds } from './city-project-contact-shadows.mjs';
 
 import { projectInteriorFloors } from './project-interior-floors.mjs';
 import { makeProjectWindowPreview } from './project-window-preview.mjs';
@@ -123,6 +124,27 @@ export class ProjectBuilding implements MouseInteractible {
         const fadeHeight=Math.max(.35,Math.min(3.5,(bounds.max.y-bounds.min.y)*.55));
         return THREE.MathUtils.smoothstep(exposed,0,fadeHeight);
     }
+    private readonly contactAnchor=new THREE.Vector3();
+    private contactLocalBounds?:THREE.Box3;
+    private readonly contactWorldBounds=new THREE.Box3();
+    /** The same live shell and exposure used by the label, including sorting and emergence. */
+    readContactShadow(rect:THREE.Vector4,parameters:THREE.Vector4):void {
+        const opacity=this.readLabelPose(this.contactAnchor);
+        if(opacity<=0){parameters.set(0,0,0,0);return;}
+        let bounds=this.hasDeferredExterior?this.labelWorldBounds:this.boudingBox;
+        const root=this.visualShell??this.model;
+        if(!this.contactLocalBounds)this.contactLocalBounds=projectContactBounds(root);
+        if(!this.contactLocalBounds.isEmpty()){
+            root.updateWorldMatrix(true,false);
+            bounds=this.contactWorldBounds.copy(this.contactLocalBounds).applyMatrix4(root.matrixWorld);
+        }
+        const halfX=Math.max(.25,(bounds.max.x-bounds.min.x)*.5-.12);
+        const halfZ=Math.max(.25,(bounds.max.z-bounds.min.z)*.5-.12);
+        const height=Math.max(0,bounds.max.y-this.labelSurfaceY);
+        rect.set((bounds.min.x+bounds.max.x)*.5,(bounds.min.z+bounds.max.z)*.5,halfX,halfZ);
+        parameters.set(this.labelSurfaceY,opacity,Math.min(1.65,.5+height*.10),Math.min(2.2,height*.2));
+    }
+
     async ensureExterior(progress?:ModelProgress):Promise<void> {
         if(this.exteriorLoaded||!this.loadExterior)return;
         const report:ModelProgress=value=>{this.exteriorProgress=value;for(const listener of this.exteriorListeners)listener(value);};
