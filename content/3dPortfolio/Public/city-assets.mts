@@ -12,7 +12,7 @@ import { brightenProjectFacades, dimBackgroundBuildings } from './city-building-
 import { cityAssetUrl } from './city-asset-url.mjs';
 import { CityChunkStream, readCityChunkManifest } from './city-chunks.mjs';
 import type { ModelProgress, ModelTransferProgress } from './city-deferred-models.mjs';
-import { readCityCollisionManifest, type CityCollisionManifest } from './city-collision-assets.mjs';
+import { readCityCollisionManifest, cityV3LosslessCore, cityV3LosslessSourceSha, type CityCollisionManifest } from './city-collision-assets.mjs';
 
 export function readProjectShellBounds(raw:unknown,model:Pick<BuildingModel,'id'|'sha256'>,shell:string):Box3|undefined {
     if(!raw||typeof raw!=='object')return;
@@ -28,6 +28,8 @@ export function readProjectShellBounds(raw:unknown,model:Pick<BuildingModel,'id'
 type CityAssetLoadOptions<Model> = {
     loadDeferredModel?: (url: string, progress?: ModelProgress) => Promise<Model>;
     loadCollisionModel?: (url:string, sha256:string)=>Promise<Model>;
+    loadLosslessCore?: (url:string, sha256:string)=>Promise<Model>;
+    useLosslessCore?: boolean | Promise<boolean>;
     readJson?: typeof fetchJson;
     loadPaving?: typeof loadCityPavingMaps;
     meshopt?: boolean;
@@ -110,7 +112,7 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
     loadModel: (url: string) => Promise<Model>,
     { readJson = fetchJson, loadPaving = loadCityPavingMaps, meshopt = false,
         allowFogPack = typeof document !== 'undefined', astraStage1 = false, splitStartup = false,
-        deferInteriors = false, deferTraffic = false, deferVisuals = false, emergeProjects = false, disableTraffic = false, startRiverEconomy = disableTraffic, initialAspect = 16/9, initialFog, onBuildingCatalog, loadDeferredModel = loadModel, loadCollisionModel = loadModel, loadVisualModel=loadModel }: CityAssetLoadOptions<Model> = {},
+        deferInteriors = false, deferTraffic = false, deferVisuals = false, emergeProjects = false, disableTraffic = false, startRiverEconomy = disableTraffic, initialAspect = 16/9, initialFog, onBuildingCatalog, loadDeferredModel = loadModel, loadCollisionModel = loadModel, loadLosslessCore, useLosslessCore = false, loadVisualModel=loadModel }: CityAssetLoadOptions<Model> = {},
 ) {
     const staged = new Set(['road-network.json','simulation-zones.json','city.glb','city.meshopt.glb','city.fog.meshopt.glb',
         'city.startup.meshopt.glb', 'city.actors.meshopt.glb', 'arrival-v1/arrival.glb','priority-approaches.json']);
@@ -159,7 +161,9 @@ export async function loadCityAssets<Model extends { scene: Object3D }>(
                                 proxy={root:model.scene,manifest:collision};
                             }
                             const streamed = new CityChunkStream(manifest, file => path(version+'/'+file), loadModel);
-                            const model = await streamed.loadInitial(initialAspect, initialFog);
+                            const alternate=version==='chunks-v3'&&proxy&&loadLosslessCore&&await useLosslessCore&&
+                                manifest.core.sha256===cityV3LosslessSourceSha?{file:cityV3LosslessCore,load:loadLosslessCore}:undefined;
+                            const model = await streamed.loadInitial(initialAspect, initialFog, alternate);
                             chunkStream = streamed;
                             collisionProxy=proxy;
                             let scenery: Promise<Object3D> | undefined;

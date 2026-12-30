@@ -31,7 +31,7 @@ import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
 import { cityChunkViewportDistance, extremeCityConnection, cityProgressiveStartupFog, type CityChunk, type CityChunkStream } from './city-chunks.mjs';
-import { citySha256, type CityCollisionManifest } from './city-collision-assets.mjs';
+import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, type CityCollisionManifest } from './city-collision-assets.mjs';
 import { dimBackgroundBuildings } from './city-building-light.mjs';
 import { applyCityGrass } from './city-grass.mjs';
 import { applyCityPavingPalette, type PavingMaps } from './city-paving.mjs';
@@ -415,6 +415,16 @@ export class Scene {
         const progressiveChunks = browsing && !debug && params.get('startup-chunk-fog')!=='0' &&
             !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const catalog = browsing ? loadCityProjectCatalog().catch(() => undefined) : undefined;
+        const loadVerifiedModel=async(url:string,sha:string)=>{
+            const response=await fetch(url);
+            if(!response.ok)throw Error(`City verified asset: HTTP ${response.status}`);
+            const bytes=await response.arrayBuffer();
+            if(await citySha256(bytes)!==sha)throw Error('City verified asset SHA-256 mismatch');
+            return loader.parseAsync(bytes,THREE.LoaderUtils.extractUrlBase(url));
+        };
+        // The tiny decoder probe runs alongside manifest/network loading; do not introduce
+        // a new blocking step before issuing the initial city asset requests.
+        const useLosslessCore=browsing&&wantsCityLosslessCore(params.toString(),debug)?supportsCityLosslessWebP():false;
         const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
             ? catalog?.then(data => data && parcelOrderFromCatalog(data))
             : undefined;
@@ -433,12 +443,16 @@ export class Scene {
                 initialAspect: rContext.camera.aspect,
                 initialFog: progressiveChunks ? cityProgressiveStartupFog : undefined,
                 deferInteriors: params.get('project-lod') !== '0',
-                loadCollisionModel: async (url,sha)=>{
-                    const response=await fetch(url);
-                    if(!response.ok)throw Error(`Collision proxy: HTTP ${response.status}`);
-                    const bytes=await response.arrayBuffer();
-                    if(await citySha256(bytes)!==sha)throw Error('Collision proxy SHA-256 mismatch');
-                    return loader.parseAsync(bytes,THREE.LoaderUtils.extractUrlBase(url));
+                loadCollisionModel: loadVerifiedModel,
+                useLosslessCore,
+                loadLosslessCore: async (url,sha)=>{
+                    const model=await loadVerifiedModel(url,sha);
+                    // GLTFLoader can tolerate a missing image. Treat any missing texture as
+                    // a compatibility failure, rather than reveal black roads or buildings.
+                    const textures=await model.parser.getDependencies('texture');
+                    if(!textures.length||textures.some(texture=>!(texture instanceof THREE.Texture)||
+                        !texture.image?.width||!texture.image?.height))throw Error('Lossless core texture decode incomplete');
+                    return model;
                 },
                 loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
             });

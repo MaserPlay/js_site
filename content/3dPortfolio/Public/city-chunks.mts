@@ -4,7 +4,8 @@ import { Box3, Frustum, Matrix4, PerspectiveCamera, Vector3, type Object3D } fro
 import { cityFullFogDistance } from './city-fog.mjs';
 
 export type CityChunkBounds = [number, number, number, number, number, number];
-type ChunkFile = {file:string;bytes:number;gzipBytes:number;sha256:string};
+export type ChunkFile = {file:string;bytes:number;gzipBytes:number;sha256:string};
+export type CityCoreAlternate<Model> = {file:ChunkFile;load:(url:string,sha256:string)=>Promise<Model>};
 type ChunkEntry = {id:string;sourceRoot:number;bounds:CityChunkBounds;colliders:CityChunkBounds[]};
 export type CityChunk = ChunkFile & {id:string;entries:ChunkEntry[]};
 export type CityChunkManifest = {version:2;sourceSha256:string;core:ChunkFile;chunks:CityChunk[]};
@@ -152,9 +153,9 @@ export class CityChunkStream<Model extends LoadedModel> {
         private readonly loadModel:(url:string)=>Promise<Model>,network=new CityChunkNetwork(connectionHints())) {
         this.network=network;
     }
-    private async fetch(file:ChunkFile):Promise<Model> {
+    private async fetch(file:ChunkFile,load:(url:string,hash:string)=>Promise<Model>=this.loadModel):Promise<Model> {
         const url=this.path(file.file), start=typeof performance==='undefined'?0:performance.now();
-        const model=await this.loadModel(url);
+        const model=await load(url,file.sha256);
         measureNetwork(this.network,url,start,file.gzipBytes);
         return model;
     }
@@ -166,7 +167,7 @@ export class CityChunkStream<Model extends LoadedModel> {
         catch(error){this.states.set(chunk.id,'failed');throw error;}
         finally{this.active--;}
     }
-    async loadInitial(aspect:number, fog=cityFullFogDistance):Promise<Model> {
+    async loadInitial(aspect:number, fog=cityFullFogDistance,alternate?:CityCoreAlternate<Model>):Promise<Model> {
         const selected=cityInitialChunks(this.manifest,aspect,fog);
         // The core counts against the same concurrency budget as the other
         // required transfers; wait for any in-flight jobs before falling back.
@@ -177,7 +178,12 @@ export class CityChunkStream<Model extends LoadedModel> {
             while (!failed && next < selected.length) {
                 const index = next++;
                 try {
-                    if (index === -1) core = await this.fetch(this.manifest.core);
+                    if (index === -1) {
+                        // The original audited core is the exact fallback, not a larger monolith.
+                        if(alternate)try{core=await this.fetch(alternate.file,alternate.load);}
+                        catch(error){console.warn('Lossless WebP core unavailable; using the original audited core:',error);}
+                        if(!core)core=await this.fetch(this.manifest.core);
+                    }
                     else {
                         const chunk = selected[index];
                         await this.request(chunk, model => { loaded.set(chunk.id, model); });
