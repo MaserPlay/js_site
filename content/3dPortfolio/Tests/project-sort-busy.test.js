@@ -1,5 +1,24 @@
 const assert=require('node:assert/strict');
 describe('Visible sorting busy state',()=>{
+    it('preserves the authored fallback notice after startup and does not auto-reorder',async()=>{
+        const old={document:global.document,location:global.location,window:global.window};
+        class El extends EventTarget{constructor(){super();this.disabled=false;this.dataset={};this.textContent='';this.valueAsNumber=0;}setAttribute(){}querySelector(){return null;}}
+        const slider=new El(),direction=new El(),status=new El(),label=new El(),steps={options:[{label:'Created'}]};
+        const elements={'#city-project-sort':slider,'#city-project-sort-direction':direction,'#city-project-sort-status':status,'#city-project-sort-label':label,'#city-project-sort-steps':steps};
+        global.document={documentElement:{lang:'en'},querySelector:s=>elements[s]??null,getElementById:()=>null};
+        global.location={search:''};global.window={matchMedia:()=>({matches:false})};
+        const viewer=new EventTarget();viewer.getContext=()=>({cameraController:{canInteractOverview:true}});
+        let planned=0,loads=0;
+        const swap={active:false,startupActive:true,plan(){planned++;return false;},start(){throw Error('not requested');},advance(){return false;}};
+        try{
+            const {installProjectParcelSwap}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/project-parcel-swap.mjs');
+            installProjectParcelSwap(viewer,swap,()=>{},()=>true,()=>{},false,async()=>{loads++;return[]},'authored');
+            assert(slider.disabled);
+            swap.startupActive=false;viewer.dispatchEvent(Object.assign(new Event('loop'),{realDelta:.15}));
+            assert.match(status.textContent,/authored order/);
+            assert.equal(planned,0);assert.equal(loads,0);assert(!slider.disabled);
+        }finally{Object.assign(global,old);}
+    });
     it('locks during catalogue loading, pedestrians and motion, ignores rapid input, and unlocks on settle or timeout',async()=>{
         const previous={document:global.document,location:global.location,window:global.window,fetch:global.fetch};
         class El extends EventTarget {

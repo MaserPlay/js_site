@@ -22,8 +22,7 @@ import { CityFogCulling } from './city-fog-culling.mjs';
 import { installProjectParcelSwap, ProjectParcelSwap } from './project-parcel-swap.mjs';
 import { ParcelSwapAccess } from './project-parcel-access.mjs';
 import { CityParcelLift } from './city-parcel-lift.mjs';
-import { parcelOrderFromCatalog } from './project-parcel-sort.mjs';
-import { loadCityProjectCatalog } from './city-project-shell-data.mjs';
+import { loadCityProjectCatalog, resolveCityStartupOrder, type CityStartupOrder } from './city-project-shell-data.mjs';
 import { cityFullFogDistance, CityFogAnchor, cityFogCenter, setCityFogCenter, cityOverviewOrbitLimit } from './city-fog.mjs';
 import { StreetCrowd } from './street-crowd.mjs';
 import { advanceCityTraffic } from './simulation-step.mjs';
@@ -71,6 +70,7 @@ export class Scene {
         loadOptionalVisuals?: (consume:{gardens:(model:GLTF)=>void;arrival:(model:GLTF)=>void;maps:(maps:PavingMaps)=>void})=>void,
         collisionProxy?:{root:THREE.Object3D;manifest:CityCollisionManifest},
         progressiveChunks = false,
+        initialOrderSource:CityStartupOrder['source']='fresh',
     ) {
         if (vehiclesLibrary) this.buildVehicleModels(vehiclesLibrary,suvAppearance);
         this.network = new RoadNetwork(roadNetwork)
@@ -360,7 +360,7 @@ export class Scene {
         } else if (lift) {
             lift.connect(crowd, gltf.scene);
             installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
-                () => lift.prepare(), () => lift.cancel(), initialSortApplied);
+                () => lift.prepare(), () => lift.cancel(), initialSortApplied, undefined,initialOrderSource);
         }
         const contactShadows=typeof location!=='undefined'&&new URLSearchParams(location.search).get('project-contact-shadows')!=='1'
             ? undefined : new CityProjectContactShadows(this.projectBuildings);
@@ -459,9 +459,7 @@ export class Scene {
         const lawnMode=cityLawnMode(params.toString(),debug);
         const proceduralLawn=lawnMode==='shader'||lawnMode==='tile';
         const useLosslessCore=browsing&&(proceduralLawn||wantsCityLosslessCore(params.toString(),debug))&&params.get('core-lossless')!=='0'?supportsCityLosslessWebP():false;
-        const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
-            ? catalog?.then(data => data && parcelOrderFromCatalog(data))
-            : undefined;
+        const wantsInitialOrder=!debugPair&&browsing&&document.getElementById('city-project-sort');
 
         const { vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements,
             cityModel: gltf, vehicleModels: vehiclesLibrary, projectModels, vehicleAppearance, arrivalOverlay, astraStage1, loadSceneryActors, chunkStream, loadTrafficModels, loadOptionalVisuals, collisionProxy } =
@@ -500,6 +498,7 @@ export class Scene {
             });
 
         if(browsing)performance.mark('city-assets-ready');
+        const initialOrder=wantsInitialOrder?await resolveCityStartupOrder(catalog):{source:'authored' as const};
         const result=new Scene(
             vehicleCatalog, roadNetwork, simulationZones, buildCatalog, buildPlacements, gltf, vehiclesLibrary,
             projectModels.map(({ data, model, loadInterior, loadFacade,localBounds,loadExterior }) =>
@@ -510,7 +509,7 @@ export class Scene {
             vehicleAppearance,
             arrivalOverlay,
             astraStage1,
-            await initialOrder,
+            initialOrder.order,
             loadSceneryActors,
             chunkStream,
             loadTrafficModels,
@@ -518,6 +517,7 @@ export class Scene {
             loadOptionalVisuals,
             collisionProxy,
             progressiveChunks,
+            initialOrder.source,
         )
         if(browsing)performance.mark('city-scene-ready');
         return result;
