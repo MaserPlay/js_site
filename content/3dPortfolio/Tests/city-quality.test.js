@@ -35,6 +35,12 @@ describe('City graphics quality', () => {
         assert.equal(api.cityDesktopGlassExperiment('city-desktop-glass=1'),'adaptive');
         assert.equal(api.cityDesktopGlassExperiment('city-desktop-glass=0'),undefined);
     });
+    it('aims for 60 FPS in desktop visitor Auto and 30 on mobile, honoring debug overrides',()=>{
+        assert.equal(api.cityQualityTarget(false),60);
+        assert.equal(api.cityQualityTarget(true),30);
+        assert.equal(api.cityQualityTarget(false,'30'),30);
+        assert.equal(api.cityQualityTarget(true,'60'),60);
+    });
     it('starts mobile Auto below native DPR and reduces the cost of glass, lights and shadows', () => {
         const tiers = [0, 1, 2, 3, 4].map(tier => api.cityGraphicsForTier(
             {...api.defaultCityGraphics}, tier, 3, true));

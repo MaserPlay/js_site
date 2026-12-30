@@ -24,11 +24,15 @@ export function cityUsesMobileGraphics(): boolean {
 }
 
 /** Controlled refraction comparison; maximum quality remains physical unless
- * the visitor explicitly supplies the diagnostic cheap-glass override. Auto uses the
- * existing sustained-load/recovery hysteresis before changing refraction. */
+ * the visitor explicitly supplies the diagnostic cheap-glass override. Auto uses
+ * the cheaper tinted panes from the first frame, keeping a stable shader. */
 export function cityDesktopGlassExperiment(search:string):'force'|'adaptive'|undefined {
     const params=new URLSearchParams(search);
     return params.get('city-glass')==='cheap'?'force':params.get('city-desktop-glass')==='0'?undefined:'adaptive';
+}
+/** Public visitors have no debug target input. Desktop aims at 60; mobile at 30. */
+export function cityQualityTarget(mobile:boolean, explicit?:string):30|60 {
+    return explicit==='30'?30:explicit==='60'?60:mobile?30:60;
 }
 export interface CityGraphicsSettings {
     scale: number;
@@ -280,7 +284,7 @@ export function installCityGraphics(
             : visitorMode?.value === "economy" ? cityGraphicsForTier(settings, tierCount - 1, undefined, mobile)
             : automatic() ? cityGraphicsForTier(settings, governor.tier, undefined, mobile) : { ...settings };
         if(!mobile&&(desktopGlass==='force'||desktopGlass==='adaptive'&&
-            (visitorMode?.value==='economy'||automatic()&&governor.tier>0)))effective.simpleGlass=true;
+            (visitorMode?.value==='economy'||automatic())))effective.simpleGlass=true;
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);
@@ -336,8 +340,8 @@ export function installCityGraphics(
         update(now: number): void {
             if (!document.hidden && firstVisibleFrame === undefined) firstVisibleFrame = now;
             // Deferred exterior art and cold shader work make the first few seconds unrepresentative.
-            const warmedUp = firstVisibleFrame !== undefined && now - firstVisibleFrame >= (mobile ? 2500 : 5000);
-            const goal = target?.value === '60' ? 60 : 30;
+            const warmedUp = firstVisibleFrame !== undefined && now - firstVisibleFrame >= (mobile ? 2500 : 2000);
+            const goal = cityQualityTarget(mobile, target?.value);
             if (governor.sample(now, !document.hidden, automatic() && warmedUp, goal)) apply();
             if (governor.stats && reported !== governor.stats) {
                 reported = governor.stats;
