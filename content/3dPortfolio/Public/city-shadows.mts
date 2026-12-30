@@ -104,7 +104,9 @@ export class CityShadowMap {
     }
 
     update(focus: THREE.Vector3, now = performance.now()): void {
-        if (!this.enabled || now - this.lastUpdate < this.updateInterval) return;
+        if (!this.enabled || now - this.lastUpdate + .75 < this.updateInterval) return;
+        // RAF timestamps are quantized; tolerate sub-millisecond rounding so 30 Hz
+        // on a 60 Hz display does not accidentally run at 20 Hz.
         this.lastUpdate = now;
         // Keep the lighting direction fixed as the bounded shadow volume follows the view.
         this.light.target.position.copy(focus);

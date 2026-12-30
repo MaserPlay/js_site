@@ -20,7 +20,7 @@ describe('City graphics quality', () => {
     it('preserves desktop resolution until it has tried cheaper shadows and then no shadows', () => {
         for (const [dpr,scale] of [[1,1],[1.5,1.5],[3,2]]) {
             const [full,cheap,off,scaled] = [0,1,2,3].map(tier => api.cityGraphicsForTier(api.defaultCityGraphics,tier,dpr));
-            assert.deepEqual([full.scale, full.shadowHz, full.shadowSize, full.shadowRange], [scale,60,2048,55]);
+            assert.deepEqual([full.scale, full.shadowHz, full.shadowSize, full.shadowRange], [scale,30,2048,55]);
             assert.deepEqual([cheap.scale, cheap.shadowHz, cheap.shadowSize, cheap.shadowRange], [scale,10,1024,38]);
             assert.equal(off.scale, scale);
             assert.equal(off.shadows, false);

@@ -67,6 +67,19 @@ describe('Bounded night shadows', () => {
         assert.equal(moon.shadow.needsUpdate, true);
     });
 
+    it('keeps 30 Hz shadow updates on a 60 Hz monitor despite fractional RAF timestamps', () => {
+        const scene = new THREE.Scene(), moon = new THREE.DirectionalLight();
+        const map = new CityShadowMap(scene, moon), focus = new THREE.Vector3();
+        const start = performance.now() + 1000;
+        map.update(focus, start);
+        let draws = 0;
+        for (let i = 1; i <= 60; i++) {
+            moon.shadow.needsUpdate = false;
+            map.update(focus, start + i * 16.6);
+            draws += Number(moon.shadow.needsUpdate);
+        }
+        assert.equal(draws, 30);
+    });
     it('narrows the shadow contact bias for sharp desktop maps without under-biasing coarse maps',()=>{
         assert.equal(shadowNormalBias(55,2048),.035);
         assert.ok(shadowNormalBias(30,512)>.07);

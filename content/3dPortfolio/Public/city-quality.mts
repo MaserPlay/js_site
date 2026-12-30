@@ -4,7 +4,8 @@ const maximumCityTier = { scale: 1, shadows: true, shadowHz: 60, shadowSize: 204
 const noShadowsTier = 2;
 
 export const cityQualityTiers = [
-    { ...maximumCityTier, scale: null },
+    // Auto preserves full spatial shadow quality, but updates moving silhouettes at 30 Hz.
+    { ...maximumCityTier, shadowHz: 30, scale: null },
     { scale: null, shadows: true, shadowHz: 10, shadowSize: 1024, shadowRange: 38 },
     { scale: null, shadows: false, shadowHz: 10, shadowSize: 1024, shadowRange: 38 },
     { scale: 0.85, shadows: false, shadowHz: 10, shadowSize: 1024, shadowRange: 38 },
@@ -285,6 +286,7 @@ export function installCityGraphics(
             : automatic() ? cityGraphicsForTier(settings, governor.tier, undefined, mobile) : { ...settings };
         if(!mobile&&(desktopGlass==='force'||desktopGlass==='adaptive'&&
             (visitorMode?.value==='economy'||automatic())))effective.simpleGlass=true;
+        if(!mobile&&automatic()&&governor.tier===0&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('city-shadow-cadence')==='60') effective.shadowHz=60;
         if (effective.scale !== renderer.getPixelRatio()) renderer.setPixelRatio(effective.scale);
         renderer.transmissionResolutionScale = effective.transmissionScale ?? 1;
         setSimpleGlass?.(effective.simpleGlass === true);
