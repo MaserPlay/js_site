@@ -321,8 +321,8 @@ describe('Project parcel lift prototype', () => {
         assert.equal(entries[2].root.children[0].material,unaffected);
         const shader = {uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <fog_fragment>'};
         material.onBeforeCompile(shader);
-        assert.match(shader.fragmentShader, /#include <fog_fragment>\s+gl_FragColor.rgb/);
-        assert.match(shader.fragmentShader, /smoothstep\(cityParcelShadeRim - 3.6/);
+        assert.match(shader.fragmentShader, /#include <fog_fragment>\s+float cityParcelDepth/);
+        assert.match(shader.fragmentShader, /smoothstep\(0.0, 3.6, cityParcelDepth\)/);
         assert.ok(!shader.fragmentShader.includes('discard;'));
     });
 

@@ -60,7 +60,7 @@ describe('Seven project city lift', () => {
         assert.equal(lift.active,false);
         assert.equal(lift.start(true),false);
         assert.equal(lift.advance(1),false);
-        assert.equal(city.children.filter(m=>m.name==='City lift black backing').length,0);
+        assert.equal(city.children.filter(m=>m.name==='City lift gradient lining').length,0);
         for (const [i,id] of order.entries()) {
             const h=shafts[i], p=lift.projects.find(project=>project.technical_name.toLowerCase()===id.toLowerCase());
             const pos=p.exteriorRoot.position;
@@ -76,17 +76,17 @@ describe('Seven project city lift', () => {
         lift.waitForStartup(project);lift.waitForStartup(other);
         assert.equal(lift.startupActive,true);assert.equal(lift.active,false);
         assert.equal(city.children.filter(m=>m.name==='Closed project lift platform').length,0);
-        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,2);
+        assert.equal(city.children.filter(m=>m.name==='City lift gradient lining'&&m.visible).length,2);
         const emerging=lift.emergeStartup(project);
         assert(offset< -5);assert(project.boudingBox.equals(final));
         assert.equal(city.children.filter(m=>m.name==='Closed project lift platform').length,0);
-        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,2);
+        assert.equal(city.children.filter(m=>m.name==='City lift gradient lining'&&m.visible).length,2);
         const start=offset;lift.advanceStartup(5);assert(offset>start&&offset<0,'slow frame never skips entire rise');
         for(let i=0;i<12;i++)lift.advanceStartup(.15);
         await emerging;assert.equal(offset,0);assert(project.boudingBox.equals(final));
-        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,1);
+        assert.equal(city.children.filter(m=>m.name==='City lift gradient lining'&&m.visible).length,1);
         assert(lift.startupActive);lift.finishStartup(other);assert(!lift.startupActive);assert.equal(gate(),undefined);
-        assert.equal(city.children.filter(m=>m.name==='City lift black backing'&&m.visible).length,0);
+        assert.equal(city.children.filter(m=>m.name==='City lift gradient lining'&&m.visible).length,0);
     });
 
     it('sorts all seven real lots and changes x/z only after the building has gone below grade', () => {
@@ -103,7 +103,7 @@ describe('Seven project city lift', () => {
         assert.equal(lift.plan(ids),true);
         assert.equal(lift.prepare(),true);
         assert.equal(lift.start(true),true);
-        assert.equal(city.children.filter(m=>m.visible && m.name==='City lift black backing').length,7);
+        assert.equal(city.children.filter(m=>m.visible && m.name==='City lift gradient lining').length,7);
         lift.advance(.5);
         assert.deepEqual(lift.projects.map(p=>[p.exteriorRoot.position.x,p.exteriorRoot.position.z]),xz);
         lift.advance(.65);
@@ -117,7 +117,7 @@ describe('Seven project city lift', () => {
             assert.ok(b.min.z >= h.z-h.half && b.max.z <= h.z+h.half);
         }
         assert.ok(cafe.exteriorRoot.position.equals(origin));
-        assert.equal(city.children.filter(m=>m.visible && m.name==='City lift black backing').length,0);
+        assert.equal(city.children.filter(m=>m.visible && m.name==='City lift gradient lining').length,0);
         assert.equal(lift.plan(ids),false);
         assert.equal(lift.plan(authored.map(p=>p.technical_name)),true);
         assert.equal(lift.prepare(),true);
@@ -224,6 +224,8 @@ describe('Seven project city lift', () => {
         const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <clipping_planes_fragment>\n#include <fog_fragment>'};
         deck.material.onBeforeCompile(shader);
         assert.match(shader.fragmentShader,/cityLiftJoin0x1/);
+        assert.match(shader.fragmentShader,/max\(gl_FragColor.rgb, vec3\(0.40, 0.44, 0.51\)\)/);
+        assert.match(shader.fragmentShader,/smoothstep\(0.2, 6.4, shaftDepth\)/);
         assert.match(shader.fragmentShader,/cityLiftOpen0 && cityLiftOpen1/);
         assert.equal(shader.uniforms.cityLiftOpen0.value,false);
         open([first,rear]);
@@ -250,11 +252,11 @@ describe('Seven project city lift', () => {
         const equalInk = c => c.distanceTo ? c.distanceTo(ink) < 1e-6 :
             Math.abs(c.r-ink.r)+Math.abs(c.g-ink.g)+Math.abs(c.b-ink.b) < 1e-6;
         const east = sample(1,0), north = sample(0,1);
-        assert.ok(east[0].c.r > .075 && east[0].c.r < .23);
+        assert.ok(east[0].c.r > .17 && east[0].c.r < .30);
         assert.ok(east.find(v=>v.y<=5.0).c.r > .012, "light remains legible halfway down the shaft");
         assert.notEqual(east[0].c.r, north[0].c.r, 'subtle differences make corners legible');
         for (let i=1; i<east.length; i++) assert.ok(east[i].c.r <= east[i-1].c.r);
-        for (const vertex of east.filter(v => 7.23-v.y >= 4.2)) assert.ok(equalInk(vertex.c));
+        for (const vertex of east.filter(v => 7.23-v.y >= 6.4)) assert.ok(equalInk(vertex.c));
         for (let i=0;i<position.count;i++) if(normal.getY(i)<-.5)
             assert.ok(equalInk(new T.Color().fromBufferAttribute(color,i)), 'floor and wall share the same dark ink');
         // Only the floor should intersect a straight-down ray through the shaft.
