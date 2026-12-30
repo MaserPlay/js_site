@@ -40,6 +40,29 @@ export function parcelOrderFromCatalog(data: readonly unknown[]): string[] {
     });
 }
 
+/** Sort the already downloaded public catalogue. A reversed direction must not
+ * depend on another network request, and ties retain the same stable ordering. */
+export function sortCachedParcelCatalog(data:readonly unknown[], choice:ParcelSortChoice):string[]|undefined {
+    const entries=data.flatMap(item=>{
+        if(!item||typeof item!=='object'||!('technical_name' in item)||typeof item.technical_name!=='string')return [];
+        const id=item.technical_name.trim().toLowerCase();
+        if(!id)return [];
+        const value=(item as Record<string,unknown>)[choice.key];
+        const sort=choice.key==='name' ? (typeof value==='string'?value.trim():undefined) :
+            typeof value==='number'&&Number.isFinite(value)?value:
+            typeof value==='string'&&Number.isFinite(Date.parse(value))?Date.parse(value):undefined;
+        return [{id,sort}];
+    });
+    if(!entries.length||entries.some(e=>e.sort===undefined))return;
+    const compare=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+    entries.sort((a,b)=>{
+        const value=typeof a.sort==='number'&&typeof b.sort==='number'?a.sort-b.sort:
+            compare.compare(String(a.sort),String(b.sort));
+        return (value||compare.compare(a.id,b.id))*(choice.descending?-1:1);
+    });
+    return entries.map(e=>e.id);
+}
+
 /** Read the ordering of the surveyed pair without treating a missing project as last. */
 export function isParcelPairReversed(
     order: readonly string[], first: string, second: string,

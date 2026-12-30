@@ -1,7 +1,8 @@
 // Opt-in proof for two compatible parcels. Project identity is never tied to a lot.
+import { loadCityProjectCatalog } from './city-project-shell-data.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 import type { Viewer } from './index.mjs';
-import { defaultParcelSort, fetchParcelOrder, parcelSortKeys, parseParcelSortChoice } from './project-parcel-sort.mjs';
+import { defaultParcelSort, fetchParcelOrder, sortCachedParcelCatalog, parcelSortKeys, parseParcelSortChoice } from './project-parcel-sort.mjs';
 
 const dropSeconds = 1.15;
 const travelSeconds = 2.2;
@@ -191,6 +192,7 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
     let activeSort: string | undefined;
     let settledSort = defaultParcelSort;
     let descending = true;
+    let queuedChoice = false;
     const renderChoice = () => {
         if (slider) {
             const criterion = steps?.options[slider.valueAsNumber]?.label;
@@ -201,7 +203,15 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         }
         if (direction) {
             direction.setAttribute('aria-pressed', String(descending));
-            if (direction.firstElementChild) direction.firstElementChild.textContent = descending ? '\u2193' : '\u2191';
+            const criterion=slider?.valueAsNumber===2;
+            const russian=!document.documentElement.lang.toLowerCase().startsWith('en');
+            const text=criterion?(descending?'Z → A':'A → Z') :
+                descending?(russian?'Сначала новые':'Newest first'):(russian?'Сначала старые':'Oldest first');
+            const glyph=direction.querySelector('[data-sort-arrow]');
+            const caption=direction.querySelector('[data-sort-direction-label]');
+            if(glyph)glyph.textContent=descending?'↓':'↑';
+            if(caption)caption.textContent=text;
+            direction.setAttribute('aria-label',text);
         }
     };
     const restoreChoice = () => {
@@ -217,6 +227,7 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         if (activeSort !== undefined) settledSort = activeSort;
         activeSort = undefined;
         onSettled();
+        if(queuedChoice){queuedChoice=false;void applyChoice();}
     };
     const dispatch = () => {
         if (!pending || preflight?.() === false) return;
@@ -239,10 +250,10 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
     };
     const startupBusy=()=>'startupActive' in swap && swap.startupActive === true;
     const synchronizeControls = () => {
-        const blocked = swap.active || startupBusy() || !cameraController.canInteractOverview;
+        const blocked = startupBusy() || !cameraController.canInteractOverview;
         if (slider) slider.disabled = blocked;
         if (direction) direction.disabled = blocked || !slider;
-        if (button) button.disabled = blocked || Boolean(pending) || Boolean(request);
+        if (button) button.disabled = blocked || swap.active || Boolean(pending) || Boolean(request);
     };
     button?.addEventListener('click', () => {
         if (!cameraController.canInteractOverview || swap.active || startupBusy() || pending || request) return;
@@ -250,10 +261,12 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         synchronizeControls();
     });
     const applyChoice = async () => {
-        if (!slider || !cameraController.canInteractOverview || swap.active || startupBusy()) return;
+        if (!slider || !cameraController.canInteractOverview || startupBusy()) return;
         const key = parcelSortKeys[slider.valueAsNumber];
         if (!key) return;
         renderChoice();
+        if(swap.active){queuedChoice=true;announce(copy.wait);return;}
+        queuedChoice=false;
         request?.abort();
         cancel?.();
         request = undefined;
@@ -269,7 +282,9 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
             synchronizeControls();
             try {
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
-                const order = await fetchParcelOrder(choice, fetch, signal);
+                const cached=await loadCityProjectCatalog().catch(()=>undefined);
+                if(id!==requestId)return;
+                const order=(cached&&sortCachedParcelCatalog(cached,choice))??await fetchParcelOrder(choice, fetch, signal);
                 if (id !== requestId) return;
                 if (!('plan' in swap)) return;
                 wanted = swap.plan(order);
