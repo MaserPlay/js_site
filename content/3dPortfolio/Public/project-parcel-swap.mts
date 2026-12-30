@@ -163,7 +163,8 @@ type CitySortLift = {
 };
 
 export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap | CitySortLift,
-                                         onSettled: () => void, preflight?: () => boolean, cancel?: () => void, initialSortApplied = true): void {
+                                         onSettled: () => void, preflight?: () => boolean, cancel?: () => void, initialSortApplied = true,
+                                         loadCatalog:()=>Promise<unknown[]> = loadCityProjectCatalog): void {
     const wantsDebug = new URLSearchParams(location.search).get('project-swap') === '1' &&
         new URLSearchParams(location.search).get('debug') === '1';
     const button = wantsDebug ? document.querySelector<HTMLButtonElement>('#city-project-swap') : null;
@@ -177,22 +178,21 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
     if (button) button.hidden = false;
     const label = button?.textContent ?? '';
     const copy = document.documentElement.lang.toLowerCase().startsWith('en') ? {
-        wait: 'Waiting for the walkway…', loading: 'Loading project order…',
+        wait: 'Waiting for pedestrians to leave the lots…', loading: 'Loading project catalogue…', moving: 'Rearranging the city…', startup: 'Preparing project buildings…',
         failed: 'Could not load the city project order.',
         retry: 'Try again from the city overview.',
         timeout: 'The walkway is busy. Try again in a moment.',
     } : {
-        wait: 'Ждём, пока пешеходы выйдут с участков…', loading: 'Загружаем порядок проектов…',
+        wait: 'Ждём, пока пешеходы покинут площадки…', loading: 'Загружаем каталог проектов…', moving: 'Перестраиваем город…', startup: 'Подготавливаем здания…',
         failed: 'Не удалось загрузить порядок проектов.',
         retry: 'Повтори из общего вида города.',
         timeout: 'На участке остались пешеходы. Сортировка не изменилась.',
     };
-    const announce = (message = '') => { if (status) status.textContent = message; };
+    const announce = (message = '') => { if (status && status.textContent !== message) status.textContent = message; };
     let pending: { sortValue: string; seconds: number } | undefined;
     let activeSort: string | undefined;
     let settledSort = defaultParcelSort;
     let descending = true;
-    let queuedChoice = false;
     const renderChoice = () => {
         if (slider) {
             const criterion = steps?.options[slider.valueAsNumber]?.label;
@@ -227,16 +227,23 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         if (activeSort !== undefined) settledSort = activeSort;
         activeSort = undefined;
         onSettled();
-        if(queuedChoice){queuedChoice=false;void applyChoice();}
+        announce();
     };
     const dispatch = () => {
         if (!pending || preflight?.() === false) return;
         activeSort = pending.sortValue;
         pending = undefined;
         if (button) button.textContent = label;
-        announce();
+        announce(copy.moving);
         const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (swap.start(animate) && !swap.active) finish();
+        if (swap.start(animate)) {
+            if(!swap.active)finish();
+        } else {
+            activeSort=undefined;
+            cancel?.();
+            restoreChoice();
+            announce(copy.retry);
+        }
     };
     const queue = (sortValue: string) => {
         // Cancel a nonmodal pending room visit before its building can change lots.
@@ -250,10 +257,16 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
     };
     const startupBusy=()=>'startupActive' in swap && swap.startupActive === true;
     const synchronizeControls = () => {
-        const blocked = startupBusy() || !cameraController.canInteractOverview;
+        const starting=startupBusy(), busy=starting||swap.active||Boolean(pending)||Boolean(request);
+        const blocked = busy || !cameraController.canInteractOverview;
+        if(status){
+            if(status.dataset.busy!==String(busy))status.dataset.busy=String(busy);
+            if(starting&&!request&&!pending&&!swap.active)announce(copy.startup);
+            else if(!busy&&status.textContent===copy.startup)announce();
+        }
         if (slider) slider.disabled = blocked;
         if (direction) direction.disabled = blocked || !slider;
-        if (button) button.disabled = blocked || swap.active || Boolean(pending) || Boolean(request);
+        if (button) button.disabled = blocked;
     };
     button?.addEventListener('click', () => {
         if (!cameraController.canInteractOverview || swap.active || startupBusy() || pending || request) return;
@@ -261,13 +274,10 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         synchronizeControls();
     });
     const applyChoice = async () => {
-        if (!slider || !cameraController.canInteractOverview || startupBusy()) return;
+        if (!slider || !cameraController.canInteractOverview || startupBusy()||swap.active||pending||request) return;
         const key = parcelSortKeys[slider.valueAsNumber];
         if (!key) return;
         renderChoice();
-        if(swap.active){queuedChoice=true;announce(copy.wait);return;}
-        queuedChoice=false;
-        request?.abort();
         cancel?.();
         request = undefined;
         pending = undefined;
@@ -282,7 +292,7 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
             synchronizeControls();
             try {
                 const signal = AbortSignal.any([request.signal, AbortSignal.timeout(6000)]);
-                const cached=await loadCityProjectCatalog().catch(()=>undefined);
+                const cached=await loadCatalog().catch(()=>undefined);
                 if(id!==requestId)return;
                 const order=(cached&&sortCachedParcelCatalog(cached,choice))??await fetchParcelOrder(choice, fetch, signal);
                 if (id !== requestId) return;
@@ -318,7 +328,8 @@ export function installProjectParcelSwap(viewer: Viewer, swap: ProjectParcelSwap
         descending = !descending;
         void applyChoice();
     });
-    slider?.addEventListener('input', () => void applyChoice());
+    slider?.addEventListener('input', renderChoice);
+    slider?.addEventListener('change', () => void applyChoice());
     viewer.addEventListener('loop', ({ realDelta }) => {
         if (pending) {
             pending.seconds += Math.min(realDelta, .15);
