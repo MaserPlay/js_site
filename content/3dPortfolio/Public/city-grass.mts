@@ -36,6 +36,7 @@ const applied = new WeakSet<THREE.MeshStandardMaterial>();
 
 export function grassMaterial(source: THREE.MeshStandardMaterial) {
     if (!isCityLawn(source) || applied.has(source)) return source;
+    if(source.userData.cityProceduralLawnTileOnly===true)return source;
     const m=source.clone();
     m.roughness=1;
     // Keep the GLB texture's mean hue, suppress its repeated two-metre pattern.

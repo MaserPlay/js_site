@@ -11,6 +11,10 @@ export const cityV3LosslessCore:ChunkFile = {
     file:'city-core.lossless.glb',bytes:13057248,gzipBytes:5595409,
     sha256:'90d883344496d9b22acdd056ae8c96526f364b6ab0c574917c974feaf14b336a',
 };
+export const cityV3ProceduralLawnCore:ChunkFile = {
+    file:'city-core.lawn.glb',bytes:12217632,gzipBytes:4755583,
+    sha256:'b022533274cbb2cd73b11ddde78a1b65ee4a62a96c0ed8f00970a48f287133fd',
+};
 export const cityV3LosslessSourceSha='b02e6d28e85cf5becb0ed11fe7e61f5fda076cd929c371b9ba1286f63ebbb3fa';
 
 /** Default on in the visitor view; debug retains original data unless explicitly enabled. */

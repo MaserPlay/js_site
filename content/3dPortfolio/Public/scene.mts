@@ -31,9 +31,9 @@ import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
 import { cityChunkViewportDistance, extremeCityConnection, cityProgressiveStartupFog, type CityChunk, type CityChunkStream } from './city-chunks.mjs';
-import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, type CityCollisionManifest } from './city-collision-assets.mjs';
+import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, cityV3ProceduralLawnCore, type CityCollisionManifest } from './city-collision-assets.mjs';
 import { dimBackgroundBuildings } from './city-building-light.mjs';
-import { applyCityGrass } from './city-grass.mjs';
+import { applyCityGrass, isCityLawn } from './city-grass.mjs';
 import { applyCityPavingPalette, type PavingMaps } from './city-paving.mjs';
 import { cityDebugEnabled } from './debug-controls.mjs';
 import { astraSUVId, type VehicleAppearancePart, type VehicleInstanceStyle } from './vehicle-appearance.mjs';
@@ -424,7 +424,9 @@ export class Scene {
         };
         // The tiny decoder probe runs alongside manifest/network loading; do not introduce
         // a new blocking step before issuing the initial city asset requests.
-        const useLosslessCore=browsing&&wantsCityLosslessCore(params.toString(),debug)?supportsCityLosslessWebP():false;
+        const lawnMode=params.get('city-lawn');
+        const proceduralLawn=lawnMode==='shader'||lawnMode==='tile';
+        const useLosslessCore=browsing&&(proceduralLawn||wantsCityLosslessCore(params.toString(),debug))&&params.get('core-lossless')!=='0'?supportsCityLosslessWebP():false;
         const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')
             ? catalog?.then(data => data && parcelOrderFromCatalog(data))
             : undefined;
@@ -445,6 +447,7 @@ export class Scene {
                 deferInteriors: params.get('project-lod') !== '0',
                 loadCollisionModel: loadVerifiedModel,
                 useLosslessCore,
+                proceduralLawn,
                 loadLosslessCore: async (url,sha)=>{
                     const model=await loadVerifiedModel(url,sha);
                     // GLTFLoader can tolerate a missing image. Treat any missing texture as
@@ -452,6 +455,13 @@ export class Scene {
                     const textures=await model.parser.getDependencies('texture');
                     if(!textures.length||textures.some(texture=>!(texture instanceof THREE.Texture)||
                         !texture.image?.width||!texture.image?.height))throw Error('Lossless core texture decode incomplete');
+                    if(sha===cityV3ProceduralLawnCore.sha256 && lawnMode==='tile')model.scene.traverse(o=>{
+                        if(!(o instanceof THREE.Mesh))return;
+                        for(const material of Array.isArray(o.material)?o.material:[o.material])if(isCityLawn(material)){
+                            material.userData.cityProceduralLawnTileOnly=true;
+                            material.roughness=1;
+                        }
+                    });
                     return model;
                 },
                 loadDeferredModel: createDeferredCityModelLoader((bytes, url) => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), cityUsesMobileGraphics() ? 8 * 1024 * 1024 : 24 * 1024 * 1024),
