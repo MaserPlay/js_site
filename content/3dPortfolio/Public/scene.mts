@@ -326,7 +326,7 @@ export class Scene {
             installProjectParcelSwap(viewer, lift, () => lighting.refreshRoomLocations(),
                 () => lift.prepare(), () => lift.cancel(), initialSortApplied);
         }
-        const contactShadows=typeof location!=='undefined'&&new URLSearchParams(location.search).get('project-contact-shadows')==='0'
+        const contactShadows=typeof location!=='undefined'&&new URLSearchParams(location.search).get('project-contact-shadows')!=='1'
             ? undefined : new CityProjectContactShadows(this.projectBuildings);
         if(deferredProjects.length){
             const signEnabled=typeof location==='undefined'||new URLSearchParams(location.search).get('project-signs')!=='0';
@@ -340,7 +340,7 @@ export class Scene {
                         await lift.emergeStartup(project);
                     }
                     if(signEnabled)void project.addFacadeArtwork(sign=>{if(!movable?.includes(project))fogCulling.trackStatic(sign);});
-                },root=>{lift?.prepareStartupVisual(root);contactShadows?.install(root,true);});
+                },root=>lift?.prepareStartupVisual(root));
             }
             // Do not wait for a full shell set. Download nearer visible lots first,
             // then the rest, while the original dark lift apertures mark the pending lots.
@@ -363,7 +363,7 @@ export class Scene {
             viewer.addEventListener('loop',({realDelta})=>lift?.advanceStartup(realDelta));
         }
         // Install after the lift aperture shader so its clipping/fade remains intact.
-        for(const project of this.projectBuildings)if(!project.hasDeferredExterior)contactShadows?.install(project.exteriorRoot,true);
+
         contactShadows?.install(gltf.scene);
         contactShadows?.update();
         viewer.addEventListener('beforeRender',()=>contactShadows?.update());

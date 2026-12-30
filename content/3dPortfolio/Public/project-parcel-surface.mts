@@ -8,6 +8,7 @@ import type { CityLiftHatch } from './city-parcel-lift.mjs';
 const parcelInk = { r: .009, g: .012, b: .018 };
 const parcelInkGLSL = `vec3(${parcelInk.r}, ${parcelInk.g}, ${parcelInk.b})`;
 const parcelFadeDepth = 3.6;
+const shaftLightDepth = 4.2;
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Static vertex-colour lining: no lighting, texture, transparency or new shader.
@@ -29,12 +30,12 @@ export function createParcelShaftBacking(width: number, height: number, length: 
     const color = new Color();
     for (let i = 0; i < positions.count; i++) {
         const depth = topBelowRim + height / 2 - positions.getY(i);
-        const light = smooth(Math.min(1, Math.max(0, 1 - depth / parcelFadeDepth)));
+        const light = smooth(Math.min(1, Math.max(0, 1 - depth / shaftLightDepth)));
         // Small directional difference defines corners without a bright outline.
         const face = normals.getX(i) * .10 + normals.getZ(i) * .16 + .9;
         if (normals.getY(i) < -.5) color.copy(ink);
-        else color.setRGB(parcelInk.r + .22 * face * light, parcelInk.g + .24 * face * light,
-            parcelInk.b + .28 * face * light, SRGBColorSpace);
+        else color.setRGB(parcelInk.r + .36 * face * light, parcelInk.g + .39 * face * light,
+            parcelInk.b + .44 * face * light, SRGBColorSpace);
         colors.push(color.r, color.g, color.b);
     }
     geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
@@ -186,8 +187,8 @@ export function installCityLiftFog(city: Object3D, hatches: readonly CityLiftHat
     maskStaticMeshes(city, /(?:(?:Flat_terrain|ground)_with_open_river_channel|v20_courtyard_partition|v10_project_promenades|City_v09_pedestrian_connections|Static_shaft_and_guide_frames|Retractable_perimeter_guard|Lift_guard)/i,
         { key:'city-lift-apertures-v2-'+hatches.length, uniforms, declarations: declarations+'\n'+joinDeclarations, discardIf, paint:shade+'\n'+joinShade.join('\n') });
     const rooms = hatches.map(h => {
-        const height = 14, rim = h.y - .23;
-        const mesh = createParcelShaftBacking(2*h.halfX+.64, height, 2*h.halfZ+.64);
+        const height = 14, topBelowRim=.08, rim = h.y - topBelowRim;
+        const mesh = createParcelShaftBacking(2*h.halfX+.10, height, 2*h.halfZ+.10, topBelowRim);
         mesh.name = 'City lift black backing';
         mesh.position.set(h.x,rim-height/2,h.z);
         mesh.visible = false;

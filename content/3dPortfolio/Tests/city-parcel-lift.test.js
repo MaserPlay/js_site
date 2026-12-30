@@ -250,10 +250,11 @@ describe('Seven project city lift', () => {
         const equalInk = c => c.distanceTo ? c.distanceTo(ink) < 1e-6 :
             Math.abs(c.r-ink.r)+Math.abs(c.g-ink.g)+Math.abs(c.b-ink.b) < 1e-6;
         const east = sample(1,0), north = sample(0,1);
-        assert.ok(east[0].c.r > .025 && east[0].c.r < .08);
+        assert.ok(east[0].c.r > .075 && east[0].c.r < .23);
+        assert.ok(east.find(v=>v.y<=5.0).c.r > .012, "light remains legible halfway down the shaft");
         assert.notEqual(east[0].c.r, north[0].c.r, 'subtle differences make corners legible');
         for (let i=1; i<east.length; i++) assert.ok(east[i].c.r <= east[i-1].c.r);
-        for (const vertex of east.filter(v => 7.23-v.y >= 3.6)) assert.ok(equalInk(vertex.c));
+        for (const vertex of east.filter(v => 7.23-v.y >= 4.2)) assert.ok(equalInk(vertex.c));
         for (let i=0;i<position.count;i++) if(normal.getY(i)<-.5)
             assert.ok(equalInk(new T.Color().fromBufferAttribute(color,i)), 'floor and wall share the same dark ink');
         // Only the floor should intersect a straight-down ray through the shaft.
