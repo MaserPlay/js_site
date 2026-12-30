@@ -32,7 +32,7 @@ import { installProjectLabels } from './city-project-label-preview.mjs';
 import { installCityProjectNavigation } from './city-project-navigation.mjs';
 import { createDeferredCityModelLoader } from './city-deferred-models.mjs';
 import { cityChunkViewportDistance, extremeCityConnection, cityProgressiveStartupFog, type CityChunk, type CityChunkStream } from './city-chunks.mjs';
-import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, cityV3ProceduralLawnCore, type CityCollisionManifest } from './city-collision-assets.mjs';
+import { citySha256, supportsCityLosslessWebP, wantsCityLosslessCore, cityLawnMode, cityV3ProceduralLawnCore, type CityCollisionManifest } from './city-collision-assets.mjs';
 import { dimBackgroundBuildings } from './city-building-light.mjs';
 import { applyCityGrass, isCityLawn } from './city-grass.mjs';
 import { applyCityPavingPalette, type PavingMaps } from './city-paving.mjs';
@@ -432,7 +432,7 @@ export class Scene {
         };
         // The tiny decoder probe runs alongside manifest/network loading; do not introduce
         // a new blocking step before issuing the initial city asset requests.
-        const lawnMode=params.get('city-lawn');
+        const lawnMode=cityLawnMode(params.toString(),debug);
         const proceduralLawn=lawnMode==='shader'||lawnMode==='tile';
         const useLosslessCore=browsing&&(proceduralLawn||wantsCityLosslessCore(params.toString(),debug))&&params.get('core-lossless')!=='0'?supportsCityLosslessWebP():false;
         const initialOrder = !debugPair && browsing && document.getElementById('city-project-sort')

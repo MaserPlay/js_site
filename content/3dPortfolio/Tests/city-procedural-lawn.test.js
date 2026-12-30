@@ -6,7 +6,7 @@ const dir=pack+'astra-stage1/chunks-v3/';
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const parse=b=>{const n=b.readUInt32LE(12);return {d:JSON.parse(b.toString('utf8',20,20+n)),bin:b.subarray(28+n)};};
 const range=(b,v)=>b.subarray(v.byteOffset??0,(v.byteOffset??0)+v.byteLength);
-describe('Experimental compact procedural city lawn',()=>{
+describe('Compact procedural city lawn',()=>{
     it('changes just the lawn source image bytes and preserves all geometry, materials, UVs, normal-map bindings and other images',async()=>{
         const {cityV3ProceduralLawnCore,cityV3LosslessCore}=await import(base+'city-collision-assets.mjs');
         const original=fs.readFileSync(dir+cityV3LosslessCore.file),candidate=fs.readFileSync(dir+cityV3ProceduralLawnCore.file);
@@ -26,7 +26,7 @@ describe('Experimental compact procedural city lawn',()=>{
         }
         assert.equal(geometry,1879);
     });
-    it('only chooses the lawn asset when explicitly requested, and falls back to canonical core on failure',async()=>{
+    it('chooses the compact asset when requested by visitor policy, and falls back to canonical core on failure',async()=>{
         const {Group}=await import('three');
         const {loadCityAssets}=await import(base+'city-assets.mjs');
         const {cityV3ProceduralLawnCore,cityV3LosslessCore}=await import(base+'city-collision-assets.mjs');
@@ -45,6 +45,17 @@ describe('Experimental compact procedural city lawn',()=>{
             const failure=await loadCityAssets('pack',load,{...options,proceduralLawn:true,loadLosslessCore:async()=>{throw Error('Unavailable');}});
             assert(failure.cityModel.url.endsWith('/city-core.glb'));
         }finally{console.warn=warn;}
+    });
+    it('uses the shader tile by default for visitors while preserving comparison and debug choices',async()=>{
+        const {cityLawnMode,wantsCityLosslessCore}=await import(base+'city-collision-assets.mjs');
+        assert.equal(cityLawnMode(''),'shader');
+        assert.equal(cityLawnMode('city-lawn=shader'),'shader');
+        assert.equal(cityLawnMode('city-lawn=tile'),'tile');
+        assert.equal(cityLawnMode('city-lawn=texture'),'texture');
+        assert.equal(cityLawnMode('city-lawn=0'),'texture');
+        assert.equal(cityLawnMode('',true),'texture');
+        assert.equal(cityLawnMode('city-lawn=shader',true),'shader');
+        assert.equal(wantsCityLosslessCore('core-lossless=0'),false);
     });
     it('does not replace the original shader unless exactly the verified tile-only mode marked this material',async()=>{
         const T=await import('three');

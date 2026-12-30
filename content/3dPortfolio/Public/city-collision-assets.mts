@@ -23,6 +23,15 @@ export function wantsCityLosslessCore(search:string,debug=false):boolean {
     return choice==='1'||(!debug&&choice!=='0');
 }
 
+/** Visitors use the compact shader input by default. Explicit texture and tile
+ * modes remain useful for visual comparison; debug keeps the authored default. */
+export function cityLawnMode(search:string,debug=false):'shader'|'tile'|'texture' {
+    const choice=new URLSearchParams(search).get('city-lawn');
+    if (choice==='shader'||choice==='tile') return choice;
+    if (choice!==null || debug) return 'texture';
+    return 'shader';
+}
+
 /** Probe a tiny embedded lossless image; no network requests. Only use the
  * ImageBitmapLoader path that was audited pixel-for-pixel. Older GLTFLoader
  * compatibility branches use TextureLoader, so retain the authored PNG core there. */
