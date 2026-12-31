@@ -181,9 +181,14 @@ var { theme, setTheme, onThemeChanged } = (() => {
     const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
     const themeListeners = new Set<ThemeListener>();
 
+    function normalizeThemeMode(value: string | null | undefined): ThemeMode | undefined {
+        if (value === 'auto_theme' || value === 'auto') return 'auto';
+        return value === 'light' || value === 'dark' ? value : undefined;
+    }
+
     function readThemeMode(): ThemeMode {
         const value = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith('theme='))?.slice(6);
-        return value === 'light' || value === 'dark' ? value : 'auto';
+        return normalizeThemeMode(value) ?? 'auto';
     }
 
     function resolveTheme(mode: ThemeMode): ThemeState {
@@ -207,7 +212,7 @@ var { theme, setTheme, onThemeChanged } = (() => {
         icon?.classList.remove('bi-patch-question-fill', 'bi-display', 'bi-sun-fill', 'bi-moon-fill');
         icon?.classList.add(next.mode === 'auto' ? 'bi-display' : next.mode === 'light' ? 'bi-sun-fill' : 'bi-moon-fill');
         for (const option of document.querySelectorAll<HTMLElement>('.scChngThm')) {
-            const active = option.getAttribute('val') === next.mode;
+            const active = normalizeThemeMode(option.getAttribute('val')) === next.mode;
             option.classList.toggle('active', active);
             if (active) option.setAttribute('aria-current', 'true');
             else option.removeAttribute('aria-current');
@@ -244,16 +249,16 @@ var { theme, setTheme, onThemeChanged } = (() => {
         if (theme().mode === 'auto') updateTheme('auto');
     });
 
+    $('.scChngThm').off('click.siteTheme').on('click.siteTheme', function () {
+        const mode = normalizeThemeMode($(this).attr('val'));
+        if (mode) setTheme(mode);
+        return false;
+    });
+
     return { theme, setTheme, onThemeChanged };
 })();
 
 (() => {
-
-    $('.scChngThm').off('click.siteTheme').on('click.siteTheme', function () {
-        const mode = $(this).attr('val');
-        if (mode === 'auto' || mode === 'light' || mode === 'dark') setTheme(mode);
-        return false;
-    });
 
     $('.scChngLang').on('click', function () {
         const lang = $(this).attr("val")

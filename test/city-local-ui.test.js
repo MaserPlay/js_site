@@ -20,9 +20,9 @@ const files={
 };
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const baseTemplate=path.resolve('views/base/main.ejs');
-function page(localCityUi) {
+function page(localCityUi, activeEvent='') {
  const data={name:'Test',description:'Test',styleOfPage:2,pageStyle:()=>({2:'Bare',Standart:0}),pageLayout:{template:'../layouts/bare'},
- getLocale:()=> 'ru',theme:()=> 'dark',event:()=>'',eventGoingSnow:()=>false,
+ getLocale:()=> 'ru',theme:()=> 'dark',event:()=>activeEvent,eventGoingSnow:()=>false,
  css_include:s=>s+'.min.css',js_include:s=>s+'.min.js',
  is_static_file_exists:()=>false,is_content_file_exists:()=>false,body:'',style:'',meta:'',script:''};
  if(localCityUi!==undefined)data.localCityUi=localCityUi;
@@ -54,4 +54,9 @@ describe('Local pinned interface assets for the city',()=>{
       await request(app).get('/vendor/city-ui-v1/'+file).expect(200).expect('Content-Type',mime).expect('Cache-Control',/immutable/);
    }
  });
-});
+ it('quotes the seasonal event attribute in HTML syntax, escaping only its value',()=>{
+   const tag=html=>html.match(/<html[^>]*>/)[0];
+   assert.match(tag(page(true,'snow')),/data-bs-event-theme="snow"/);
+   assert.doesNotMatch(tag(page(true)),/data-bs-event-theme/);
+   assert.match(tag(page(true,'snow" test')),/data-bs-event-theme="snow&#34; test"/);
+ });});

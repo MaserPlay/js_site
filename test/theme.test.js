@@ -19,7 +19,7 @@ function page(cookieValue, dark = false, script = source) {
         }, getAttribute: name => attrs.get(name) ?? null, setAttribute: (name, value) => attrs.set(name, value), removeAttribute: name => attrs.delete(name) };
     };
     const icon = node(null, ['btn', 'bi', 'bi-patch-question-fill']), root = node(null);
-    const options = ['auto', 'light', 'dark'].map(mode => node(mode));
+    const options = ['auto_theme', 'light', 'dark'].map(mode => node(mode));
     let reloads = 0, cookieReads = 0;
     const mediaListeners = new Set(), handlers = new Map();
     const media = { matches: dark, addEventListener: (event, callback) => { assert.equal(event, 'change'); mediaListeners.add(callback); } };
@@ -55,6 +55,7 @@ describe('Live site theme', () => {
             assert.equal(light.cookieReads, 1); assert.equal(dark.cookieReads, 1);
             assert.equal(light.root.attrs.get('data-bs-theme'), 'light');
             assert(light.icon.classes.has('bi-display'));
+            assert(light.options[0].classes.has('active'));assert(dark.options[0].classes.has('active'));
         }
         assert.deepEqual(page('dark', false).state(), {mode:'dark',effective:'dark'});
         assert.deepEqual(page('light', true).state(), {mode:'light',effective:'light'});
@@ -68,7 +69,7 @@ describe('Live site theme', () => {
         assert.equal(p.options[2].attrs.get('aria-current'), 'true');
         p.click('light'); assert.deepEqual([...p.icon.classes], ['btn','bi','bi-sun-fill']);
         p.system(true); assert.equal(p.state().effective,'light');
-        p.click('auto'); assert.deepEqual(p.state(), {mode:'auto',effective:'dark'}); assert(!p.cookies.has('theme'));
+        p.click('auto_theme'); assert.deepEqual(p.state(), {mode:'auto',effective:'dark'}); assert(!p.cookies.has('theme'));
         assert.deepEqual([...p.icon.classes], ['btn','bi','bi-display']);
         assert.equal(p.options[2].attrs.has('aria-current'),false); assert.equal(p.options[0].attrs.get('aria-current'),'true');
         assert.equal(p.reloads,0); assert.equal(p.mediaListeners.size,1);
@@ -83,7 +84,14 @@ describe('Live site theme', () => {
         stop(); p.system(true); assert.equal(seen.length,4);
         assert.equal(p.state().effective,'dark'); assert.equal(p.reloads,0);
     });
-    it('keeps the three public globals usable after the same minifier used by production', () => {
+    it('selects the actual server-rendered auto_theme option on both system themes', () => {
+        const p=page('dark',false);p.click('auto_theme');
+        assert.deepEqual(p.state(),{mode:'auto',effective:'light'});
+        assert.equal(p.icon.classes.has('bi-display'),true);assert.equal(p.options[0].classes.has('active'),true);assert.equal(p.options[0].attrs.get('aria-current'),'true');
+        p.system(true);assert.deepEqual(p.state(),{mode:'auto',effective:'dark'});assert.equal(p.options[0].classes.has('active'),true);
+        p.click('light');p.click('auto_theme');assert.deepEqual(p.state(),{mode:'auto',effective:'dark'});
+        assert.deepEqual(p.options.map(o=>o.classes.has('active')),[true,false,false]);assert.equal(p.reloads,0);
+    });    it('keeps the three public globals usable after the same minifier used by production', () => {
         const result = require('uglify-js').minify(source, {module:false,compress:{drop_debugger:true}});
         assert.ifError(result.error);
         const p=page(undefined,false,result.code);
