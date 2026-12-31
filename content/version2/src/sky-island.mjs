@@ -579,10 +579,14 @@ export function planSkyTour({ centre, dock, out, ring, frames, sign = 1 }) {
 const FLAME = {
   profile: [
     [0.065, 0],
-    [0.09, 0.16],
-    [0.12, 0.38],
-    [0.085, 0.66],
-    [0.035, 0.9],
+    [0.081, 0.10],
+    [0.099, 0.19],
+    [0.114, 0.30],
+    [0.117, 0.405],
+    [0.102, 0.53],
+    [0.079, 0.655],
+    [0.056, 0.76],
+    [0.030, 0.90],
     [0, 1.05]
   ],
   shells: [
@@ -621,13 +625,15 @@ const FLAME = {
 function flameGeometry(THREE) {
   const position = [],
     color = [],
+    normal = [], jet = [],
     index = [];
+  let shell = 0;
   for (const { radius, height, stops } of FLAME.shells) {
     const lathe = new THREE.LatheGeometry(
         FLAME.profile.map(([x, y]) => new THREE.Vector2(x * radius, y * height * 0.66)),
-        12
+        16
       ),
-      p = lathe.attributes.position,
+      p = lathe.attributes.position, n = lathe.attributes.normal,
       top = FLAME.profile[FLAME.profile.length - 1][1] * height * 0.66,
       offset = position.length / 3;
     for (let i = 0; i < p.count; i++) {
@@ -640,19 +646,65 @@ function flameGeometry(THREE) {
         [t1, ...to] = stops[j],
         k = clamp((t - t0) / (t1 - t0), 0, 1);
       position.push(p.getX(i), p.getY(i), p.getZ(i));
+      normal.push(n.getX(i),n.getY(i),n.getZ(i));
+      jet.push(t, shell * 1.83);
       for (let c = 0; c < 3; c++) color.push(from[c] + (to[c] - from[c]) * k);
     }
     for (const i of lathe.index.array) index.push(i + offset);
+    shell++;
     lathe.dispose();
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal,3));
+  g.setAttribute('jetProfile',new THREE.Float32BufferAttribute(jet,2));
   g.setIndex(index);
   g.computeBoundingSphere();
+  g.boundingSphere.radius += 0.15;
   return g;
 }
 
+function makePassengerMaterial(THREE) {
+  const material = createFlameMaterial(THREE, FLAME_HEIGHT), clock = material.userData.clock;
+  material.customProgramCacheKey = () => 'garden-passenger-flame-v3-w87';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.jetClock = {get value() {return clock[0]}};
+    shader.uniforms.gardenAir87 = {value: material.userData.air87};
+    shader.vertexShader = 'uniform vec3 gardenAir87;\nuniform float jetClock;\nattribute vec2 jetProfile;\nvarying vec4 vJet;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        float tip = jetProfile.x;
+        float phase = jetClock * 10.0 - tip * 7.4 + jetProfile.y;
+        float curl = sin(phase + position.z * 13.0);
+        float shape = cos(phase * .73 + position.x * 16.0);
+        float tongue = tip * tip;
+        transformed.xz *= 1.0 + tip * (.09 * curl + .06 * shape);
+        transformed.x += tongue * (.058 * sin(phase) + .016 * shape);
+        transformed.z += tongue * (.047 * cos(.81 * phase) + .015 * curl);
+    vec2 windAxis87 = modelMatrix[0].xz;
+    vec2 windCross87 = modelMatrix[2].xz;
+    vec2 push87 = vec2(dot(gardenAir87.xy,windAxis87),dot(gardenAir87.xy,windCross87));
+    transformed.xz += (tongue * .048) * push87 * inversesqrt(max(1.e-8, dot(windAxis87,windAxis87)));
+        transformed.y *= 1.0 + tip * (.048 * curl + .032 * shape);`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec3 slope = normalMatrix * normal;
+        float facing = clamp(dot(slope,-mvPosition.xyz) *
+           inversesqrt(max(1.0e-8, dot(slope,slope) * dot(mvPosition.xyz,mvPosition.xyz))),0.,1.);
+        vec3 axis = normalize(modelViewMatrix[1].xyz);
+        float axial = smoothstep(.54,.965,dot(normalize(mvPosition.xyz),axis));
+        float flow = .95 + .095 * shape + tip * .080 * curl;
+        vJet = vec4(facing,tip,flow,axial);`);
+    shader.fragmentShader = 'varying vec4 vJet;\n' + shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float radial = smoothstep(.006, .57, vJet.x);
+      float front = mix(.025 + 0.462 * radial, .55 + .33 * radial, vJet.w);
+      float fade = (1.0 - smoothstep(.49, .995, vJet.y)) * (.55 + .45 * smoothstep(.0,.16,vJet.y));
+      vec3 warm = mix(vec3(1.,.54,.29),vec3(1.12,.88,.75),vJet.x);
+      warm = mix(vec3(.60,.80,1.35), warm, smoothstep(.10,.47,vJet.y));
+      diffuseColor.rgb *= vJet.z * warm * (1.0 + .20 * vJet.w);
+      diffuseColor.a *= fade * front;`);
+  };
+  return material;
+}
 // The flame geometry's height (its tallest shell), for the flame shader.
 const FLAME_HEIGHT = 0.7;
 // Soft round glow: a sprite with a radial falloff drawn by hand (no canvas), additive, unfogged.
@@ -666,6 +718,7 @@ function flameGlow(THREE) {
       data.set([255, 170, 90, Math.round(255 * Math.pow(1 - r, 2.2))], i);
     }
   const map = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  map.minFilter = map.magFilter = THREE.LinearFilter;
   map.needsUpdate = true;
   return new THREE.Sprite(
     new THREE.SpriteMaterial({
@@ -679,7 +732,15 @@ function flameGlow(THREE) {
   );
 }
 
-export function createSkyIsland(
+// Keep a synchronous API for the scene editor and isolated previews.
+export function createSkyIsland(...args) {
+  const steps = skyIslandSteps(...args);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+export function* skyIslandSteps(
   THREE,
   { island, mesh, line, batch, palette, resources, route, pickable, labels, camera }
 ) {
@@ -723,6 +784,7 @@ export function createSkyIsland(
   const tube = mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 16), palette.metal, scope);
   tube.position.set(0, 1.55, 0.2);
   tube.rotation.x = 1.05;
+  yield;
   // Balloon shuttle: a small tethered balloon waits on its pad beside the central island; a ride winches it up
   // beside the deck, where a stone pier leads onto the terrace.
   const shuttle = balloon(STATION.shuttle),
@@ -812,6 +874,7 @@ export function createSkyIsland(
     return y;
   }
   poseShuttle(0);
+  yield;
   // Wooden wayfinding signs (sky-transit.mjs); every face is a tap target for `kind`.
   const signMaterials = [];
   const sign = (text, at, face, kind, options) => {
@@ -847,6 +910,7 @@ export function createSkyIsland(
   // The shuttle balloon, its signpost and the banner start the ride; the rock itself does not (a tap on the island
   // is not a request to board a balloon).
   pickable.push({ object: shuttle.mesh, kind: 'skylift' });
+  yield;
   // A cloth banner hung from a wooden rod under the deck. Its small upright turn stays clear of the rock. Drawn
   // with the depth test on and outside the rock, so balloons, the deck and the basket hide it like any object.
   let label = null,
@@ -914,17 +978,26 @@ export function createSkyIsland(
     batch('box', 'rail', { ...at(SKY.label.out), y: armY - 0.12 }, { x: 0.12, y: 0.12, z: 0.12 });
     bannerMount = new THREE.Group();
     bannerMount.position.set(label.position.x, armY - 0.2, label.position.z);
-    const hang = top - bannerMount.position.y,
-      part = (x, y, sx, sy, sz) => {
-        const m = mesh(new THREE.BoxGeometry(sx, sy, sz), palette.rail, bannerMount);
-        m.position.set(x, y, 0);
-        m.userData.dynamic = true;
-        m.userData.noOcclude = true;
-      };
+    // The four rods move as a rigid unit. Use the rail material in its
+    // instanced form, the same program that draws the bridge furniture.
+    const rods = new THREE.InstancedMesh(new THREE.BoxGeometry(), palette.rail, 4);
+    resources.add(rods.geometry);
+    resources.add(rods);
+    bannerMount.add(rods);
+    rods.userData.dynamic = true;
+    rods.userData.noOcclude = true;
+    rods.userData.shadowRigid = true;
+    const hang = top - bannerMount.position.y, matrix = new THREE.Matrix4();
+    let index = 0;
+    function part(x, y, sx, sy, sz) {
+      matrix.makeScale(sx, sy, sz).setPosition(x, y, 0);
+      rods.setMatrixAt(index++, matrix);
+    }
     part(0, 0, w * BANNER_MOUNT.hangers * 2 + 0.2, rod * 1.4, rod * 1.4);
     for (const k of [-1, 1]) part(k * w * BANNER_MOUNT.hangers, hang / 2, rod, Math.abs(hang), rod);
-    // The banner's own top rod, the hangers' anchor, across its whole width.
     part(0, hang, w + 0.12, rod * 1.2, rod * 1.2);
+    rods.instanceMatrix.needsUpdate = true;
+    rods.computeBoundingSphere();
     bannerMount.rotation.y = label.rotation.y;
     bannerMount.userData.dynamic = true;
     land.top?.parent?.add(bannerMount);
@@ -948,6 +1021,7 @@ export function createSkyIsland(
   });
   resources.add(runeGlow);
   resources.add(runeFloor);
+  yield;
   // Balloon station: every docked balloon (the tour balloon, the spare and the drifting balloon's launch mast)
   // waits on the station island out beyond the island ring; the observatory keeps only its terrace. From the
   // terrace a magic gate (a rune circle on the deck) takes visitors across to the station in one step, where they
@@ -1030,6 +1104,7 @@ export function createSkyIsland(
       floor: d.floor
     };
   const remoteTour = tourWay(station, docks.tour);
+  yield;
   // Observatory railing: open only at the shuttle pier (and at docks when the station has no site of its own).
   const deckGaps = st => (st ? [] : Object.values(docks).map(d => ({ at: d.at, half: STATION.gate })));
   const gaps = [{ at: liftAt, half: 0.2 }, ...deckGaps(station)];
@@ -1073,6 +1148,7 @@ export function createSkyIsland(
     railRing(0.055, sgaps, st.srim, STATION_ISLAND.rail, STATION_ISLAND.deck - 0.1, st.top - 0.22, st.top);
   };
   stationRail(station);
+  yield;
   // Each dock: a plank gangway out to the basket and a mooring mast beside it.
   for (const d of Object.values(docks)) {
     const length = STATION.gangway + 0.4,
@@ -1125,6 +1201,7 @@ export function createSkyIsland(
   }
   pickable.push({ object: tourBalloon.mesh, kind: 'skytour' });
   if (!station) pickable.push({ object: spare.mesh, kind: 'skytour' });
+  yield;
   // Magic gates: a rune circle on the observatory terrace facing the station and its twin on the station deck. A
   // visitor stepping into either crosses to the other in one step (garden.mjs: a short light-tunnel jump).
   let gateOpen = false;
@@ -1205,6 +1282,7 @@ export function createSkyIsland(
   };
   const magicGate = buildGates();
   const zipline = null;
+  yield;
   // The terrace camera walks a circle just inside the railing; it arrives facing the garden.
   const view = {
     island: { x: centre.x, z: centre.z },
@@ -1282,10 +1360,11 @@ export function createSkyIsland(
     tour.state.home = home;
   }
   selectTourRoute(0);
+  yield;
   // Burner flame over the visitor's head, on the tour balloon's burner: a blue root, a yellow-orange tongue fading
   // to red and a pale core, in one additive draw (sky-life.mjs's flame material sways it and runs a colour band up
   // it); front faces keep the round jet from doubling its brightness. A soft glow sprite beside it swells in a burst.
-  const flame = new THREE.Mesh(flameGeometry(THREE), createFlameMaterial(THREE, FLAME_HEIGHT));
+  const flame = new THREE.Mesh(flameGeometry(THREE), makePassengerMaterial(THREE));
   resources.add(flame.geometry);
   resources.add(flame.material);
   // The fixed base sits inside the nozzle lip; flicker stretches only upward.
@@ -1342,8 +1421,8 @@ export function createSkyIsland(
     flame.material.userData.clock[0] = st.time;
     // A burst whitens and brightens the flame, and its glow swells and fades with it.
     flame.material.color.setScalar(0.85 + 0.25 * burn * flicker);
-    glow.scale.setScalar(0.9 + 1.1 * burn);
-    glow.material.opacity = (0.1 + 0.3 * burn) * flicker;
+    glow.scale.setScalar(.67 + .86 * burn);
+    glow.material.opacity = (.060 + .172 * burn) * flicker;
     return TOUR.fov;
   }
   // One frame of the tour: advance by dt seconds (scaled for audits) and pose; true once docked.
@@ -1365,7 +1444,20 @@ export function createSkyIsland(
     position.set(at.x + ox * STATION.lean, y + shuttle.rim + STATION.eye, at.z + oz * STATION.lean);
     LB.set(position.x + ox * 60, position.y - 60 * Math.tan(STATION.pitch), position.z + oz * 60);
     LF.set(centre.x, deck + 1, centre.z);
-    look.copy(LB).lerp(LF, turn);
+    // Look round on the same side as the moving dock, avoiding the near-zero
+    // horizontal gaze produced by blending opposite world-space points.
+    if (turn <= 0) look.copy(LB);
+    else if (turn >= 1) look.copy(LF);
+    else {
+      const dx = LF.x - position.x, dz = LF.z - position.z,
+        reach = Math.max(1e-6, Math.hypot(dx, dz)),
+        yaw = Math.atan2(oz * dx - ox * dz, ox * dx + oz * dz) * turn,
+        cs = Math.cos(yaw), sn = Math.sin(yaw),
+        length = 60 + (reach - 60) * turn,
+        slope = (LB.y - position.y) / 60 * (1 - turn) + (LF.y - position.y) / reach * turn;
+      look.set(position.x + (ox * cs + oz * sn) * length, position.y + slope * length,
+        position.z + (oz * cs - ox * sn) * length);
+    }
     return position;
   }
   const balloons = [shuttle, tourBalloon, spare];
@@ -1422,7 +1514,8 @@ export function createSkyIsland(
         gateOpen
       );
     },
-    update(now, eye, night = 0) {
+    update(now, eye, night = 0, breeze87) {
+      if (flame.visible && breeze87) flame.material.userData.air87.copy(breeze87);
       const dt = shuttleState.last ? clamp((now - shuttleState.last) / 1000, 0, 0.25) : 0;
       shuttleState.last = now;
       gateOpen = magicGate ? swirlGates(magicGate.gates, now) : false;

@@ -1,3 +1,5 @@
+import { gardenArc } from './tree-structure.mjs';
+import { gardenNormals } from './bake-architecture.mjs';
 // East Asian shells for the project houses (owner, round 5: "уйди от тепличных зданий", a Japanese or Chinese
 // hall as one idea). The house's content (screen on its easel, exhibits, boards, plants, lamps: greenhouse.mjs)
 // stays where it is; this builds the building round it on the same footprint, in one of three styles by how much
@@ -222,13 +224,13 @@ function hipRoof(THREE, roof, steps = 10) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.positions, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uvs, 2));
   g.setIndex(indices);
-  g.computeVertexNormals();
+  gardenNormals(THREE, g);
   // Flip the whole set if the first normal points down.
   if (g.attributes.normal.getY(0) < 0) {
     for (let k = 0; k < indices.length; k += 3)
       [indices[k + 1], indices[k + 2]] = [indices[k + 2], indices[k + 1]];
     g.setIndex(indices);
-    g.computeVertexNormals();
+    gardenNormals(THREE, g);
   }
   // Hip lines from each eave corner up to its ridge end.
   const hips = [
@@ -471,7 +473,102 @@ function shellCeiling(k) {
 
 // One hip roof: tiles from above, timber from below, snow over it in winter, ridge tiles on the hips and a fascia
 // along the eaves.
-function roofAt(k, edge, halfX, f, b, ridgeY) {
+// Keep only the most recent pavilion and dojo recipe in each world.
+// The two different roofs of a temple never use the cache.
+const roofLibrary86=new WeakMap();
+export function releaseRoofRecipes86(materials){
+  if(materials)roofLibrary86.delete(materials);
+}
+function geometryRecipe86(g){
+  const attr=a=>({Class:a.constructor,array:a.array.slice(),size:a.itemSize,version:a.version});
+  const r={type:g.type,Constructor:g.constructor,index:attr(g.index),
+    position:attr(g.attributes.position),normal:attr(g.attributes.normal),uv:attr(g.attributes.uv)};
+  if(g.type==='TubeGeometry'){
+    const path=g.parameters.path;
+    r.params={...g.parameters,path:path.clone()};
+    r.lengths=path.cacheArcLengths.slice();
+    for(const name of ['tangents','normals','binormals'])r[name]=g[name].map(v=>v.clone());
+  }
+  return r;
+}
+function freshRoofGeometry86(THREE,r,surface=false){
+  // BufferGeometry allocates the real UUID exactly once at the same spot
+  // in the mesh callback stream. Avoid TubeGeometry.clone() which builds
+  // an unrelated default tube before copying its source.
+  const g=Reflect.construct(THREE.BufferGeometry,[],r.Constructor);
+  g.type=r.type;
+  if(r.params){
+    const path=r.params.path.clone();
+    path.cacheArcLengths=r.lengths.slice();
+    g.parameters={...r.params,path};
+    for(const name of ['tangents','normals','binormals'])g[name]=r[name].map(v=>v.clone());
+  }
+  function copy(part){
+    // The typed r186 attribute constructors copy by value. Plain
+    // BufferAttribute stores its argument by reference, hence slice().
+    const src=part.Class===THREE.BufferAttribute?part.array.slice():part.array;
+    const a=new part.Class(src,part.size);
+    a.version=part.version;
+    return a;
+  }
+  if(surface){
+    g.setAttribute('position',copy(r.position));
+    g.setAttribute('uv',copy(r.uv));
+    // hipRoof may reverse the winding and replace its first index
+    // after computing the normal. Preserve r186 attribute ID order.
+    if(r.normal.version===2)new r.index.Class([],1);
+    else g.setIndex(copy(r.index));
+    g.setAttribute('normal',copy(r.normal));
+    if(r.normal.version===2)g.setIndex(copy(r.index));
+  }else{
+    g.setIndex(copy(r.index));
+    g.setAttribute('position',copy(r.position));
+    if(r.params)g.setAttribute('normal',copy(r.normal));
+    g.setAttribute('uv',copy(r.uv));
+    if(!r.params)g.setAttribute('normal',copy(r.normal));
+  }
+  return g;
+}
+function roofAt(k,edge,halfX,f,b,ridgeY){
+  const {THREE,S,M,style}=k;
+  if(THREE.REVISION!=='186'||(style!=='pavilion'&&style!=='dojo')||
+     !THREE.BufferAttribute||!THREE.BufferGeometry||typeof Reflect==='undefined'||!Reflect.construct)
+    return regularRoof86(k,edge,halfX,f,b,ridgeY);
+  const dims=[edge,halfX,f,b,ridgeY,S.ridgeHalf,S.lift];
+  if(!dims.every(Number.isFinite))return regularRoof86(k,edge,halfX,f,b,ridgeY);
+  let slots=roofLibrary86.get(M);
+  if(!slots)roofLibrary86.set(M,slots=new Map());
+  const prior=slots.get(style);
+  if(!prior||prior.THREE!==THREE||prior.snow!==!!M.snow||!dims.every((v,i)=>Object.is(v,prior.dims[i]))){
+    // Copy before any external mesh callback or architecture bake.
+    const parts=[];let previous;
+    const roof=regularRoof86({...k,mesh(g,m){
+      if(g!==previous)parts.push(geometryRecipe86(g));
+      previous=g;
+      return k.mesh(g,m);
+    }},edge,halfX,f,b,ridgeY);
+    if(parts.length===(M.snow?7:6)&&parts.slice(-5).every(g=>g.params))
+      slots.set(style,{THREE,dims,parts,snow:!!M.snow,eaveLine:roof.eaveLine.map(row=>row.slice()),mid:roof.mid});
+    else slots.delete(style);
+    return roof;
+  }
+  let i=0;
+  const next=()=>freshRoofGeometry86(THREE,prior.parts[i++]);
+  const geometry=freshRoofGeometry86(THREE,prior.parts[i++],true);
+  // Keep the top and ceiling on one shared surface exactly as before.
+  // Select current materials, especially the project-specific dojo tiles.
+  k.blockers.push(k.mesh(geometry,k.tiles));
+  k.mesh(geometry,M.ceiling);
+  if(M.snow)k.winterParts.push(k.mesh(next(),M.snow));
+  const hips=[];
+  for(let j=0;j<4;j++){
+    const tube=next();hips.push(tube.parameters.path.points);
+    k.mesh(tube,M.timber);
+  }
+  k.mesh(next(),k.round?M.lacquer:M.timber);
+  return {geometry,hips,eaveLine:prior.eaveLine.map(row=>row.slice()),mid:prior.mid};
+}
+function regularRoof86(k, edge, halfX, f, b, ridgeY) {
   const { THREE, S, M, mesh, temple } = k,
     roof = hipRoof(THREE, {
       halfX,
@@ -491,17 +588,17 @@ function roofAt(k, edge, halfX, f, b, ridgeY) {
       mid = (f + b) / 2;
     for (let i = 0; i < p.count; i++)
       p.setXYZ(i, p.getX(i) * 0.97, p.getY(i) + 0.08, mid + (p.getZ(i) - mid) * 0.97);
-    snow.computeVertexNormals();
+    gardenNormals(THREE, snow);
     k.winterParts.push(mesh(snow, M.snow));
   }
   const hipMaterial = temple ? M.gold : M.timber;
   for (const line of roof.hips)
-    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 12, 0.07, 6), hipMaterial);
+    mesh(new THREE.TubeGeometry(gardenArc(THREE, new THREE.CatmullRomCurve3(line)), 12, 0.07, 6), hipMaterial);
   const eave = new THREE.CatmullRomCurve3(
     roof.eaveLine.map(([x, y, z]) => new THREE.Vector3(x, y - 0.05, z)),
     true
   );
-  mesh(new THREE.TubeGeometry(eave, 80, 0.06, 6, true), k.round ? M.lacquer : M.timber);
+  mesh(new THREE.TubeGeometry(gardenArc(THREE, eave), 80, 0.06, 6, true), k.round ? M.lacquer : M.timber);
   return roof;
 }
 

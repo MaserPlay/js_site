@@ -1,5 +1,6 @@
 // Recorded birdsong: small scheduled excerpts from independently licensed source files.
 // Descriptors are selected only after loading; the caller uses duration to space scheduled events.
+import { waitForMaps } from './entry-priority.mjs';
 import { gardenFile } from './garden-paths.mjs';
 export const BIRD_RECORDINGS = Object.freeze([
   {
@@ -50,7 +51,8 @@ export function createBirdRecordings(
   const ready = Promise.all(
     recordings.map(async item => {
       try {
-        const response = await fetchAudio(item.url, { signal: controller.signal });
+        if (item.id === 'gammagool-850506' && !(await waitForMaps(controller.signal, true))) return false;
+        const response = await fetchAudio(item.url, { signal: controller.signal, priority: 'low' });
         if (disposed || !response.ok) return false;
         const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
         if (disposed || !Number.isFinite(buffer.duration) || buffer.duration < 0.5) return false;

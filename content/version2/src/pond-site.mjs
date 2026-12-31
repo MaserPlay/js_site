@@ -105,7 +105,9 @@ export function pickPondSite({
   route = [],
   routeClearance = 3,
   trunks = [],
-  mover = null
+  mover = null,
+  bay872 = null,
+  alcove871 = 0
 }) {
   const outline = Array.from({ length: 26 }, (_, k) => {
     const a = (k / 26) * Math.PI * 2,
@@ -113,23 +115,25 @@ export function pickPondSite({
     return [Math.sin(a) * r * stretch, centreZ + (Math.cos(a) * r) / stretch];
   });
   // Smallest slack over every constraint (>= 0 means the whole footprint clears).
-  const slack = (lip, flow, trees) => {
-    const { ring, stones, flanks, channel, envelope } = pondParts(lip, flow);
+  let routeUpper = -Infinity;
+  for(const p of route) if(p[1]>routeUpper)routeUpper=p[1];
+  const slack = (lip, flow, trees, g = POND) => {
+    const { ring, stones, flanks, channel, envelope } = pondParts(lip, flow, g);
     let min = Infinity;
     for (const [x, z] of ring) min = Math.min(min, -polygonDistance(x, z, outline) - 0.1);
-    for (const [x, z] of stones) min = Math.min(min, -polygonDistance(x, z, outline) - POND.stone);
+    for (const [x, z] of stones) min = Math.min(min, -polygonDistance(x, z, outline) - g.stone);
     for (const { polygon, clearance } of blockers) {
       for (const [x, z] of [...ring, ...channel])
         min = Math.min(min, polygonDistance(x, z, polygon) - clearance);
       for (const [x, z] of stones)
-        min = Math.min(min, polygonDistance(x, z, polygon) - clearance - POND.stone);
+        min = Math.min(min, polygonDistance(x, z, polygon) - clearance - g.stone);
       for (const [x, z] of flanks)
-        min = Math.min(min, polygonDistance(x, z, polygon) - clearance - POND.flank.reach);
+        min = Math.min(min, polygonDistance(x, z, polygon) - clearance - g.flank.reach);
     }
     for (const [x, z] of envelope)
       for (const [tx, tz, keep] of trees) min = Math.min(min, Math.hypot(x - tx, z - tz) - keep);
     for (const [x, z] of [...ring, ...stones])
-      for (const [rx, rz] of route) min = Math.min(min, Math.hypot(x - rx, z - rz) - routeClearance);
+      if (z-routeUpper-routeClearance < min) for (const [rx, rz] of route) min = Math.min(min, Math.hypot(x - rx, z - rz) - routeClearance);
     return min;
   };
   const fixed = trunks.map(([x, z]) => [x, z, POND.treeKeep]);
@@ -179,7 +183,21 @@ export function pickPondSite({
     flow: legacy.flow
   };
   const keeper = mover ? [...fixed, [mover[0], mover[1], POND.moveKeep]] : fixed;
+  if (bay872!==null && centreZ===6.35) {
+    const edge=t=>{
+      const r=radius*1.04*contour(t,style);
+      return {x:Math.sin(t)*r*stretch,z:centreZ+Math.cos(t)*r/stretch};
+    };
+    const site=bayByOutline872(style,bay872,edge,keeper,slack);
+    if(site)return withMover(site);
+  }
   const kept = { ...old, slack: slack(legacy.lip, legacy.flow, keeper) };
+  if (kept.slack >= 0 && alcove871 > 0 && centreZ === 6.35 && legacy.lip.z === 7.5 &&
+      legacy.flow.x === 1 && legacy.flow.z === 0) {
+    const lip = alcoveLip871(alcove871, contour, radius, stretch, style, centreZ);
+    const extra = slack(lip, legacy.flow, keeper);
+    if (extra >= 0.20) return withMover({ ...old, ...lip, name: "alcove871", slack: extra });
+  }
   if (kept.slack >= 0) return withMover(kept);
   // Per sector, in order of preference: prefer moving the pond a little over moving the tree; only if no site of the sector
   // clears the tree does the tree take the landward bank.
@@ -194,4 +212,52 @@ export function pickPondSite({
     if (!fallback || keep.slack > fallback.slack) fallback = keep;
   }
   return withMover(fallback);
+}
+
+function alcoveLip871(z, contour, radius, stretch, style, centreZ) {
+  let low = 0, high = 20;
+  const along = (z - centreZ) * stretch;
+  for (let i = 0; i < 14; i++) {
+    const x = (low + high) / 2, a = Math.atan2(x / stretch, along);
+    if (Math.hypot(x / stretch, along) <= radius * contour(a, style)) low = x;
+    else high = x;
+  }
+  return { x: low * 1.04, z };
+}
+
+function bayByOutline872(style,seed,edge,trees,slack){
+  // Coastal shelves keyed by silhouette, not by project order or by locale.
+  // Bearing at the coast, transverse radius, downstream radius and distance to the lip.
+  const plan = [
+    [272,1.25,1.1,2.58],
+    [83,2.35,1.72,3.82],
+    [346,2.94,2.76,5.08],
+    [282,1.8,1.52,3.47],
+    [43,2.1,2.5,4.27],
+    [277,2.67,2.22,3.9],
+    [96,1,1.03,2.42],
+    [70,3.9,2.94,5]
+  ][style===5 && seed%7===6 ? 7 : style];
+  if(!plan) return null;
+  const [bearing,rx,rz,back]=plan,a=bearing*Math.PI/180;
+  const left=edge(a-.09),right=edge(a+.09),lip=edge(a);
+  const angle=Math.atan2(left.z-right.z,right.x-left.x);
+  const flow={x:Math.sin(angle),z:Math.cos(angle)};
+  const basin872=basinBySize872(rx,rz,back),{streamWidth,rockFactor}=basin872;
+  // Reject an unsuitable composition if a pavilion, tree, road or shore changes.
+  // Includes the real channel distance and a conservative reserve for rim stones.
+  const footprint={back,ring:[rx*1.09,rz*1.09],stoneEllipse:[rx*1.06,rz*1.06],
+    stone:.42*rockFactor,flank:{aside:streamWidth*.5+.78*rockFactor,reach:.76*rockFactor,back:.45},
+    outlet:[back-rz*.69,back+.4],channel:streamWidth*.5+.16};
+  const safety=slack(lip,flow,trees,footprint);
+  return safety>=.08?{name:'bay872',...lip,angle,flow,slack:safety,basin872}:null;
+}
+
+export function basinBySize872(rx,rz,back){
+  const scale=Math.min(1,Math.max(0,(Math.sqrt(rx*rz)-.92)/2.38));
+  const volume=.08+.92*scale;
+  const streamWidth=Math.min(.59*rx,.16+1.58*volume);
+  const rockFactor=Math.min(1,.61+.64*volume);
+  const basin872={rx,rz,back,inset:0,reservedZ:rz,depth:.31+.88*Math.sqrt(scale),streamWidth,volume,rockFactor};
+  return basin872;
 }

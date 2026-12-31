@@ -1,5 +1,7 @@
 <style>
     html, body {
+        color-scheme: dark;
+        background: #191531;
         height: 100%;
         margin: 0;
         overflow: hidden;
@@ -13,5 +15,28 @@
         display: block;
         background: #140f22;
     }
+    #version2[hidden] { display: none; }
+    #garden-frame-error {
+        min-height: 100%;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        display: grid;
+        place-content: center;
+        gap: 1rem;
+        text-align: center;
+        font: 1rem/1.5 system-ui, sans-serif;
+        color: #fff;
+        background: #140f22;
+    }
+    #garden-frame-error button {
+        padding: .75rem 1rem;
+        font: inherit;
+        background: #c0f1d8;
+        color: #122e2a;
+        border: 0;
+        border-radius: .7rem;
+        cursor: pointer;
+    }
+    #garden-frame-error a { color: #c0f1d8; }
 </style>
-<iframe id="version2" src="/content/version2/<%= v2Page %>" title="<%= name %>" allow="autoplay; fullscreen" allowfullscreen></iframe>
+<iframe id="version2" data-mp-locale="<%= v2Locale %>" data-mp-choice="<%= v2Choice %>" data-mp-language="<%= __('Change Language') %>" src="/content/version2/<%= v2Page %>" title="<%= name %>" allow="autoplay" allowfullscreen></iframe>

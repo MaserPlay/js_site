@@ -1,3 +1,5 @@
+import { gardenArc } from './tree-structure.mjs';
+import { horizontalProbe } from './horizontal-probe.mjs';
 import { parkMillerStream } from './seeded-random.mjs';
 // Winter firs: a tapered trunk with a root flare, whorls of drooping photo-needle boughs on
 // bark twigs, snow painted on the bough tops, and a spiral string of twinkling bulbs with a star.
@@ -173,46 +175,44 @@ export function* firModelSteps(THREE, { height: H, radius: R, trunk: R0, whorls,
     rows = [0, 0.34, 0.68, 1];
   // A bough: an arched frond card (ridge up, edges lower) that rises from the trunk and droops.
   const bough = (y, angle, length, rise, droop, width, snow, shade, sway) => {
+    // Keep winter green on the shielded tiers. Open upper boughs collect
+    // more snow than the sprays directly under them. No new random draws.
+    snow*=.705+.283*Math.min(1,y/H)+.046*Math.sin(2.73*angle+.56*y);
     const dir = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)),
       side = new THREE.Vector3().crossVectors(up, dir),
       root = dir
         .clone()
         .multiplyScalar(trunkRadius(y) * 0.4)
         .setY(y),
-      roll = (random() - 0.5) * 0.18,
+      // Pin the bough spine, the tips and ornament anchors. Alternate the
+      // tilt of the two sides of each needle spray on the existing vertices.
+      roll = (random() - 0.5) * (sway===1 ? .57 : .84),
+      arch = .56 + .17*Math.sin(3*angle + y*2.67),
       first = needles.count,
       at = t =>
         root
           .clone()
           .addScaledVector(dir, t * length)
           .addScaledVector(up, length * (rise * t - droop * t * t));
-    for (const t of rows) {
-      const centre = at(t),
-        pitch = rise - 2 * droop * t;
-      for (const x of columns) {
-        const across = ((x - FROND.bx) / frondLength) * width,
-          p = centre
-            .clone()
-            .addScaledVector(side, across * length)
-            .addScaledVector(up, length * (-0.42 * Math.abs(across) + roll * across));
-        // Out of the canopy and up, leaning to the edge's side: light wraps over the arch.
-        const n = up
-          .clone()
-          .multiplyScalar(0.95)
-          .addScaledVector(dir, 0.45 - 0.5 * pitch)
-          .addScaledVector(side, Math.sign(across) * 0.38)
-          .normalize();
-        const o = shade * (0.55 + 0.45 * t) * (0.92 + 0.12 * random());
-        needles.vertex({
-          position: p.toArray(),
-          normal: n.toArray(),
-          uv: [x / ATLAS, 1 - (FROND.by - frondLength * t) / ATLAS],
-          color: [o, o * 1.03, o * 0.93],
-          foliageSway: [sway * (0.15 + 0.85 * t)],
-          firSnow: [snow * (t === 0 ? 0.25 : t === 1 ? 0.65 : 1) * (x === FROND.bx ? 1 : 0.6)]
-        });
-      }
+    {
+  const d=needles.data,p=new THREE.Vector3(),n=new THREE.Vector3();
+  for(const t of rows){
+    const centre=at(t),pitch=rise-2*droop*t,twist=roll*(.42+.76*t),ridge=arch*(.62+1.44*t*(1-t)),
+      v=1-(FROND.by-frondLength*t)/ATLAS,bend=sway*(.15+.85*t),weight=snow*(t===0 ? .25 : t===1 ? .65 : 1);
+    for(const x of columns){
+      const across=((x-FROND.bx)/frondLength)*width;
+      p.copy(centre).addScaledVector(side,across*length)
+        .addScaledVector(up,length*(-ridge*Math.abs(across)+twist*across));
+      n.copy(up).multiplyScalar(.95).addScaledVector(dir,.45-.5*pitch)
+        .addScaledVector(side,Math.sign(across)*(ridge+.23)-twist).normalize();
+      const edgeLight=x===FROND.bx?1.045:.82+.19*twist*Math.sign(across);
+      const o=shade*(.48+.52*t)*(.92+.12*random())*edgeLight;
+      d.position.push(p.x,p.y,p.z);d.normal.push(n.x,n.y,n.z);
+      d.uv.push(x/ATLAS,v);d.color.push(o,o*1.03,o*.93);
+      d.foliageSway.push(bend);d.firSnow.push(weight*(x===FROND.bx?1:Math.min(.79,.68+.35*twist*Math.sign(across))));
     }
+  }
+}
     // Wound so the front face looks up: snow sits on the front face only.
     for (let r = 0; r < rows.length - 1; r++)
       for (let c = 0; c < columns.length - 1; c++) {
@@ -232,15 +232,16 @@ export function* firModelSteps(THREE, { height: H, radius: R, trunk: R0, whorls,
     for (const t of steps) {
       const centre = path(t).addScaledVector(up, -radius * 0.6),
         r = radius * (1 - 0.72 * t);
-      for (let k = 0; k <= sides; k++) {
-        const a = (k / sides) * Math.PI * 2,
-          n = up.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-        twigs.vertex({
-          position: centre.clone().addScaledVector(n, r).toArray(),
-          normal: n.toArray(),
-          uv: [(k / sides) * 0.2, (t * length) / 0.9]
-        });
-      }
+      {
+  const p=new THREE.Vector3(),n=new THREE.Vector3(),d=twigs.data;
+  for(let k=0;k<=sides;k++){
+    const a=(k/sides)*Math.PI*2;
+    n.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(side,Math.sin(a));
+    p.copy(centre).addScaledVector(n,r);
+    d.position.push(p.x,p.y,p.z);d.normal.push(n.x,n.y,n.z);
+    d.uv.push((k/sides)*.2,(t*length)/.9);
+  }
+}
     }
     for (let s = 0; s < steps.length - 1; s++)
       for (let k = 0; k < sides; k++) {
@@ -338,11 +339,11 @@ export function* firModelSteps(THREE, { height: H, radius: R, trunk: R0, whorls,
             .multiplyScalar(across)
             .setY(base + t * length)
             .toArray(),
-          normal: face.clone().multiplyScalar(0.6).addScaledVector(up, 0.8).normalize().toArray(),
+          normal: face.clone().multiplyScalar(.66-.15*t).addScaledVector(dir,(x===FROND.x0?-1:1)*(.38-.12*t)).addScaledVector(up,.58+.32*t).normalize().toArray(),
           uv: [x / ATLAS, 1 - (FROND.by - frondLength * t) / ATLAS],
           color: [1, 1.03, 0.93],
           foliageSway: [0.3 * t],
-          firSnow: [TWO_SIDED + CROWN.leader.snow]
+          firSnow: [TWO_SIDED + CROWN.leader.snow * (.69 + .31 * t)]
         });
       }
     for (let r = 0; r < 2; r++) {
@@ -395,17 +396,10 @@ export function* firLightSteps(
   { count, turns, bulb, cord, from, to, star, seed, sides = [8, 5] }
 ) {
   const random = parkMillerStream(seed),
-    probe = new THREE.Mesh(model.needles, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })),
-    ray = new THREE.Raycaster(),
+    probe = horizontalProbe(THREE, model.needles, new THREE.Matrix4(), [0, model.height]),
     H = model.height,
     points = [],
-    sphere = new THREE.SphereGeometry(1, ...sides),
-    positions = [],
-    normals = [],
-    colors = [],
-    phases = [],
-    indices = [];
-  probe.updateMatrixWorld(true);
+    sphere = new THREE.SphereGeometry(1, ...sides);
   for (let i = 0; i < count; i++) {
     const s = i / (count - 1),
       y = H * (to - (to - from) * s),
@@ -417,37 +411,13 @@ export function* firLightSteps(
         .clone()
         .multiplyScalar(model.radius * 1.6)
         .setY(y);
-    ray.set(origin, outward.clone().negate());
-    ray.far = model.radius * 1.6;
-    const hit = ray.intersectObject(probe, false)[0],
+    const hit = probe(origin, outward.clone().negate(), model.radius * 1.6),
       radial = Math.max(hit ? Math.hypot(hit.point.x, hit.point.z) : envelope * 0.85, envelope * 0.55);
     points.push(outward.multiplyScalar(radial + bulb * 0.5).setY(y));
     if (i % LIGHT_RAYS === LIGHT_RAYS - 1) yield;
   }
   const colourAt = i => BULB_COLOURS[(i * 5 + Math.floor(random() * 2)) % BULB_COLOURS.length];
-  points.forEach((p, i) => {
-    const first = positions.length / 3,
-      colour = colourAt(i),
-      phase = random();
-    for (let k = 0; k < sphere.attributes.position.count; k++) {
-      const n = new THREE.Vector3().fromBufferAttribute(sphere.attributes.normal, k);
-      positions.push(p.x + n.x * bulb, p.y + n.y * bulb * 1.15, p.z + n.z * bulb);
-      normals.push(n.x, n.y, n.z);
-      colors.push(...colour);
-      phases.push(phase);
-    }
-    for (const index of sphere.index.array) indices.push(first + index);
-  });
-  sphere.dispose();
-  probe.material.dispose();
-  const bulbs = new THREE.BufferGeometry();
-  bulbs.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  bulbs.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  bulbs.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  bulbs.setAttribute('twinkle', new THREE.Float32BufferAttribute(phases, 1));
-  bulbs.setIndex(indices);
-  bulbs.computeBoundingBox();
-  bulbs.computeBoundingSphere();
+  const bulbs=fillFirBulbs871(THREE,points,sphere,bulb,colourAt,random);
   // The cord sags a little between bulbs and passes just behind each one.
   const path = [];
   points.forEach((p, i) => {
@@ -460,7 +430,7 @@ export function* firLightSteps(
     }
   });
   const cordGeometry = new THREE.TubeGeometry(
-    new THREE.CatmullRomCurve3(path),
+    gardenArc(THREE, new THREE.CatmullRomCurve3(path)),
     Math.ceil(path.length * 1.5),
     cord,
     3
@@ -554,9 +524,9 @@ export function addNeedleSnow(material, snow) {
       .replace(
         '#include <alphamap_fragment>',
         `#ifdef USE_MAP
-      {float snowGrain=.5+.5*sin(vMapUv.x*173.+2.*sin(vMapUv.y*97.))*sin(vMapUv.y*211.+vMapUv.x*31.);
+      if(gardenSnow>0.){float snowGrain=clamp(.405+.56*diffuseColor.g+.115*(diffuseColor.a-.5),.38,.72);
       float snowBoth=step(${(TWO_SIDED - 0.5).toFixed(1)},vFirSnow),snowAmount=vFirSnow-${TWO_SIDED.toFixed(1)}*snowBoth;
-      float snowCover=gardenSnow*smoothstep(.42,.95,.75*snowAmount+.35*snowGrain)*(gl_FrontFacing?.88:mix(.12,.8,snowBoth));
+      float snowCover=gardenSnow*smoothstep(.42,.95,.75*snowAmount+.35*snowGrain)*(gl_FrontFacing?.88:mix(.095,.8,snowBoth));
       diffuseColor.rgb=mix(diffuseColor.rgb,${SNOW_RGB},clamp(snowCover,0.,.93));
       // Snow clumps bridge the gaps between needles.
       diffuseColor.a=mix(diffuseColor.a,1.,.45*snowCover*step(.08,diffuseColor.a));}
@@ -564,7 +534,7 @@ export function addNeedleSnow(material, snow) {
       #include <alphamap_fragment>`
       );
   };
-  material.customProgramCacheKey = () => key + '-needle-snow-v2';
+  material.customProgramCacheKey = () => key + '-needle-snow-v5-caps871';
   return material;
 }
 
@@ -594,10 +564,71 @@ export function addBarkSnow(material, snow) {
 }
 
 /** firSnow for other needle cards from their normals: upward cards hold up to `amount`. */
-export function snowFromNormals(THREE, geometry, amount) {
+function firCards88(g,snow,amount,column) {
+  const {position:p,normal:n,color:c}=g.attributes;
+  const top=g.boundingBox.max.y,extent=top-g.boundingBox.min.y;
+  const clamp=x=>Math.min(1,Math.max(0,x));
+  for(let i=0;i<n.count;i+=4){
+    let dx=p.getX(i+1)-p.getX(i),dy=p.getY(i+1)-p.getY(i),dz=p.getZ(i+1)-p.getZ(i);
+    const side=(column ? .24 : .17)/Math.sqrt(Math.max(dx*dx+dy*dy+dz*dz,1e-8));
+    dx*=side;dy*=side;dz*=side;
+    const variance=.94+.12*((i/4*17)%41)/40;
+    for(let j=i;j<i+4;j++){
+      const tip=(j&2)?1:0,edge=(j&1)?1:-1;
+      const h=clamp(1-(top-p.getY(j))/extent),up=n.getY(j);
+      const lit=clamp((c.getY(j)-.42)*1.72);
+      const exposure=column?
+        (.48+.33*h+.42*h*h+.12*up)*(.54+.51*tip)*(.80+.20*lit):
+        clamp((up+.11)*1.08)*(.72+.28*tip)*(.78+.22*lit);
+      snow[j]=TWO_SIDED+clamp(amount*exposure*variance);
+      const x=n.getX(j)+edge*dx,z=n.getZ(j)+edge*dz;
+      const y=up+edge*dy+(column ? .03+.13*tip+.28*h*h*h : .055*tip*h);
+      const inv=1/Math.sqrt(Math.max(x*x+y*y+z*z,1e-8));
+      n.setXYZ(j,x*inv,y*inv,z*inv);
+    }
+  }
+}
+export function snowFromNormals(THREE, geometry, amount, species) {
   const n = geometry.attributes.normal,
     snow = new Float32Array(n.count);
-  for (let i = 0; i < n.count; i++) snow[i] = THREE.MathUtils.clamp((n.getY(i) - 0.35) * 1.6, 0, 1) * amount;
+  if(species && geometry.userData.cards*4===n.count && geometry.boundingBox)
+    firCards88(geometry,snow,amount,species==='cypress');
+  else for (let i = 0; i < n.count; i++) snow[i] = THREE.MathUtils.clamp((n.getY(i) - 0.35) * 1.6, 0, 1) * amount;
   geometry.setAttribute('firSnow', new THREE.BufferAttribute(snow, 1));
   return geometry;
 }
+
+function fillFirBulbs871(THREE,points,sphere,bulb,colourAt,random){
+  const n=sphere.attributes.normal.array,v=sphere.attributes.position.count,k=sphere.index.array;
+  const length=v*points.length,
+    position=new THREE.Float32BufferAttribute(3*length,3),
+    normal=new THREE.Float32BufferAttribute(3*length,3),
+    color=new THREE.Float32BufferAttribute(3*length,3),
+    twinkle=new THREE.Float32BufferAttribute(length,1),
+    ids=new Array(points.length*k.length);
+  let step=0;
+  for(let i=0;i<points.length;i++){
+    const p=points[i],first=v*i,rgb=colourAt(i),phase=random();
+    normal.array.set(n,3*first);
+    twinkle.array.fill(phase,first,first+v);
+    for(let j=0,z=3*first;j<n.length;j+=3,z+=3){
+      position.array[z]=p.x+n[j]*bulb;
+      position.array[z+1]=p.y+n[j+1]*bulb*1.15;
+      position.array[z+2]=p.z+n[j+2]*bulb;
+      color.array[z]=rgb[0];color.array[z+1]=rgb[1];color.array[z+2]=rgb[2];
+    }
+    for(let j=0;j<k.length;j++)ids[step++]=first+k[j];
+  }
+  sphere.dispose();
+  const bulbs=new THREE.BufferGeometry();
+  bulbs.setAttribute('position',position);
+  bulbs.setAttribute('normal',normal);
+  bulbs.setAttribute('color',color);
+  bulbs.setAttribute('twinkle',twinkle);
+  bulbs.setIndex(ids);
+  bulbs.computeBoundingBox();
+  bulbs.computeBoundingSphere();
+  return bulbs;
+}
+
+// world871 geometry

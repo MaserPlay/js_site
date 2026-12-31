@@ -1,3 +1,4 @@
+import { entryTrace871 } from './bench-entry.mjs';
 // Public API catalog for the garden: filter state, same-origin GETs and adapters to the garden project model.
 // Dependency-free so the bundle and the Node tests share one implementation.
 export const SORT_KEYS = Object.freeze(['name', 'created', 'last_update']);
@@ -126,13 +127,17 @@ function projectProblem(p, seen, origin) {
   return null;
 }
 // API order is kept as-is (the server sorts). Malformed items are dropped and listed on the result's `rejected`.
-export function adaptProjects(list, { locale = 'en', mediaSelections = {}, origin } = {}) {
+export function adaptProjects(list, { locale = 'en', mediaSelections = {}, origin, api = '' } = {}) {
   if (!Array.isArray(list)) throw new TypeError('Projects response is not an array');
   const format = dateFormat(locale),
     seen = new Set(),
     projects = [],
     rejected = [];
   list.forEach((p, index) => {
+    // This cross-origin preview only uses the public, anonymous feed.
+    // A request for unlisted entries cannot opt in to restricted content.
+    if (api === CATALOG_HOST && (p?.private === true || p?.is_private === true ||
+        p?.visibility === 'private' || p?.accessible === false || p?.public === false)) return;
     const reason = projectProblem(p, seen, origin);
     if (reason) {
       rejected.push({ index, id: typeof p?.technical_name === 'string' ? p.technical_name : null, reason });
@@ -170,7 +175,21 @@ export function adaptProjects(list, { locale = 'en', mediaSelections = {}, origi
       distributions: Array.isArray(p.distributions) ? p.distributions : []
     });
   });
-  return withRejected(projects, rejected);
+  // Relative URLs returned by the historical adapter refer to the API host
+  // when the running portfolio is a copy. Never fetch its /upload on this host.
+  if (api === CATALOG_HOST) {
+    for (const project of projects) {
+      for (const key of ['href', 'repository', 'image', 'ico'])
+        project[key] = publicHref(project[key]);
+      project.images = project.images.map(publicHref).filter(Boolean);
+      for (const clip of project.videos) {
+        for (const key of ['youtube', 'rutube', 'poster']) clip[key] = publicHref(clip[key]);
+      }
+      project.distributions = project.distributions.filter(d => d && typeof d === 'object')
+        .map(d => ({ ...d, download_link: publicHref(d.download_link) })).filter(d => d.download_link);
+    }
+  }
+  return withRejected(api === CATALOG_HOST ? projects.filter(p => p.href) : projects, rejected);
 }
 export function adaptLinks(list, { origin } = {}) {
   if (!Array.isArray(list)) throw new TypeError('Links response is not an array');
@@ -229,16 +248,44 @@ export function adaptLanguages(list) {
   return withRejected(languages, rejected);
 }
 
+export const CATALOG_HOST = 'https://maserplay.ru';
+export function publicHref(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value, CATALOG_HOST);
+    if (url.username || url.password) return null;
+    if (url.hostname === SITE_HOST && url.protocol === 'http:') url.protocol = 'https:';
+    return url.protocol === 'https:' ? url.href : null;
+  } catch { return null; }
+}
+export function adaptNotices(list) {
+  if (!Array.isArray(list)) throw new TypeError('Invalid announcement list');
+  const notices = list.filter(item => item && typeof item.title === 'string' && item.title.trim() &&
+    typeof item.description === 'string').map(item => ({
+      type: item.type, order: Number.isFinite(item.order) ? item.order : 0,
+      title: item.title, description: item.description,
+      button: typeof item.button === 'string' ? item.button : '',
+      href: publicHref(item.linkUrl), image: publicHref(item.image)
+    }));
+  if (list.length && !notices.length) throw new TypeError('Invalid announcement');
+  return notices.sort((a, b) => a.order - b.order);
+}
+export const fetchNotices = async options => adaptNotices(await getJson('/api/banners', options));
+
 // api: the site that answers ('' here; a copy on another site names maserplay.ru).
 async function getJson(path, { locale, signal, api = '', fetchImpl = globalThis.fetch } = {}) {
   const headers = { Accept: 'application/json' };
   if (locale) headers['Accept-Language'] = locale;
+  const projects871=path.startsWith('/api/projects.json?');
+  if(projects871)entryTrace871().sent(signal);
   const response = await fetchImpl(api + path, {
     method: 'GET',
     headers,
-    credentials: 'same-origin',
+    credentials: api === CATALOG_HOST ? 'omit' : 'same-origin',
+    cache: api === CATALOG_HOST ? 'no-store' : 'default',
     signal
   });
+  if(projects871)entryTrace871().headers(signal);
   if (!response.ok) {
     const error = new Error('GET ' + path + ' failed with HTTP ' + response.status);
     error.status = response.status;

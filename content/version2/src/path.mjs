@@ -37,23 +37,19 @@ export function topology(count) {
     return { x: Math.sin(a) * r, y: 0.26 + heights[i % 7] * HEIGHT_PREVIEW, z: Math.cos(a) * r };
   });
   const anchors = slots.slice(0, k);
-  const sample = p => {
+  const sample = (p, horizontal86 = false) => {
     const base = Math.floor(p),
       t = wrapped(p, 1),
       a = slots[wrapped(base, n)],
       b = slots[wrapped(base + 1, n)],
       prev = slots[wrapped(base - 1, n)],
       next = slots[wrapped(base + 2, n)];
-    const blend = key => {
-      const m1 = (b[key] - prev[key]) * 0.37,
-        m2 = (next[key] - a[key]) * 0.37;
-      return (
-        (2 * t ** 3 - 3 * t * t + 1) * a[key] +
-        (t ** 3 - 2 * t * t + t) * m1 +
-        (-2 * t ** 3 + 3 * t * t) * b[key] +
-        (t ** 3 - t * t) * m2
-      );
-    };
+    // Preserve the r186 scene's scalar order, including t**3 and (3*t)*t.
+    const t3 = t ** 3, b0 = 2 * t3 - 3 * t * t + 1, b1 = t3 - 2 * t * t + t,
+      b2 = -2 * t3 + 3 * t * t, b3 = t3 - t * t;
+    const x = b0 * a.x + b1 * ((b.x - prev.x) * 0.37) + b2 * b.x + b3 * ((next.x - a.x) * 0.37);
+    const z = b0 * a.z + b1 * ((b.z - prev.z) * 0.37) + b2 * b.z + b3 * ((next.z - a.z) * 0.37);
+    if (horizontal86) return { x, y: 0, z };
     // The walk keeps the station's height while it crosses the island and climbs or descends only between the
     // islands. Starting the climb at the station sent the deck under the island ground (up to 1 m) beside
     // every hall of a higher or lower island, which read as the island overlapping the path.
@@ -62,14 +58,14 @@ export function topology(count) {
     const [h0, h1] = spanHolds(a.y, b.y);
     const climb = smooth(Math.min(1, Math.max(0, (t - h0) / (1 - h0 - h1))));
     return {
-      x: blend('x'),
+      x,
       y: a.y + (b.y - a.y) * climb + 0.62 * Math.sin(Math.PI * t) ** 2,
-      z: blend('z')
+      z
     };
   };
   const tangent = p => {
-    const a = sample(p - 0.001),
-      b = sample(p + 0.001),
+    const a = sample(p - 0.001, true),
+      b = sample(p + 0.001, true),
       length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: (b.x - a.x) / length, z: (b.z - a.z) / length };
   };
@@ -78,8 +74,12 @@ export function topology(count) {
     return { x: -t.z, z: t.x };
   };
   const point = (p, offset = 0, eye = 0) => {
-    const q = sample(p),
-      v = normal(p);
+    const q = sample(p);
+    // The garden route uses bounded finite coordinates. Keep exact signed zero
+    // at axes and use the original path for nonnumeric/exceptional parameters.
+    if (offset === 0 && q.x && q.z && Number.isFinite(p))
+      return { x: q.x, y: q.y + eye, z: q.z };
+    const v = normal(p);
     return { x: q.x + v.x * offset, y: q.y + eye, z: q.z + v.z * offset };
   };
   const angle = p => {
@@ -179,7 +179,7 @@ export function transitOffset(progress, start, startOffset, target, inspectionOf
   const departed = smooth(Math.min(1, Math.abs(progress - start) / reach(startOffset, start)));
   const arrival =
     Math.abs(target - Math.round(target)) < 0.001
-      ? 1 - smooth(Math.min(1, Math.abs(target - progress) / reach(inspectionOffset, target)))
+      ? 1 - smooth(Math.min(1, Math.abs(target - progress) / Math.min(reach(inspectionOffset, target), Math.abs(target - start) || Infinity)))
       : 0;
   const departure = startOffset * (1 - departed);
   return departure + (inspectionOffset - departure) * arrival;

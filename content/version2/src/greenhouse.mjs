@@ -1,3 +1,4 @@
+import { paintArt872 } from './project-mark.mjs';
 // Greenhouse gallery (M18 prototype): a light glass greenhouse on a wooden frame that replaces the pavilion and the
 // separate description/comments stands. The camera walks in through a free doorway; the project's pictures stand
 // as exhibits on easels, the description hangs on a board on the left wall and the comments are notes pinned on a
@@ -173,6 +174,46 @@ export function houseLayout(volume) {
 // Every gallery item but the screen's own picture: the other pictures, then the videos (by their poster, or a
 // drawn play screen with the video's number when they have none), each with its index in the card's gallery
 // (images first, then videos), so a click opens that item large.
+function galleryBrand872(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const u = new URL(raw, globalThis.document?.baseURI);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (host === 'youtu.be' || host === 'youtube.com') return 'YouTube';
+    if (host === 'rutube.ru') return 'RuTube';
+    if (host === 'vk.com' || host === 'vkvideo.ru') return 'VK';
+    return '';
+  } catch { return null; }
+}
+function galleryWall872(c, x, y, w, h, video) {
+  const names = [video?.youtube, video?.rutube, video?.vk].map(galleryBrand872).filter(Boolean);
+  if (!names.length) return;
+  c.save();
+  c.translate(x + w / 2, y + h * 0.23);
+  const scale = Math.min(1, (w - 44) / (names.length * 158));
+  c.scale(scale, scale);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = '700 24px system-ui, sans-serif';
+  names.forEach((name, i) => {
+    const left = (i - names.length / 2) * 158 + 4;
+    c.fillStyle = name === 'YouTube' ? '#ce1624' : name === 'VK' ? '#0061be' : '#243853';
+    c.beginPath();
+    if (c.roundRect) c.roundRect(left, -23, 150, 46, 13);
+    else c.rect(left, -23, 150, 46);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.fillText(name, left + 75, 1, 138);
+    if (name === 'RuTube') {
+      c.beginPath();
+      c.fillStyle = '#ff3855';
+      c.arc(left + 143, -16, 6, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+  c.restore();
+}
 export function wallItems(images = [], videos = [], hero = images[0]) {
   const pictures = images
       .map((src, index) => ({ src, index, video: false, number: 0 }))
@@ -344,12 +385,12 @@ function canvasTexture(THREE, width, height, resources) {
 }
 
 // The wooden sign over the door: the project icon and name, framed in the accent colour.
-function signTexture(THREE, project, accent, { resources, invalidate, isDisposed }) {
+function signTexture(THREE, project, accent, { resources, invalidate, isDisposed, canvasJobs86 }) {
   const W = 1024,
     H = 196,
     { c, texture } = canvasTexture(THREE, W, H, resources);
-  let icon = null;
-  const draw = () => {
+  let drawn86=false;
+  const draw = (view = project, icon = null) => {
     const wood = c.createLinearGradient(0, 0, 0, H);
     wood.addColorStop(0, '#8a5a34');
     wood.addColorStop(1, '#6b4224');
@@ -372,7 +413,7 @@ function signTexture(THREE, project, accent, { resources, invalidate, isDisposed
         icon.naturalWidth * s,
         icon.naturalHeight * s
       );
-    } else if (project.iconCanvas) c.drawImage(project.iconCanvas, ix, iy, size, size);
+    } else if (view.iconCanvas) c.drawImage(view.iconCanvas, ix, iy, size, size);
     const tx = ix + size + 28,
       max = W - tx - 36,
       px = fitFont(
@@ -380,7 +421,7 @@ function signTexture(THREE, project, accent, { resources, invalidate, isDisposed
           c.font = `600 ${p}px system-ui`;
           return c.measureText(text).width;
         },
-        project.name,
+        view.name,
         max,
         92,
         40
@@ -390,24 +431,25 @@ function signTexture(THREE, project, accent, { resources, invalidate, isDisposed
     c.fillStyle = '#fff6e6';
     c.shadowColor = 'rgba(0,0,0,.4)';
     c.shadowBlur = 6;
-    c.fillText(project.name, tx, H / 2 + 4, max);
+    c.fillText(view.name, tx, H / 2 + 4, max);
     c.shadowBlur = 0;
     texture.needsUpdate = true;
+    drawn86=true;
   };
-  draw();
+  if (canvasJobs86 && project.ico) {
+    const initial={name:project.name,iconCanvas:project.iconCanvas};
+    canvasJobs86.push(() => {
+      if(drawn86 || isDisposed?.())return false;
+      draw(initial);
+      return true;
+    });
+  } else draw();
   if (project.ico) {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.decoding = 'async';
-    image.onload = () => {
-      image.onload = image.onerror = null;
-      if (isDisposed()) return;
-      icon = image;
-      draw();
+    paintArt872(project,project.ico,image=>{
+      if(isDisposed())return;
+      draw(project,image);
       invalidate();
-    };
-    image.onerror = () => (image.onload = image.onerror = null);
-    image.src = project.ico;
+    });
   }
   return texture;
 }
@@ -430,17 +472,31 @@ function pillTexture(THREE, text, accent, resources) {
 }
 
 // Shared per world: the frame timber and its darker trim.
-export function createGreenhouseMaterials(THREE, resources) {
+export function createGreenhouseMaterials(THREE, resources, count = 0) {
   const wood = new THREE.MeshStandardMaterial({ color: 0xa8774c, roughness: 0.72, metalness: 0 }),
     dark = new THREE.MeshStandardMaterial({ color: 0x6e4a2e, roughness: 0.8, metalness: 0 });
   resources.add(wood);
   resources.add(dark);
-  return { wood, dark };
+  // The view shows one project name per facade. Three sorts opaque
+  // materials by ID, so create the sign faces together, then the wooden
+  // backs. Each board still retains its own visibility and its own map.
+  const faces = Array.from({ length: count }, () => new THREE.MeshBasicMaterial());
+  const backs = Array.from({ length: count }, () => dark.clone());
+  for (const m of backs) m.userData.gardenNameBacking = true;
+  return { wood, dark, faces, backs };
 }
 
 // Builds one greenhouse in a pavilion group. Static parts go through `mesh` (the world bakes them by material);
 // pickables and the notes board keep their own meshes. Returns what world.mjs registers.
-export function buildGreenhouse(
+// Keep a synchronous API for the scene editor and isolated previews.
+export function buildGreenhouse(...args) {
+  const steps = greenhouseSteps(...args);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+export function* greenhouseSteps(
   THREE,
   {
     group,
@@ -456,6 +512,7 @@ export function buildGreenhouse(
     isDisposed,
     screenMaterial,
     idleMaterial,
+    canvasJobs86,
     plants,
     // 'glasshouse' (the timber and glass house) or an East Asian shell: 'temple', 'dojo' or 'pavilion'.
     style = 'glasshouse'
@@ -587,20 +644,26 @@ export function buildGreenhouse(
     gable.closePath();
     for (const z of [front, back]) pane(new THREE.ShapeGeometry(gable), 0, 0, z);
   }
+  yield;
   // The sign over the doorway, facing the bridge.
   const signMaterial = new THREE.MeshBasicMaterial({
-    map: signTexture(THREE, project, accent, { resources, invalidate, isDisposed }),
+    map: signTexture(THREE, project, accent, { resources, invalidate, isDisposed, canvasJobs86 }),
     toneMapped: false,
     // A face a few centimetres off its frame or box: kept in front of it at any distance (round 5 z-fight audit).
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -4
   });
+  signMaterial.userData.flatNameSign = true;
   resources.add(signMaterial);
   const signAt = shell ? shell.sign : G.sign,
     nameBoard = shell?.nameBoard,
     // Own materials for the two name signs, so each can be shown alone (showName below).
-    nameMaterials = nameBoard ? [dark.clone(), signMaterial.clone(), dark.clone()] : [],
+    nameMaterials = nameBoard ? [
+      dark.clone(),
+      materials.faces?.pop()?.copy(signMaterial) ?? signMaterial.clone(),
+      materials.backs?.pop() ?? dark.clone()
+    ] : [],
     doorBoard = nameMaterials[0] || dark;
   nameMaterials.forEach(material => resources.add(material));
   const sign = mesh(new THREE.PlaneGeometry(signAt.width, signAt.height), signMaterial, group);
@@ -638,6 +701,7 @@ export function buildGreenhouse(
     ? shown => doorway.forEach(material => (material.opacity = shown))
     : null;
 
+  yield;
   // The hero exhibit: the project screen with a picture light and the Open pill; on a big easel at the back of the
   // glasshouse, on the back wall between its columns in the East houses.
   const h = G.hero;
@@ -677,6 +741,7 @@ export function buildGreenhouse(
   open.position.set(0, G.pill.y, G.pill.z);
   open.rotation.y = Math.PI;
 
+  yield;
   // Exhibits: one atlas texture per greenhouse, all pictures in one pickable mesh (two triangles each). The atlas
   // holds two columns for the glasshouse's four, four for the East houses' many.
   const E = G.exhibit,
@@ -692,6 +757,19 @@ export function buildGreenhouse(
   // The mat round each picture follows the light style like the boards and the card (owner, round 17: the
   // frames stayed cream while the boards, the card and the viewer turned dark violet in Neon): cream paper with
   // the project's accent in Natural, dark violet glass with a cyan edge in Neon. The pictures are never tinted.
+  // Build exact pixels only for a surface that reaches the colour pass.
+  // A hidden room's wall may never be drawn. A first render still gets the
+  // original full-size canvas before three reads the texture.
+  function onExhibit(material, texture, fill) {
+    texture.userData.unpainted = true;
+    const previous = material.onBeforeRender;
+    material.onBeforeRender = function (...args) {
+      material.onBeforeRender = previous;
+      delete texture.userData.unpainted;
+      fill();
+      return previous?.apply(this, args);
+    };
+  }
   let matStyle = 'natural';
   const drawCell = (k, image) => {
     cellImages[k] = image;
@@ -724,14 +802,15 @@ export function buildGreenhouse(
       c.lineTo(x0 + W / 2 - 11, y0 + H / 2 + 17);
       c.fill();
     };
-    if (image) {
+    if (image && (!item.video || (image.naturalWidth > 1 && image.naturalHeight > 1))) {
       const pad = 14,
         s = Math.min((W - pad * 2) / image.naturalWidth, (H - pad * 2) / image.naturalHeight),
         w = image.naturalWidth * s,
         hh = image.naturalHeight * s;
       c.drawImage(image, x0 + (W - w) / 2, y0 + (H - hh) / 2, w, hh);
       if (item.video) play();
-    } else if (item.video && !item.src) {
+    } else if (item.video) {
+      const index872 = items[k].index - images.length;
       // A video with no picture of its own: a dark screen with the play mark and its number, drawn here rather
       // than fetched from the video site before the visitor asks for it.
       c.fillStyle = matStyle === 'neon' ? '#0d0a17' : '#1d1a26';
@@ -741,7 +820,8 @@ export function buildGreenhouse(
       c.font = '600 30px system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'alphabetic';
-      c.fillText((labels.video || 'Video') + ' ' + item.number, x0 + W / 2, y0 + H - 38);
+      c.fillText((labels.video || 'Video') + ' ' + (item.number || index872 + 1), x0 + W / 2, y0 + H - 38, W - 44);
+      galleryWall872(c, x0, y0, W, H, videos[index872]);
     }
     atlas.texture.needsUpdate = true;
   };
@@ -749,7 +829,7 @@ export function buildGreenhouse(
     const p = places[k],
       normal = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) },
       ry = p.yaw;
-    drawCell(k, null);
+    cellImages[k] = null;
     // A dark wooden frame behind the picture (its back reads as wood from outside); the mat carries the accent.
     const frame = box(
       E.width + 0.1,
@@ -806,6 +886,9 @@ export function buildGreenhouse(
   if (faces.length) {
     const material = contentLevel(new THREE.MeshBasicMaterial({ map: atlas.texture, toneMapped: false }));
     resources.add(material);
+    onExhibit(material, atlas.texture, () => {
+      items.forEach((_, k) => drawCell(k, cellImages[k]));
+    });
     gallery = { object: mesh(merge(faces), material, group), images: items.map(e => e.index) };
     for (const face of faces) face.dispose();
   }
@@ -815,20 +898,15 @@ export function buildGreenhouse(
     loaded = true;
     items.forEach((item, k) => {
       if (!item.src) return;
-      const image = new Image();
-      image.crossOrigin = 'anonymous';
-      image.decoding = 'async';
-      image.onload = () => {
-        image.onload = image.onerror = null;
-        if (isDisposed()) return;
-        drawCell(k, image);
-        invalidate();
-      };
-      image.onerror = () => (image.onload = image.onerror = null);
-      image.src = item.src;
+      paintArt872(project,item.src,image=>{
+      if(isDisposed())return;
+      cellImages[k]=image;if(!atlas.texture.userData.unpainted)drawCell(k,image);
+      invalidate();
+    });
     });
   }
 
+  yield;
   // Section boards: the description on the zone canvas, the comments as pinned notes on cork.
   const notes = canvasTexture(THREE, 1024, 640, resources),
     notesMaterial = contentLevel(new THREE.MeshBasicMaterial({ map: notes.texture, toneMapped: false }));
@@ -837,6 +915,7 @@ export function buildGreenhouse(
     pinned = null;
   const pinNotes = (title, list) => {
     pinned = [title, list];
+    if (notes.texture.userData.unpainted) return;
     drawNotes(notes.c, title, list, accent, notesStyle);
     notes.texture.needsUpdate = true;
     invalidate();
@@ -849,9 +928,13 @@ export function buildGreenhouse(
     if (pinned) pinNotes(...pinned);
     if (!atlas) return;
     matStyle = next;
-    items.forEach((_, k) => drawCell(k, cellImages[k] || null));
+    if (!atlas.texture.userData.unpainted) items.forEach((_, k) => drawCell(k, cellImages[k] || null));
     invalidate();
   };
+  onExhibit(notesMaterial, notes.texture, () => {
+    drawNotes(notes.c, pinned[0], pinned[1], accent, notesStyle);
+    notes.texture.needsUpdate = true;
+  });
   pinNotes(labels.zoneComments || 'Comments', labels.sectionHint || '');
   const boards = [];
   const boardAt = zone => (east ? panelPlace(G, zone) : G.boards[zone]);

@@ -30,7 +30,7 @@ export function boxIndex(exclusions, margin = 0.12) {
         cells.get(k).push(e);
       }
   }
-  return bounds => {
+  const around = bounds => {
     const near = new Set();
     for (const b of bounds) {
       const [i0, i1] = span(b.min.x, b.max.x),
@@ -40,6 +40,23 @@ export function boxIndex(exclusions, margin = 0.12) {
     }
     return [...near];
   };
+  // Queries do not need the set of near boxes if one overlap decides the
+  // result. Use the same inclusive margin tests as envelopeIntersections.
+  around.any = b => {
+    const i0 = Math.floor(b.min.x / CELL), i1 = Math.floor(b.max.x / CELL);
+    const j0 = Math.floor(b.min.z / CELL), j1 = Math.floor(b.max.z / CELL);
+    for (let i = i0; i <= i1; ++i)
+      for (let j = j0; j <= j1; ++j) {
+        const group = cells.get(key(i,j));
+        if (!group) continue;
+        for (const e of group)
+          if (b.max.y >= e.min.y && b.min.y <= e.max.y &&
+              b.max.x + margin >= e.min.x && b.min.x - margin <= e.max.x &&
+              b.max.z + margin >= e.min.z && b.min.z - margin <= e.max.z) return true;
+      }
+    return false;
+  };
+  return around;
 }
 // A candidate copy of p moved round its original spot; a shrunken candidate is judged by its own scaled footprint.
 function candidate(p, original, angle, distance, ratio) {
@@ -55,7 +72,7 @@ export function separatePlants(plants, exclusions, boundsFor, acceptable) {
   const shifted = [],
     unresolved = [],
     near = boxIndex(exclusions),
-    blocked = bounds => envelopeIntersections(bounds, near(bounds));
+    blocked = bounds => bounds.some(near.any);
   for (const p of plants) {
     if (!blocked(boundsFor(p))) continue;
     const original = { x: p.x, z: p.z, scale: p.scale };

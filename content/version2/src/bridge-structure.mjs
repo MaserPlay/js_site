@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 // Structural surfaces share the exact edge samples of the walkable granite.
 // The floor stays unchanged; every added surface is underneath it or outside its lane.
 // Use the same centered tangent at both ends of a duplicated closed ring.
@@ -55,7 +56,7 @@ export function sweepBridgeProfile(THREE, points, profile, { closed = false, cap
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  gardenNormals(THREE, geometry);
   return geometry;
 }
 // A deep stone deck (owner: the thin deck looked unreliable): straight sides, then a chamfer to the soffit.
@@ -259,6 +260,6 @@ export function createBridgeArch(THREE, points, width, depth) {
   // Crisp stone faces: no normals shared between the sides and the underside.
   const flat = geometry.toNonIndexed();
   geometry.dispose();
-  flat.computeVertexNormals();
+  gardenNormals(THREE, flat);
   return flat;
 }

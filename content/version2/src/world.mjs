@@ -1,6 +1,39 @@
+import { entryTrace871 } from './bench-entry.mjs';
+import { gardenNormals as updateScenicNormals } from './bake-architecture.mjs';
+const scenicForms = {"1":[-2.7,1.78,0.22],"4":[-10.5,0.68,0.04],"7":[-8.4,1.4,0.14],"13":[3.8,1.86,0.25],"16":[-9,0.66,0.06],"19":[3.1,1.7,0.19]};
+function scenicUnderside(g,design,refresh){
+  const pos=g.attributes.position,rock=g.attributes.terrainPoint,idx=g.index?.array;
+  if(!idx||!rock||!g.userData.grid||pos.itemSize!==3||pos.count!==rock.count)return;
+  const p=pos.array,h=rock.array,guard=7.6;
+  // DRAPE samples end at 7.5 m from the turf (+0.2). Preserve each whole
+  // triangle touching that region, including the far end of a sloped edge.
+  let seam=guard,bottom=0;
+  for(let j=0;j<idx.length;j+=3){
+    const a=-p[3*idx[j]+1],b=-p[3*idx[j+1]+1],c=-p[3*idx[j+2]+1];
+    if(a<=guard||b<=guard||c<=guard)seam=Math.max(seam,a,b,c);
+    bottom=Math.max(bottom,a,b,c);
+  }
+  if(bottom-seam<.45)return;
+  const stretch=design[1],pinch=design[2],inv=1/(bottom-seam);
+  for(let j=0;j<p.length;j+=3){
+    const d=-p[j+1]-seam;
+    if(d<=0)continue;
+    const u=d*inv,k=1-pinch*u*u*(3-2*u);
+    p[j]*=k;p[j+1]=-seam-d*stretch;p[j+2]*=k;
+    h[j]=p[j];h[j+1]=p[j+1];h[j+2]=p[j+2];
+  }
+  g.boundingBox=null;g.boundingSphere=null;
+  refresh(g);
+}
+import { gardenArc } from './tree-structure.mjs';
+import { bakeArchitecture } from './bake-architecture.mjs';
+import { createBatchVisibility } from './batch-visibility.mjs';
+import {restoreComponent,queueComponentSave} from './component-cache.mjs';
+import {paintBaked,cachedRock,cachedVines,paintWhenBuilt} from './precompute.mjs';
 import { ROOT_SUPPORTS, rootSupportGeometry } from './connected-root-support531.mjs';
 import { prismDistance } from './prism-distance.mjs';
-import { pickPondSite } from './pond-site.mjs';
+import { pickPondSite,basinBySize872 } from './pond-site.mjs';
+const springs872={"0":[188,2.22,1.92,3.29],"2":[143,1.9,1.89,3.21],"3":[218,1.58,1.38,2.72],"5":[128,1.29,1.08,2.44],"6":[134,2.54,1.94,3.42],"8":[236,0.98,1.04,2.12],"9":[197,2.16,1.94,3.25],"11":[152,1.25,1.09,2.32],"12":[200,2.09,1.63,2.99],"14":[221,1.16,1.26,2.62],"15":[161,2.42,2.02,3.34],"17":[215,1.78,1.15,2.61],"18":[122,1.83,1.63,2.96],"20":[194,1.09,1.12,2.3]};
 import { buildStoneGallery, createStoneDeckShape } from './stone-gallery.mjs';
 import { planBuildings, buildingSets } from './building-variants.mjs';
 import { separatePlants, envelopeIntersections, boxIndex } from './plant-clearance.mjs';
@@ -62,14 +95,14 @@ import { createBarkMaterial } from './bark-material.mjs';
 import { createPortalGate } from './portal-gate.mjs';
 import { createRearPanel } from './rear-panel.mjs';
 import { buildGlassPavilion, createGlassMaterials } from './pavilion-glass.mjs';
-import { GREENHOUSE, buildGreenhouse, createGreenhouseMaterials } from './greenhouse.mjs';
+import { GREENHOUSE, greenhouseSteps, createGreenhouseMaterials } from './greenhouse.mjs';
 import { contentLevel } from './content-level.mjs';
-import { createEastMaterials } from './east-shell.mjs';
+import { createEastMaterials, releaseRoofRecipes86 } from './east-shell.mjs';
 import { HALL, buildHall, buildInterior, createInteriorMaterials, pottedPlant } from './pavilion-hall.mjs';
 import { createCloudSea } from './cloud-sea.mjs';
 import { createSnowfall } from './snowfall.mjs';
 import { createSkyTransit } from './sky-transit.mjs';
-import { SKY_ENABLED, createSkyIsland } from './sky-island.mjs';
+import { SKY_ENABLED, skyIslandSteps } from './sky-island.mjs';
 import {
   loadFoliageMaps,
   createCardCluster,
@@ -101,7 +134,8 @@ import {
   setVineDrape,
   setVineSeason
 } from './vine-plant.mjs';
-import { createCliffSurface, planDrape, createDrapeTexture } from './vine-drape.mjs';
+import { createDrapeTexture } from './vine-drape.mjs';
+import { createCliffQueue } from './cliff-queue.mjs';
 import {
   configureCliffMaterial,
   configureTurfEdge,
@@ -214,7 +248,13 @@ export function* buildWorldSteps(
   const pondPreview =
     typeof location !== 'undefined' && new URLSearchParams(location.search).get('pond') === 'large';
   const scene = new THREE.Scene();
+  const book871 = entryTrace871().openWorld(scene);
+  // The root is always identity. Keep world updates enabled for descendants
+  // without marking every already-baked static matrix dirty each frame.
+  scene.matrixAutoUpdate = false;
   const route = topology(projects.length);
+  const alcove871 = !options.recordIslandSeeds && !displayPrototype && !pondPreview && HEIGHT_PREVIEW === 1
+    ? alcoveMode871('on') : 'off';
   // Islands, bridges and planting move only with the transition owners below.
   // Diagnostic display/tree variants keep their own instancing and rebuild instantly.
   const movable = !displayPrototype && !pineAsset && projects.length < MAX_OWNERS;
@@ -232,9 +272,11 @@ export function* buildWorldSteps(
     pavilionGroups = [],
     treeBounds = [],
     mainScreens = [];
+  const canvasJobs86 = [];
   const importedPine = pineAsset ? createImportedPine(pineAsset, resources) : null;
   if (importedPine) {
     scene.add(importedPine.object);
+    entryTrace871().trialBuilt();
     blockers.push(...(importedPine.collisionObjects || [importedPine.object]));
   }
   const economyExtras = [],
@@ -256,6 +298,7 @@ export function* buildWorldSteps(
     waterSurfaces = [],
     plantPlans = [],
     vinePlans = [],
+    cliffQueue = createCliffQueue(),
     acceptedPlants = [],
     rejectedPlants = [];
   let ordinaryLodDirty = true,
@@ -367,11 +410,13 @@ export function* buildWorldSteps(
   const waterTime = { value: 0 };
   palette.water.roughness = 0.4;
   const waterAppearance = configureWaterMaterial(palette.water, waterTime);
+  waterAppearance.setPondWinter87(options.winter);
   palette.water.forceSinglePass = true;
   palette.waterLight.forceSinglePass = true;
+  const breeze87 = createBreeze87(THREE);
   let effectTime = 0,
     lastEffectTime = null;
-  function updateWater(now, enabled) {
+  function updateWater(now, enabled, cpuWorkLevel=0, windOn87=true) {
     if (enabled && lastEffectTime !== null) effectTime += Math.min(1, (now - lastEffectTime) / 1000);
     lastEffectTime = now;
     waterTime.value = effectTime;
@@ -381,8 +426,10 @@ export function* buildWorldSteps(
     foliageTime.value = effectTime;
     backdrop.update(now, enabled);
     cloudSea.setTime(effectTime);
-    visitor.update(now, enabled);
+    visitor.update(now, enabled, cpuWorkLevel,!mediumDetail&&!ordinaryLodEconomy);
     engineeringDisplays.forEach(display => display.update(now, enabled));
+    breeze87.advance(now, enabled && windOn87);
+    return breeze87.uniform.value;
   }
   palette.brand = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, toneMapped: false });
   palette.starGold = new THREE.MeshBasicMaterial({ color: 0xffd94f, toneMapped: false });
@@ -391,8 +438,8 @@ export function* buildWorldSteps(
   palette.bridgeNeonBlue = new THREE.MeshBasicMaterial({ color: 0x6fb6ff, toneMapped: false });
   palette.bridgeNeonViolet = new THREE.MeshBasicMaterial({ color: 0xa487ff, toneMapped: false });
   // Realistic foliage: photo leaf, needle and blossom cards plus textured bark, all from local CC0 maps.
-  const foliageTime = { value: 0 },
-    foliageMaps = loadFoliageMaps(THREE, resources, onChange);
+  const foliageTime = { value: 0, air87: breeze87.uniform },
+    foliageMaps = loadFoliageMaps(THREE, resources, onChange, options.winter, options.prepareAtlas,book871);
   palette.leaves = createFoliageMaterial(THREE, {
     map: foliageMaps.leaves,
     time: foliageTime,
@@ -455,7 +502,7 @@ export function* buildWorldSteps(
   {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = ATLAS_SIZE;
-    paintTreeAtlas(paintContext(canvas));
+    if(!paintBaked('tree',canvas)) paintTreeAtlas(paintContext(canvas));
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
@@ -510,18 +557,19 @@ export function* buildWorldSteps(
       length = Math.hypot(spoke.x, spoke.z) || 1;
     return Math.atan2((spoke.x / length) * 2.8 - XMAS.at.x, (spoke.z / length) * 2.8 - XMAS.at.z);
   })();
-  const smallFir = createFirModel(THREE, SMALL_FIR),
-    smallFirLights = createFirLights(THREE, smallFir, SMALL_FIR.lights);
+  const smallKey='small',centralKey='central:'+xmasGate;
+  let smallCached=restoreComponent(THREE,smallKey),centralCached=restoreComponent(THREE,centralKey);
+  let smallFir,smallFirLights,centralFir,centralDecor;
+  if(smallCached){const g=smallCached.geometries;smallFir={needles:g.needles,trunk:g.trunk,twigs:g.twigs};smallFirLights={bulbs:g.bulbs,cord:g.cord,star:g.star};}else{smallFir=createFirModel(THREE,SMALL_FIR);smallFirLights=createFirLights(THREE,smallFir,SMALL_FIR.lights);const g={needles:smallFir.needles,trunk:smallFir.trunk,twigs:smallFir.twigs,bulbs:smallFirLights.bulbs,cord:smallFirLights.cord,star:smallFirLights.star};queueComponentSave(smallKey,g);}
   yield;
-  const centralFir = yield* firModelSteps(THREE, {
-    ...CENTRAL_FIR,
-    prune: { ...CENTRAL_FIR.prune, angle: xmasGate }
-  });
-  yield;
-  const centralFirLights = yield* firLightSteps(THREE, centralFir, CENTRAL_FIR.lights);
-  const centralDecor = yield* xmasDecorSteps(THREE, centralFir, centralFirLights, { gate: xmasGate });
-  centralFirLights.bulbs.dispose();
-  centralFirLights.cord.dispose();
+  if(centralCached){const g=centralCached.geometries;centralFir={needles:g.needles,trunk:g.trunk,twigs:g.twigs};centralDecor={bulbs:g.bulbs,cord:g.cord,ornaments:g.ornaments,star:g.star,...centralCached.meta};}else{
+    centralFir=yield* firModelSteps(THREE,{...CENTRAL_FIR,prune:{...CENTRAL_FIR.prune,angle:xmasGate}});
+    yield;
+    const centralFirLights=yield* firLightSteps(THREE,centralFir,CENTRAL_FIR.lights);
+    centralDecor=yield* xmasDecorSteps(THREE,centralFir,centralFirLights,{gate:xmasGate});
+    centralFirLights.bulbs.dispose();centralFirLights.cord.dispose();
+    const g={needles:centralFir.needles,trunk:centralFir.trunk,twigs:centralFir.twigs,bulbs:centralDecor.bulbs,cord:centralDecor.cord,ornaments:centralDecor.ornaments,star:centralDecor.star};const meta={economyIndex:centralDecor.economyIndex,starHeight:centralDecor.starHeight};queueComponentSave(centralKey,g,meta);
+  }
   Object.assign(geometries, {
     firNeedles: smallFir.needles,
     firTrunk: smallFir.trunk,
@@ -550,30 +598,37 @@ export function* buildWorldSteps(
   geometries.shrubCrown = bush.leaves;
   geometries.shrubTwig = bush.twigs;
   geometries.shrubCrownEconomy = bushLow.leaves;
-  geometries.shrubSnow = surfaceSnow(THREE, bush.twigs, -0.05, 0.006);
-  geometries.shrubSnowEconomy = geometries.shrubSnow;
+  geometries.shrubSnow = winterSpray(THREE,bush.branches);
+  geometries.shrubSnowEconomy = winterSpray(THREE,bush.branches,true);
   geometries.crownSnow = surfaceSnow(THREE, geometries.crown, 0.12, 0.025);
   // Only upward faces collect snow; the cap follows every bough, including its lip.
   geometries.firSnow = fir.snow;
   geometries.crownCentral.dispose();
+  const skipSprays871=THREE.REVISION==='186';
+  if(skipSprays871){for(let j=0;j<64;j++) Math.random();}else{
   const spray = createOrdinarySpray(THREE);
   geometries.treeCrown = spray.leaves;
   // Bare winter crowns fork up and out from the branch tip instead of a starburst of straight spokes.
   spray.twigs.dispose();
+  }
   geometries.treeSprig = createBareCrown(THREE);
+  if(skipSprays871){for(let j=0;j<56;j++) Math.random();}else{
   const centralSpray = createTreeSpray(THREE, false, true);
   geometries.crownCentral = centralSpray.leaves;
   geometries.treeSprigCentral = centralSpray.twigs;
+  }
   geometries.treeSnow = surfaceSnow(THREE, geometries.treeSprig, -0.05, 0.006);
+  if(skipSprays871){for(let j=0;j<120;j++) Math.random();}else{
   const economySpray = createOrdinarySpray(THREE, true);
   economySpray.twigs.dispose();
   geometries.treeCrownEconomy = economySpray.leaves;
   const centralEconomy = createTreeSpray(THREE, true, true);
   centralEconomy.twigs.dispose();
   geometries.crownCentralEconomy = centralEconomy.leaves;
+  }
   geometries.treeSnowEconomy = geometries.treeSnow;
   // Photo-card crowns replace the folded solid leaves at the same extents; far LOD keeps fewer, flat cards.
-  for (const key of [
+  for (const key of skipSprays871?['shrubCrown','shrubCrownEconomy','flower']:[
     'treeCrown',
     'treeCrownEconomy',
     'crownCentral',
@@ -629,6 +684,97 @@ export function* buildWorldSteps(
     columns: 2,
     seed: 14
   });
+  function shapeSprays871(g,central){
+    const p=g.attributes.position.array,stride=p.length/g.userData.cards;
+    if((stride!==18&&stride!==12)||!g.boundingBox||!g.boundingSphere)return;
+    const {min:lo,max:hi}=g.boundingBox,{center:c,radius}=g.boundingSphere;
+    const rr=radius*radius*.999999;
+    cards:for(let a=0;a<p.length;a+=stride){
+      // Preserve the exact support points used by collisions and culling.
+      for(let k=a+6;k<a+stride;k+=3){
+        const x=p[k],y=p[k+1],z=p[k+2];
+        if(x===lo.x||x===hi.x||y===lo.y||y===hi.y||z===lo.z||z===hi.z||
+          (x-c.x)**2+(y-c.y)**2+(z-c.z)**2>=rr)continue cards;
+      }
+      const b=a+stride-6;
+      const k=p[b]*p[b]+p[b+1]*p[b+1]+p[b+2]*p[b+2] > p[b+3]*p[b+3]+p[b+4]*p[b+4]+p[b+5]*p[b+5] ? b : b+3;
+      let x=p[k],y=p[k+1],z=p[k+2];
+      const radius871=Math.sqrt(Math.max(1e-8,x*x+y*y+z*z)),inv=1/radius871;
+      x*=inv;y*=inv;z*=inv;
+      const exposure=central
+        ? .19-.55*x+.54*(x*x-3*z*z)*x-.26*y+2.4*(radius871-.97)
+        : .06+.24*x-.50*(3*x*x-z*z)*z+.30*z+.2*y+3.6*(radius871-1.01);
+      const t=Math.max(0,Math.min(1,exposure)),cut=.18*t*t*(3-2*t);
+      if(cut<.002)continue;
+      for(let row=b;row>a;row-=6){
+        const amount=cut*((row-a)/6);
+        for(let axis=0;axis<3;axis++){
+          const k=row+axis,l=p[k-6],r=p[k-3],inset=.13*(r-l);
+          p[k]+=amount*(l+inset-p[k]);
+          p[k+3]+=amount*(r-inset-p[k+3]);
+        }
+      }
+    }
+  }
+  shapeSprays871(geometries.treeCrown,false);
+  shapeSprays871(geometries.treeCrownEconomy,false);
+  shapeSprays871(geometries.crownCentral,true);
+  shapeSprays871(geometries.crownCentralEconomy,true);
+  function fan872(g,old){
+    const p=g.attributes.position.array,n=g.attributes.normal.array;
+    const step=p.length/g.userData.cards,box=g.boundingBox,ball=g.boundingSphere;
+    if((step!==18&&step!==12)||!box||!ball||n.length!==p.length)return;
+    const lo=[box.min.x,box.min.y,box.min.z],hi=[box.max.x,box.max.y,box.max.z];
+    const c=ball.center,outer=ball.radius*ball.radius*.999999,delta=new Float64Array(18);
+    cards:for(let a=0;a<p.length;a+=step){
+      const end=a+step-6;
+      const x=(p[end]+p[end+3])*.5,y=(p[end+1]+p[end+4])*.5,z=(p[end+2]+p[end+5])*.5;
+      const dx=x-(p[a]+p[a+3])*.5,dy=y-(p[a+1]+p[a+4])*.5,dz=z-(p[a+2]+p[a+5])*.5;
+      const length=Math.sqrt(dx*dx+dy*dy+dz*dz),h=Math.sqrt(x*x+z*z);
+      if(!(length>.08&&h>.065))continue;
+      // Neighbouring tips grow in the same direction, into unequal lobes.
+      // Both LODs read the same field. The existing stem row never moves.
+      const u=x/h,v=z/h,lobe=u*(u*u-3*v*v),fork=v*(3*u*u-v*v);
+      const turn=(.28*fork+.077*u-.045*v)*(old?1:.9);
+      const rise=(old? .14:.17)*lobe+.09*u*v+.03*u-.024;
+      const twist=.18*(v-.62*lobe);
+      const ax=dx/length,ay=dy/length,az=dz/length;
+      for(let row=6;row<step;row+=6){
+        const j=a+row,t=row/(step-6),q=t===1?1:.37;
+        const sx=(p[j+3]-p[j])*.5,sy=(p[j+4]-p[j+1])*.5,sz=(p[j+5]-p[j+2])*.5;
+        const sn=Math.sin(twist*t),cs=1-Math.cos(twist*t),dot=ax*sx+ay*sy+az*sz;
+        // Rotate each half-width about the stem axis, maintaining the UV span.
+        const tx=sn*(ay*sz-az*sy)+cs*(dot*ax-sx);
+        const ty=sn*(az*sx-ax*sz)+cs*(dot*ay-sy);
+        const tz=sn*(ax*sy-ay*sx)+cs*(dot*az-sz);
+        const mx=turn*v*length*q,my=length*(rise*q+(t===1?0:.048)),mz=-turn*u*length*q;
+        delta[row]=mx-tx;delta[row+1]=my-ty;delta[row+2]=mz-tz;
+        delta[row+3]=mx+tx;delta[row+4]=my+ty;delta[row+5]=mz+tz;
+      }
+      // Reject the whole card if either bounds support would be disturbed.
+      for(let r=6;r<step;r+=3){
+        let before=0,after=0;
+        for(let k=0;k<3;k++){
+          const b=p[a+r+k],d=b+delta[r+k],o=k===0?c.x:k===1?c.y:c.z;
+          if(b===lo[k]||b===hi[k]||d<=lo[k]+1e-6||d>=hi[k]-1e-6)continue cards;
+          before+=(b-o)*(b-o);after+=(d-o)*(d-o);
+        }
+        if(before>=outer||after>=outer)continue cards;
+      }
+      for(let r=6;r<step;r+=3){
+        const j=a+r;
+        p[j]+=delta[r];p[j+1]+=delta[r+1];p[j+2]+=delta[r+2];
+        // Preserve the outward lighting model, transporting normals with the tip.
+        const nx=n[j]+delta[r]*.84,ny=n[j+1]+delta[r+1]*1.08,nz=n[j+2]+delta[r+2]*.84;
+        const mul=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+        n[j]=nx*mul;n[j+1]=ny*mul;n[j+2]=nz*mul;
+      }
+    }
+  }
+  fan872(geometries.treeCrown,false);
+  fan872(geometries.treeCrownEconomy,false);
+  fan872(geometries.crownCentral,true);
+  fan872(geometries.crownCentralEconomy,true);
   snowFromNormals(THREE, geometries.crownCentral, 0);
   snowFromNormals(THREE, geometries.crownCentralEconomy, 0);
   yield;
@@ -678,7 +824,7 @@ export function* buildWorldSteps(
   geometries.cypress = createCypressColumn(THREE, { seed: 31 });
   geometries.bole = createCypressBole(THREE);
   // Cypress cards share the needle snow shader: a light dusting where their normals face up.
-  snowFromNormals(THREE, geometries.cypress, 0.7);
+  snowFromNormals(THREE, geometries.cypress, 0.7, 'cypress');
   // Scots pine crown cushion: short needle brushes, tips turned up, in a flat dome at a limb tip;
   // snow settles on its top.
   geometries.pineCrown = createCardCluster(THREE, {
@@ -696,7 +842,7 @@ export function* buildWorldSteps(
     seed: 41,
     shade: [0.45, 1]
   });
-  snowFromNormals(THREE, geometries.pineCrown, 0.85);
+  snowFromNormals(THREE, geometries.pineCrown, 0.85, 'pine');
   geometries.groundFern = createCardCluster(THREE, {
     cards: 10,
     radius: 0.22,
@@ -779,7 +925,100 @@ export function* buildWorldSteps(
     perRadius: 2.6,
     min: 8
   };
-  geometries.vine = createHangingVine(THREE, { strands: VINES.strands, seed: 23 });
+  // ivy871:begin
+function ivyRim871(x,z,r,stretch,profile,rotation,contour){
+  // Match the 26 turf vertices with the island rotation and anisotropic scale.
+  const rim=new Float64Array(52),c=Math.cos(rotation),s=Math.sin(rotation);
+  for(let j=0;j<26;j++){
+    const a=(j/26)*Math.PI*2,d=r*.99*contour(a,profile);
+    const u=Math.sin(a)*d*stretch,v=Math.cos(a)*d/stretch;
+    rim[j*2]=x+c*u+s*v;
+    rim[j*2+1]=z-s*u+c*v;
+  }
+  return rim;
+}
+function ivyHeads871(g){
+  const {position:p,vineNode:n,vineSway:a,vineStrand:id}=g.attributes;
+  // The two 6-vertex decorations are last. Read the 5 stem ends and the
+  // centre of each of the 8 upper leaf cards. Do not trim transparent corners.
+  const heads=[],end=p.count-12;
+  for(let i=0;i<end;i+=2){
+    const s=id.getX(i);
+    if(!heads[s])heads[s]={xl:p.getX(i),xr:p.getX(i+1),z:p.getZ(i),cards:[]};
+    else if(a.getX(i)===0&&n.getY(i)<0&&n.getY(i)>-.04){
+      heads[s].cards.push({x:n.getX(i),z:n.getZ(i),y:n.getY(i),rise:Math.abs(p.getY(i)-n.getY(i))});
+    }
+  }
+  const root={x:n.getX(end),z:n.getZ(end),y:n.getY(end),rise:0};
+  const tuft={x:n.getX(end+6),z:n.getZ(end+6),y:n.getY(end+6),rise:0};
+  heads[0].cards.push(root,tuft);
+  if(heads.length!==5)return null;
+  const slots=[];
+  for(let s=0;s<heads.length;s++){
+    const h=heads[s];
+    slots.push({s,x:h.xl,z:h.z},{s,x:h.xr,z:h.z});
+    for(const e of h.cards){e.s=s;slots.push(e)}
+  }
+  return slots.length===20?slots:null;
+}
+function ivySeat871(panel,heads,values,start){
+  const rim=panel.rim871;
+  if(!rim||!panel.drape)return;
+  const {x,z,yaw,width,length}=panel,w=Math.abs(width),c=Math.cos(yaw),s=Math.sin(yaw);
+  // Intersect each anchor along the strand Z axis with the actual lip.
+  // The X bound covers all heads even on a mirrored maximum-width curtain.
+  let dx=rim[50]-x,dz=rim[51]-z;
+  let u=c*dx-s*dz,v=s*dx+c*dz;
+  for(let j=0;j<52;j+=2){
+    dx=rim[j]-x;dz=rim[j+1]-z;
+    const q=c*dx-s*dz,r=s*dx+c*dz;
+    if(q>u&&u<.55&&q>-.55&&Math.max(v,r)>-1.25){
+      const m=(r-v)/(q-u);
+      for(const h of heads){
+        const pos=h.x*width;
+        if(pos<u||pos>=q)continue;
+        const at=start+13*h.s;
+        const inner=v+(pos-u)*m-h.z*w;
+        let f=0;
+        if(h.rise!==undefined){
+          // Blend of knot 2 at the lower corner. One corner of a tilted
+          // card, both corners of a horizontal decoration, share this drop.
+          const depth=(h.rise-h.y*length*.25)*w;
+          if(depth>=7.5/36)continue;
+          if(depth>7.5/144)f=(Math.sqrt(depth*19.2)-1)*(h.rise===0?1:.5);
+        }
+        const delta=inner-values[at+2]*f;
+        if(delta<0){
+          // 8 mm inside measured along Z. Keep both DRAPE slope limits
+          // (1.5 per metre plus .1), with knots 2..12 untouched.
+          const shift=(delta-.008)/(1-f);
+          const limit=values[at+2]-.334375;
+          const t=Math.max(limit,shift);
+          if(t<values[at+1])values[at+1]=t;
+          const t0=shift<limit?limit+Math.max(-.178125,2*(shift-limit)*(1-f)):t;
+          if(t0<values[at])values[at]=t0;
+        }
+      }
+    }
+    u=q;v=r;
+  }
+}
+function ivyTexture871(THREE,extras,heads,createDrapeTexture){
+  if(!heads)return createDrapeTexture(THREE,extras);
+  // The cache and worker arrays remain authoritative. Only adjust the copy
+  // owned by this texture, after fall rejection, in the actual bucket order.
+  const drape=createDrapeTexture(THREE,extras.map(v=>v?.drape));
+  if(drape.width===65){
+    for(let i=0;i<extras.length;i++){
+      if(extras[i])ivySeat871(extras[i],heads,drape.data,i*drape.width);
+    }
+  }
+  return drape;
+}
+  // ivy871:end
+  const ivyStem871=true,ivyRimOn871=true;
+  geometries.vine = createHangingVine(THREE, { strands: VINES.strands, seed: 23, seatLip871: ivyStem871 });
+  const ivySlots871=ivyRimOn871?ivyHeads871(geometries.vine):null;
   geometries.vineLite = createHangingVine(THREE, { strands: VINES.strands, seed: 23, lite: true });
   // A weeping birch twig is a narrow bundle of the same strands: every top lies on its limb's wood (at: share of the
   // limb's length where it hangs). It hangs free, so it carries no cliff drape.
@@ -854,7 +1093,9 @@ export function* buildWorldSteps(
     if (lawnPicture?.document !== document) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 512;
-      paintGrassTexture(paintContext(canvas), 512);
+      paintWhenBuilt(() => {
+        if (!paintBaked('grass', canvas)) paintGrassTexture(paintContext(canvas), 512);
+      });
       lawnPicture = { document, canvas };
     }
     const texture = new THREE.CanvasTexture(lawnPicture.canvas);
@@ -874,15 +1115,15 @@ export function* buildWorldSteps(
   palette.roof.map = stoneTexture('#b5b5c3');
   yield;
   palette.bridgeDeck = createGraniteBridgeMaterial(THREE, document, resources);
-  // Owner, round 4: the granite still showed through the stair slabs in a sawtooth on the owner's computer, though
-  // the slabs stand 4-35 cm above it. The deck yields in depth by a few steps of whatever depth buffer the GPU gives
-  // (the offset scales with its precision), so stair slabs, path tiles and lines over the deck always win.
+  // Keep a small, constant tie-breaker for nearly coplanar surfaces. A slope
+  // bias of one in opposite directions shifts the snow and deck by up to two
+  // pixel footprints at oblique angles. It can exceed their 6.5–8 cm clearance
+  // at the junction and put a strip of snow across the paved bridge.
+  // The centre strip is already omitted under stairs by continuousDeck.
   palette.bridgeDeck.polygonOffset = true;
-  palette.bridgeDeck.polygonOffsetFactor = 1;
-  palette.bridgeDeck.polygonOffsetUnits = 4;
-  // Snow lies on things (island tops, twigs, roofs), often exactly in their plane: always drawn in front of them
-  // (round 5, scripts/zfight-audit.mjs: the winter cover flickered against the ground from above).
-  Object.assign(palette.snow, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  palette.bridgeDeck.polygonOffsetFactor = 0;
+  palette.bridgeDeck.polygonOffsetUnits = 1;
+  Object.assign(palette.snow, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 });
   // The stair risers: the deck's granite a shade darker, so each step reads in flat daylight.
   palette.stairRiser = palette.bridgeDeck.clone();
   palette.stairRiser.color.multiplyScalar(0.8);
@@ -890,7 +1131,7 @@ export function* buildWorldSteps(
   const setCliffSeason = configureCliffMaterial(palette.rock, palette.ground.color, { soil: true });
   palette.boulder = new THREE.MeshStandardMaterial({ color: 0x7d7682, roughness: 0.9, vertexColors: true });
   resources.add(palette.boulder);
-  const setBoulderSeason = configureCliffMaterial(palette.boulder, palette.ground.color, { moss: 0.4 });
+  const setBoulderSeason = configureCliffMaterial(palette.boulder, palette.ground.color, { moss: 0.4, snow: palette.snow.color });
   // Bridge parts get their own material copies: only they carry the reveal discard.
   // Shared colours and maps stay linked; changing scalars are copied before each render.
   const bridgeMaterials = new Map();
@@ -977,7 +1218,7 @@ export function* buildWorldSteps(
     return object;
   }
   function line(points, material, radius = 0.05, parent = scene, closed = false, segments) {
-    const curve = new THREE.CatmullRomCurve3(points.map(V), closed);
+    const curve = gardenArc(THREE, new THREE.CatmullRomCurve3(points.map(V), closed));
     return mesh(
       new THREE.TubeGeometry(
         curve,
@@ -1103,8 +1344,32 @@ export function* buildWorldSteps(
   const spokeLength = Math.hypot(route.spoke(1).x, route.spoke(1).z);
   if (route.count)
     for (let r = 6.1; r < spokeLength - 2.6; r += 0.35) groundRoute.push(route.spoke(r / spokeLength));
+  // The route is fixed while the world is built. Test only cells that can
+  // reach the query circle. Keep the original distance test at the boundary.
+  const walkCells = new Map(), walkCellSize = 6;
+  for (const p of groundRoute) {
+    const ix = Math.floor(p.x / walkCellSize), iz = Math.floor(p.z / walkCellSize);
+    let column = walkCells.get(ix);
+    if (!column) walkCells.set(ix, (column = new Map()));
+    let cell = column.get(iz);
+    if (!cell) column.set(iz, (cell = []));
+    cell.push(p);
+  }
   function clearOfWalkway(x, z, margin = 2.95) {
-    return !groundRoute.some(p => Math.hypot(p.x - x, p.z - z) < margin);
+    const mx = Math.floor((x + margin) / walkCellSize), mz = Math.floor((z + margin) / walkCellSize);
+    for (let ix = Math.floor((x - margin) / walkCellSize); ix <= mx; ix++) {
+      const column = walkCells.get(ix);
+      if (!column) continue;
+      for (let iz = Math.floor((z - margin) / walkCellSize); iz <= mz; iz++) {
+        const cell = column.get(iz);
+        if (!cell) continue;
+        for (const p of cell) {
+          const dx = p.x - x, dz = p.z - z;
+          if (Math.abs(dx) < margin && Math.abs(dz) < margin && Math.hypot(dx, dz) < margin) return false;
+        }
+      }
+    }
+    return true;
   }
   const contour = (angle, profile = 0) =>
     1 +
@@ -1121,7 +1386,7 @@ export function* buildWorldSteps(
     return geometry;
   }
   function rockGeometry(radius, depth, offset, profile = 0) {
-    return createBasaltGeometry(THREE, radius, depth, offset, profile, contour, random);
+    return cachedRock(THREE,radius,depth,offset,profile,contour,random,createBasaltGeometry);
   }
   // Baking the lawn: the turf slabs keep their cut-edge depth, and every other lawn piece merges with them as plain
   // lawn (depth 0).
@@ -1161,9 +1426,17 @@ export function* buildWorldSteps(
   // Deterministic (never the scenery RNG); planned here, emitted by emitVines once every fall is known. The cliff
   // tapers in under the lip, so each strand is laid along the rock (vine-drape.mjs) and the curtain stops where
   // the rock turns into an underside.
+  let scenicVineBase;
   function hangVines(x, z, radius, depth, y, stretch, profile, rotation, cliff) {
+    const rim871=ivySlots871?ivyRim871(x,z,radius,stretch,profile,rotation,contour):null;
+    const cached=cachedVines(x,z,radius,depth,scenicVineBase ?? y,stretch,profile,rotation,cliff,currentOwner,currentConnective);
+    if(cached){
+      if(scenicVineBase!==undefined)for(const panel of cached)panel.y=y;
+      if(rim871)for(const panel of cached)panel.rim871=rim871;
+      vinePlans.push(...cached);return;
+    }
     const count = Math.max(VINES.min, Math.round(radius * VINES.perRadius)),
-      surface = createCliffSurface(cliff);
+      first = vinePlans.length;
     for (let j = 0; j < count; j++) {
       const hash = k => Math.abs(Math.sin(x * 12.9898 + z * 78.233 + j * 37.719 + k * 5.13) * 43758.5453) % 1,
         h = hash(0),
@@ -1180,34 +1453,23 @@ export function* buildWorldSteps(
         width = (0.92 + 0.22 * h) * (g > 0.5 ? -1 : 1),
         yaw = heading + (h - 0.5) * 0.35,
         // From short tufts to long trails; even scale only (the lead strand is built 4 m long).
-        fit = planDrape({
-          surface,
-          frame: { x, z, rotation, stretch },
-          origin: { x: px, z: pz },
-          yaw,
-          width,
-          length: Math.min(depth * 0.6, 1.5 + 4.4 * g),
-          paths: geometries.vine.userData.strandPaths
-        });
+        length = Math.min(depth * 0.6, 1.5 + 4.4 * g);
       vinePlans.push({
-        x: px,
-        y,
-        z: pz,
-        yaw,
-        width,
-        length: fit.length,
-        drape: fit.offsets,
-        owner: currentOwner,
-        connective: currentConnective
+        x: px, y, z: pz, yaw, width, length,
+        rim871,
+        drape: null, owner: currentOwner, connective: currentConnective
       });
     }
+    cliffQueue.queue(cliff, { x, z, rotation, stretch }, geometries.vine.userData.strandPaths,
+      vinePlans.slice(first));
   }
   // No strand hangs within reach of a fall's curtain, so the water never pours through the ivy.
   function emitVines() {
+    cliffQueue.finish();
     const owner = currentOwner,
       connective = currentConnective;
     for (const v of vinePlans) {
-      if (waterZones.some(w => Math.hypot(v.x - w.lip.x, v.z - w.lip.z) < w.width + 1.3)) continue;
+      if (waterZones.some(w => Math.hypot(v.x - w.lip.x, v.z - w.lip.z) < w.reservedWidth + 1.3)) continue;
       currentOwner = v.owner;
       currentConnective = v.connective;
       // Width scale (mirrored on half the curtains for variety) and strand length on y; the shader keeps
@@ -1220,7 +1482,7 @@ export function* buildWorldSteps(
         { y: v.yaw },
         false,
         undefined,
-        v.drape
+        ivySlots871 && v.drape ? v : v.drape
       );
     }
     currentOwner = owner;
@@ -1270,7 +1532,7 @@ export function* buildWorldSteps(
           : part.position;
       batch(
         part.kind,
-        part.kind === 'shrubCrown' ? 'shrubFoliage' : part.material,
+        part.kind === 'shrubCrown' ? 'shrubFoliage' : part.kind === 'shrubSnow' ? 'treeAtlas' : part.material,
         position,
         part.scale,
         part.rotation,
@@ -1416,7 +1678,7 @@ export function* buildWorldSteps(
             tipRadius: LIMB.twigTip * size,
             sides: detail.twig,
             segments: 2,
-            seed: u * 7
+            seed: u * 7, habit872: currentScenic ? null : kind
           }).geometry,
           woodMaterial
         );
@@ -1507,6 +1769,7 @@ export function* buildWorldSteps(
           rotation = { x: 0.1 * Math.cos(phase), y: phase * 0.83, z: 0.08 * Math.sin(phase * 1.3) };
         twig(wood, u, position, true);
         batch('crownCentral', 'treeAtlas', position, scale, rotation, 'summer');
+        snowfall.oakSite87(position);
         for (const k of [0, 1])
           batch(
             'mote',
@@ -1762,8 +2025,11 @@ export function* buildWorldSteps(
   }
   // The rim stones and outlet boulders a pond places for itself; every other boulder keeps out of the water.
   const pondStones = new Set();
+  const pondBases86 = new Map();
   function markPondStone() {
-    pondStones.add(buckets.get('boulder:boulder:false')?.transforms.at(-1));
+    const stone86 = buckets.get('boulder:boulder:false')?.transforms.at(-1);
+    pondStones.add(stone86);
+    if (stone86) pondBases86.set(stone86, waterZones.at(-1)?.base);
   }
   // Audit-only: every stone a pond placed for itself, in world space (position and radii).
   const pondStoneList = () =>
@@ -1843,7 +2109,8 @@ export function* buildWorldSteps(
     onIsland
   });
   yield;
-  const backdrop = createBackdrop(THREE, scene, resources, random, palette.rock),
+  let finishRanges;
+  const backdrop = createBackdrop(THREE, scene, resources, random, palette.rock, job => { finishRanges = job; }),
     { sky, skyMaterial } = backdrop;
   yield;
   // The cloud sea follows every backdrop light change (time of day, light fades).
@@ -2027,12 +2294,19 @@ export function* buildWorldSteps(
     const a = (i / 21) * Math.PI * 2 + 0.12,
       layer = i % 3,
       r = [82, 119, 156][layer] + random() * 13 + scenicPush,
-      y = [-7, 5, -12][layer] + random() * 9;
+      initialY = [-7, 5, -12][layer] + random() * 9,
+      form = layer === 1 && i !== 10 ? scenicForms[i] : null,
+      y = form ? Math.max(-5, Math.min(13.9, initialY + form[0])) : initialY;
     const x = Math.sin(a) * r,
       z = Math.cos(a) * r,
       size = [5.7, 8.6, 5.4][layer] + random() * 2.4,
       stretch = [0.72, 1.32, 0.9, 1.12][i % 4];
-    island(x, z, size, size * ([1.15, 1.85, 2.3, 0.95][i % 4] + random() * 0.25), y, stretch, i, a);
+    if(form)scenicVineBase=initialY;
+    const islet = island(x, z, size, size * ([1.15, 1.85, 2.3, 0.95][i % 4] + random() * 0.25), y, stretch, i, a, [], i % 3 !== 1);
+    if(form){
+      scenicVineBase=undefined;
+      scenicUnderside(islet.cliff.geometry,form,g=>updateScenicNormals(THREE,g));
+    }
     // The rock and its vines, then the rest: one island in one step was up to 20 ms of a rearrangement (round 21).
     yield;
     for (let j = 0; j < 5; j++) {
@@ -2058,20 +2332,27 @@ export function* buildWorldSteps(
         [0.25, 0.24, false]
       ])
         plant(x + size * dx, z + size * dz, 0.6 + size * 0.04, y, red);
-    const localAngle = Math.PI + 0.24,
+    const inlet872=alcove871==="on"?springs872[i]:null;
+    const localAngle = inlet872?inlet872[0]*Math.PI/180:Math.PI+.24,
       edge = size * contour(localAngle, i) * 1.04,
       lx = Math.sin(localAngle) * edge * stretch,
       lz = (Math.cos(localAngle) * edge) / stretch;
-    if (i % 3 !== 1)
+    if (i % 3 !== 1){
+      let outAngle=localAngle;
+      if(inlet872){
+        const lo=localAngle-.09,hi=localAngle+.09,p=contour(lo,i),q=contour(hi,i);
+        outAngle=Math.atan2((p*Math.cos(lo)-q*Math.cos(hi))/stretch,(q*Math.sin(hi)-p*Math.sin(lo))*stretch);
+      }
       waterfall(
         x + Math.cos(a) * lx + Math.sin(a) * lz,
         z - Math.sin(a) * lx + Math.cos(a) * lz,
         y,
-        a + localAngle,
+        a + outAngle,
         1.5 + size * 0.22,
         size * 3.3,
-        Math.min(2.4, size * 0.4)
+        Math.min(2.4, size * 0.4), inlet872?basinBySize872(...inlet872.slice(1)):null
       );
+    }
     for (let j = 0; j < 3; j++) {
       const q = a + j * 2.1,
         p = { x: x + Math.sin(q) * size * 0.55, y: y + 0.35, z: z + Math.cos(q) * size * 0.52 };
@@ -2092,7 +2373,7 @@ export function* buildWorldSteps(
   currentScenic = false;
   yield;
 
-  island(0, 0, 7.8, 13.6);
+  island(0, 0, 7.8, 13.6, 0, 1, 0, 0, [], true);
   tree(0, 0, 1.6, true);
   // Two grounded garden lamps light the portal approach and the central planting.
   for (const [x, z] of [
@@ -2134,7 +2415,9 @@ export function* buildWorldSteps(
     });
     [look.decor, look.star, look.rays, look.glow].forEach(material => resources.add(material));
     const [, , star, rays, glow] = [
-      mesh(geometries.centralFirBulbs, palette.firLights),
+      // Share the instanced bulb program used by the smaller firs. The
+      // identity transform leaves the central tree and its draw range intact.
+      bakedInstance(geometries.centralFirBulbs, palette.firLights),
       mesh(geometries.centralFirDecor, look.decor),
       mesh(geometries.centralFirStar, look.star),
       mesh(new THREE.PlaneGeometry(XMAS.star.rays, XMAS.star.rays), look.rays),
@@ -2547,7 +2830,8 @@ export function* buildWorldSteps(
         stretch,
         style,
         a,
-        greenhouses.has(i) ? [] : Object.values(sites).map(([sx, sz]) => ({ x: sx, z: sz, r: PLATFORM.base }))
+        greenhouses.has(i) ? [] : Object.values(sites).map(([sx, sz]) => ({ x: sx, z: sz, r: PLATFORM.base })),
+        true
       );
     platformSites[i] = sites;
     land.slot = i;
@@ -2585,12 +2869,18 @@ export function* buildWorldSteps(
     }
     // Join the pavilion to the exact sampled outer edge of the ring, with one top surface.
     // A closed ring wraps the sample index; open arcs and single islands sample the slot ring as it is.
+    // The 25 landing columns use the same neighbouring bridge samples in
+    // 24 search iterations. The vertex depends only on the integer station.
+    // Share it during this landing's construction, including open ends.
+    const edgeSamples = new Map();
     const outerEdge = p => {
       const n = route.count * 100,
         j = Math.floor(p * 100),
         t = p * 100 - j;
       const vertex = k => {
         if (route.closed) k = (k + n) % n;
+        const cached = edgeSamples.get(k);
+        if (cached) return cached;
         const q = V(route.point(k / 100, 0, 0.1)),
           before = V(route.point((route.closed ? Math.max(0, k - 1) : k - 1) / 100, 0, 0.1)),
           after = V(route.point((route.closed ? Math.min(n, k + 1) : k + 1) / 100, 0, 0.1)),
@@ -2599,9 +2889,10 @@ export function* buildWorldSteps(
           tangent = after.sub(before).setY(0).normalize();
         q.x -= (tangent.z * bridgeWidth) / 2;
         q.z += (tangent.x * bridgeWidth) / 2;
+        edgeSamples.set(k, q);
         return q;
       };
-      return vertex(j).lerp(vertex(j + 1), t);
+      return vertex(j).clone().lerp(vertex(j + 1), t);
     };
     const local = p => {
       const dx = p.x - group.position.x,
@@ -2668,6 +2959,7 @@ export function* buildWorldSteps(
           invalidate: onChange,
           isDisposed: () => disposed,
           status: mediaStatus,
+          canvasJobs86,
           exhibit: true,
           focusWidth: options.screenWidth
         }),
@@ -2685,19 +2977,21 @@ export function* buildWorldSteps(
           invalidate: onChange,
           isDisposed: () => disposed,
           status: mediaStatus,
+          canvasJobs86,
           focusWidth: options.screenWidth
         }),
         screenMaterial = contentLevel(new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
       resources.add(screenMaterial);
       glassMaterials ??= createGlassMaterials(THREE, resources);
       interiorMaterials ??= createInteriorMaterials(THREE, resources);
-      greenhouseMaterials ??= createGreenhouseMaterials(THREE, resources);
+      greenhouseMaterials ??= createGreenhouseMaterials(THREE, resources, projects.length);
       eastMaterials ??= { ...createEastMaterials(THREE, resources), snow: palette.snow };
       if (!hallLight) {
         hallLight = new THREE.MeshBasicMaterial({ color: '#ffd8a8', toneMapped: false });
         resources.add(hallLight);
       }
       const houseOptions = {
+        canvasJobs86,
         owner: currentOwner,
         group,
         mesh,
@@ -2732,7 +3026,7 @@ export function* buildWorldSteps(
       // `planned` lets the stone gallery stand on any project the building plan gave it.
       const house = stoneGalleries.has(i)
         ? buildStoneGallery(THREE, { ...houseOptions, planned: true })
-        : buildGreenhouse(THREE, houseOptions);
+        : (yield* greenhouseSteps(THREE, houseOptions));
       pickable.push({ object: house.screen, kind: 'project', index: i });
       mainScreens.push({ screen: house.screen, material: screenMaterial, texture });
       pickable.push({ object: house.open, kind: 'open', index: i });
@@ -2826,6 +3120,7 @@ export function* buildWorldSteps(
           invalidate: onChange,
           isDisposed: () => disposed,
           status: mediaStatus,
+          canvasJobs86,
           focusWidth: options.screenWidth
         }),
         screenMaterial = contentLevel(new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
@@ -3033,6 +3328,9 @@ export function* buildWorldSteps(
           cz + Math.sin((k / 24) * Math.PI * 2) * r
         ]),
       pondSite = pickPondSite({
+        bay872: alcove871 === "on" && greenhouses.has(i) && !stoneGalleries.has(i) ? identity.seed : null,
+        alcove871: alcove871 !== "off" && greenhouses.has(i) && !stoneGalleries.has(i)
+          ? alcoveLevel871(alcove871, identity.seed, style, buildingPlan[i]?.variant) : 0,
         contour,
         radius,
         stretch,
@@ -3233,7 +3531,7 @@ export function* buildWorldSteps(
     const sideDeck = mesh(deckGeometry, palette.path, group);
     floors.push(sideDeck);
     const waterPos = side(pondSite.x, pondSite.z);
-    waterfall(waterPos.x, waterPos.z, base, a + pondSite.angle, 2.9, depth + 6, 2.7);
+    waterfall(waterPos.x, waterPos.z, base, a + pondSite.angle, 2.9, depth + 6, 2.7, pondSite.basin872);
     // The left stone lantern keeps clear of the rear pillar's base (it sat 2 cm into it).
     for (const [dx, dz] of [
       [-4.15, 1.0],
@@ -3264,6 +3562,8 @@ export function* buildWorldSteps(
 
   yield;
   // Tall-islands preview only: water lifts and a zipline (sky-transit.mjs).
+  releaseRoofRecipes86(eastMaterials);
+  const panelsRun871=createPanelRun871(THREE,scene,resources,mainScreens,zoneBoards,greenhouseParts,'on');
   const skyTransit =
     HEIGHT_PREVIEW > 1
       ? createSkyTransit(THREE, {
@@ -3281,7 +3581,7 @@ export function* buildWorldSteps(
   yield;
   // Observatory and balloon station: one island high above the garden (sky-island.mjs); ?sky=off leaves it out.
   const skyIsland = SKY_ENABLED
-    ? createSkyIsland(THREE, {
+    ? (yield* skyIslandSteps(THREE, {
         island,
         mesh,
         line,
@@ -3292,20 +3592,53 @@ export function* buildWorldSteps(
         pickable,
         labels,
         camera: { x: 2.15, z: 2.65 }
-      })
+      }))
     : null;
   yield;
+  finishRanges?.();
   scene.updateMatrixWorld(true);
+// Cache the actual horizontal cap triangles of each terrain mesh. Vertical probes at
+// startup need only test the planar triangles; fall back to the original ray at boundaries.
+const topCaps = new WeakMap();
+function capContains(land, x, z) {
+  let cap = topCaps.get(land.top);
+  if (!cap) {
+    const mesh = land.top, geo = mesh.geometry, pos = geo.attributes.position, idx = geo.index;
+    const v = new THREE.Vector3(), pts = [], tris = [];
+    const height = land.y + 0.2;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      pts.push(Math.abs(v.y-height)<1e-5 ? [v.x,v.y,v.z] : null);
+    }
+    for (let i = 0; i < (idx?.count || pos.count); i += 3) {
+      const a = pts[idx ? idx.getX(i) : i], b = pts[idx ? idx.getX(i+1) : i+1], c = pts[idx ? idx.getX(i+2) : i+2];
+      if (a&&b&&c) {
+        const area=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]);
+        if (Math.abs(area)>1e-10) tris.push([a,b,c,Math.min(a[0],b[0],c[0]),Math.max(a[0],b[0],c[0]),Math.min(a[2],b[2],c[2]),Math.max(a[2],b[2],c[2])]);
+      }
+    }
+    cap=indexCap86(tris);topCaps.set(mesh,cap);
+  }
+  const eps=1e-7;
+  if(x<cap.x0 || x>cap.x1 || z<cap.z0 || z>cap.z1) return false;
+  const row=cap.rows&&Number.isFinite(z) ? cap.rows[Math.min(11,Math.floor((z-cap.z0)*cap.scale))] : cap.tris;
+  for(let i=0;i<row.length;++i) {
+    const t=row[i];
+    if(x<t[3]-eps || x>t[4]+eps || z<t[5]-eps || z>t[6]+eps) continue;
+    const a=t[0],b=t[1],c=t[2];
+    const e0=(x-b[0])*(a[2]-b[2])-(a[0]-b[0])*(z-b[2]);
+    const e1=(x-c[0])*(b[2]-c[2])-(b[0]-c[0])*(z-c[2]);
+    const e2=(x-a[0])*(c[2]-a[2])-(c[0]-a[0])*(z-a[2]);
+    if (!((e0<-eps||e1<-eps||e2<-eps)&&(e0>eps||e1>eps||e2>eps))) return true;
+  }
+  return false;
+}
   const bridgeLandings = [],
     bearingRay = new THREE.Raycaster();
   projects.forEach((_, i) => {
     const land = islandSurfaces.find(l => l.slot === i);
     if (!land) return;
-    const supports = q => {
-      bearingRay.set(new THREE.Vector3(q.x, land.y + 5, q.z), new THREE.Vector3(0, -1, 0));
-      const hit = bearingRay.intersectObject(land.top, false)[0];
-      return !!hit && Math.abs(hit.point.y - land.y - 0.2) < 0.03;
-    };
+    const supports = q => { const quick = capContains(land,q.x,q.z); if (new URLSearchParams(location.search).has("cap-audit")) { bearingRay.set(new THREE.Vector3(q.x,land.y+5,q.z),new THREE.Vector3(0,-1,0));const hit=bearingRay.intersectObject(land.top,false)[0];if(quick!== (!!hit && Math.abs(hit.point.y-land.y-0.2)<0.03)) throw new Error("Bridge cap mismatch"); } return quick; };
     currentConnective = 'ring';
     // An open arc has no bridge before its first or after its last island.
     for (const direction of [-1, 1]) {
@@ -3368,11 +3701,11 @@ export function* buildWorldSteps(
       at = new THREE.Vector3(),
       turn = new THREE.Quaternion(),
       size = new THREE.Vector3();
-    if (!unit.boundingBox) unit.computeBoundingBox();
+    if (!unit.boundingBox) geometryBox86(unit);
     for (const matrix of buckets.get('boulder:boulder:false')?.transforms ?? []) {
       matrix.decompose(at, turn, size);
       if (size.x <= 0) continue;
-      const raw = unit.boundingBox.clone().applyMatrix4(matrix);
+      const raw = affineBox86(unit.boundingBox.clone(),matrix);
       stoneRaw.push(raw);
       stoneBoxes.push(raw.clone().expandByScalar(0.2));
     }
@@ -3387,12 +3720,17 @@ export function* buildWorldSteps(
           p = g.attributes.position,
           idx = g.index,
           triangles = [];
-        for (let k = 0; k < (idx?.count || p.count); k += 3) {
-          const [a, b, c] = [0, 1, 2].map(j =>
-            new THREE.Vector3()
-              .fromBufferAttribute(p, idx ? idx.getX(k + j) : k + j)
-              .applyMatrix4(o.matrixWorld)
-          );
+        // Only immutable collision triangles share coordinates, never the rendered geometry.
+        const points=idx && Number.isInteger(p.count) && p.count>0 && p.count<=1048576 ? new Array(p.count) : null;
+        function at(k) {
+          const j=idx ? idx.getX(k) : k;
+          if(points && points[j])return points[j];
+          const v=new THREE.Vector3().fromBufferAttribute(p,j).applyMatrix4(o.matrixWorld);
+          if(points)points[j]=v;
+          return v;
+        }
+        for (let k=0;k<(idx?.count||p.count);k+=3) {
+          const a=at(k),b=at(k+1),c=at(k+2);
           // With its ground-plane box, so a probe skips the triangles too far away to matter.
           triangles.push({
             a,
@@ -3412,7 +3750,7 @@ export function* buildWorldSteps(
       t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
     return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
   };
-  function hardDistance(p) {
+  function hardDistanceOriginal(p) {
     let min = Infinity;
     for (const surface of hardSurfaces) {
       if (
@@ -3446,7 +3784,53 @@ export function* buildWorldSteps(
     }
     return min;
   }
-  function shoreDistance(p) {
+  // Hierarchical exact nearest-triangle search. No reduction in path detail.
+function makeHardTree(items) {
+  if(!items.length)return null;
+  const n={x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity};
+  for(const t of items){n.x0=Math.min(n.x0,t.x0);n.x1=Math.max(n.x1,t.x1);n.z0=Math.min(n.z0,t.z0);n.z1=Math.max(n.z1,t.z1);}
+  if(items.length<=8){n.items=items;return n;}
+  if(n.x1-n.x0>n.z1-n.z0)items.sort((a,b)=>a.x0+a.x1-b.x0-b.x1);
+  else items.sort((a,b)=>a.z0+a.z1-b.z0-b.z1);
+  const mid=items.length>>1;n.left=makeHardTree(items.slice(0,mid));n.right=makeHardTree(items.slice(mid));return n;
+}
+const hardTrees=hardSurfaces.map(surface=>({surface,tree:undefined}));
+const hardAudit=typeof location!=='undefined'&&new URLSearchParams(location.search).has('hard-audit');
+function boxDistance2(t,p) {
+  const bx=Math.max(t.x0-p.x,0,p.x-t.x1),bz=Math.max(t.z0-p.z,0,p.z-t.z1);
+  return bx*bx+bz*bz;
+}
+function hardDistance(p) {
+  let min=Infinity;
+  function visit(node,dist){
+    if(!node||(dist===undefined?boxDistance2(node,p):dist)>=min*min)return;
+    if(!node.items){
+      const a=node.left,b=node.right,da=boxDistance2(a,p),db=boxDistance2(b,p);
+      if(da<=db){visit(a,da);visit(b,db)}else{visit(b,db);visit(a,da)}
+      return;
+    }
+    for(const t of node.items){
+      if(boxDistance2(t,p)>=min*min)continue;
+      const {a,b,c}=t;
+      const sab=(p.x-b.x)*(a.z-b.z)-(a.x-b.x)*(p.z-b.z),
+          sbc=(p.x-c.x)*(b.z-c.z)-(b.x-c.x)*(p.z-c.z),
+          sca=(p.x-a.x)*(c.z-a.z)-(c.x-a.x)*(p.z-a.z),
+          area=(b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x);
+      if(Math.abs(area)>1e-6&&!((sab<0||sbc<0||sca<0)&&(sab>0||sbc>0||sca>0))){min=0;return;}
+      min=Math.min(min,segmentDistance(p.x,p.z,a,b),segmentDistance(p.x,p.z,b,c),segmentDistance(p.x,p.z,c,a));
+    }
+  }
+  for(const row of hardTrees){
+    const surface=row.surface;
+    if(p.base<surface.box.min.y-1||p.base>surface.box.max.y+1||p.x<surface.box.min.x-p.radius||p.x>surface.box.max.x+p.radius||p.z<surface.box.min.z-p.radius||p.z>surface.box.max.z+p.radius)continue;
+    if(row.tree===undefined)row.tree=makeHardTree(surface.triangles.slice());
+    visit(row.tree);
+    if(min===0)break;
+  }
+  if(hardAudit){const expected=hardDistanceOriginal(p);if(!Object.is(min,expected)&&Math.abs(min-expected)>1e-10)throw new Error('Hard surface mismatch: '+min+' vs '+expected);}
+  return min;
+}
+function shoreDistance(p) {
     let min = Infinity;
     for (const w of waterZones) {
       if (Math.abs(p.base - w.base) > 1) continue;
@@ -3455,7 +3839,7 @@ export function* buildWorldSteps(
         across = dx * w.across.x + dz * w.across.z,
         along = dx * w.flow.x + dz * w.flow.z,
         ellipse = (Math.hypot(across / w.rx, along / w.rz) - 1) * Math.min(w.rx, w.rz),
-        channel = segmentDistance(p.x, p.z, w.center, w.lip) - w.width;
+        channel = segmentDistance(p.x, p.z, w.center, w.lip) - w.reservedWidth;
       min = Math.min(min, ellipse, channel);
     }
     return min;
@@ -3481,26 +3865,30 @@ export function* buildWorldSteps(
   const donors = plantPlans.filter(
     p => p.scenic && Math.hypot(p.x - teaser.center.x, p.z - teaser.center.z) > 18
   );
-  const plantingRay = new THREE.Raycaster(),
-    plantingDown = new THREE.Vector3(0, -1, 0);
-  function groundedPlant(p) {
-    const surfaces = islandSurfaces.filter(s => Math.abs(s.y - p.base) < 0.01).map(s => s.top);
-    for (let j = -1; j < 12; j++) {
-      const a = (j / 12) * Math.PI * 2,
-        r = j < 0 ? 0 : p.rootRadius || p.radius;
-      plantingRay.set(
-        new THREE.Vector3(p.x + Math.sin(a) * r, p.base + 1, p.z + Math.cos(a) * r),
-        plantingDown
-      );
-      if (
-        !plantingRay
-          .intersectObjects(surfaces, false)
-          .some(hit => Math.abs(hit.point.y - p.base - 0.2) < 0.15)
-      )
-        return false;
+const plantingRay = new THREE.Raycaster(), plantingDown = new THREE.Vector3(0, -1, 0);
+    const capAudit=typeof location!=='undefined' && new URLSearchParams(location.search).has('cap-audit');
+    const landsAt86=new Map(), circle86=[];
+    for(let j=-1;j<12;++j){const a=(j/12)*Math.PI*2;circle86.push(Math.sin(a),Math.cos(a));}
+    function groundedPlant(p) {
+      let lands=landsAt86.get(p.base);
+      if(!lands) {
+        lands=islandSurfaces.filter(s=>Math.abs(s.y-p.base)<.01);
+        landsAt86.set(p.base,lands);
+      }
+      for(let j=0;j<circle86.length;j+=2) {
+        const r=j===0?0:p.rootRadius||p.radius;
+        const x=p.x+circle86[j]*r,z=p.z+circle86[j+1]*r;
+        let quick=false;
+        for(let k=0;k<lands.length;k++)if(capContains(lands[k],x,z)){quick=true;break;}
+        if(capAudit){
+          plantingRay.set(new THREE.Vector3(x,p.base+1,z),plantingDown);
+          const actual=plantingRay.intersectObjects(lands.map(s=>s.top),false).some(hit=>Math.abs(hit.point.y-p.base-0.2)<0.15);
+          if(quick!==actual) throw new Error('Plant cap mismatch '+x+','+z);
+        }
+        if(!quick)return false;
+      }
+      return true;
     }
-    return true;
-  }
   // Low shielded garden standards, rooted on dry land rather than the basin.
   // Reuse box/cylinder batches. The warm underside remains warm in Neon too.
   const gardenLampAudit = [];
@@ -3721,21 +4109,49 @@ export function* buildWorldSteps(
   }
   // Against the fixture and stone boxes near the part only (both lists are complete here; round 21: testing every
   // box took ~90 ms of each garden build).
-  let fixturesNear = null,
-    fixtureNear = null;
+  // The layout and random arrays are local to one world. Candidate positions
+  // may change during separation, so only reuse a form while all inputs match.
+  const plantForms = new WeakMap();
+  const plantPlan = p => {
+    const old = plantForms.get(p);
+    if (old && old.x === p.x && old.z === p.z && old.scale === p.scale && old.base === p.base &&
+        old.red === p.red && old.species === p.species && old.random === p.random) return old;
+    const item = { x: p.x, z: p.z, scale: p.scale, base: p.base, red: p.red,
+      species: p.species, random: p.random, form: plantForm(p), blocked: null, bounds: null };
+    plantForms.set(p, item);
+    return item;
+  };
+  let fixturesNear = null, fixtureNear = null;
+  const rotationScratch = new THREE.Euler(), orientationScratch = new THREE.Quaternion();
+  const formScratch = new THREE.Matrix4(), sizeScratch = new THREE.Vector3(), boxScratch = new THREE.Box3();
+  const partBox = (part, inflate, box) => {
+    const geometry = geometries[part.kind], r = part.rotation, s = part.scale;
+    if (!geometry.boundingBox) geometryBox86(geometry);
+    rotationScratch.set(r.x || 0, r.y || 0, r.z || 0, r.order || 'XYZ');
+    orientationScratch.setFromEuler(rotationScratch);
+    sizeScratch.set(s.x * inflate, s.y * inflate, s.z * inflate);
+    formScratch.compose(part.position, orientationScratch, sizeScratch);
+    return affineBox86(box.copy(geometry.boundingBox),formScratch);
+  };
   const fixtureAt = box => {
     fixtureNear ??= boxIndex(fixtureBoxes, 0);
-    return fixtureNear([box]).some(f => f.intersectsBox(box));
+    return fixtureNear.any(box);
   };
-  function plantFixtureHits(p) {
+  // The placement loop needs only the first hit. Keep the count for audits.
+  function plantFixtureHits(p, any = false) {
+    const item = plantPlan(p);
+    if (any && item.blocked !== null) return item.blocked;
     fixturesNear ??= boxIndex([...fixtureBoxes, ...stoneBoxes], 0);
-    return plantForm(p).parts.filter(part => {
-      const geometry = geometries[part.kind];
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const box = geometry.boundingBox.clone().applyMatrix4(formMatrix(THREE, part));
-      return fixturesNear([box]).some(f => f.intersectsBox(box));
-    }).length;
+    let hits = 0;
+    for (const part of item.form.parts) {
+      if (!fixturesNear.any(partBox(part, 1, boxScratch))) continue;
+      ++hits;
+      if (any) break;
+    }
+    item.blocked = hits !== 0;
+    return any ? item.blocked : hits;
   }
+  const plantBlocked = p => plantFixtureHits(p, true);
   yield;
   // Small asymmetric shifts break the six-position stamp, while retaining all accepted donors.
   // Fall back to the original supported footprint when a shore or walkway restricts a shift.
@@ -3763,7 +4179,7 @@ export function* buildWorldSteps(
         hardDistance(candidate) >= p.radius + 0.08 &&
         shoreDistance(candidate) >= p.radius + 0.08 &&
         clearOfWalkway(candidate.x, candidate.z, p.radius + 2.15) &&
-        !plantFixtureHits(candidate) &&
+        !plantBlocked(candidate) &&
         groundedPlant(candidate)
       ) {
         Object.assign(p, candidate, {
@@ -3775,7 +4191,7 @@ export function* buildWorldSteps(
       }
     }
     // A low compact form also clears fixtures if a taller variant would touch a lantern.
-    if (plantFixtureHits(p)) {
+    if (plantBlocked(p)) {
       p.species = 'shrub';
     }
     yield;
@@ -3784,7 +4200,7 @@ export function* buildWorldSteps(
   // Existing scenic plants also clear the complete fixture envelope, rather than
   // silently deleting individual leaves from an otherwise intersecting plant.
   for (const p of acceptedPlants) {
-    if (!plantFixtureHits(p)) continue;
+    if (!plantBlocked(p)) continue;
     let resolved = false;
     for (const distance of [0.45, 0.85, 1.25, 1.7, 2.2, 2.8, 3.5, 4.2]) {
       for (let j = 0; j < 12; j++) {
@@ -3794,7 +4210,7 @@ export function* buildWorldSteps(
           hardDistance(candidate) >= p.radius + 0.08 &&
           shoreDistance(candidate) >= p.radius + 0.08 &&
           clearOfWalkway(candidate.x, candidate.z, p.radius + 2.15) &&
-          !plantFixtureHits(candidate) &&
+          !plantBlocked(candidate) &&
           groundedPlant(candidate)
         ) {
           Object.assign(p, candidate, {
@@ -3820,7 +4236,7 @@ export function* buildWorldSteps(
         !p.relocated &&
         p.scenic &&
         Math.hypot(p.x - teaser.center.x, p.z - teaser.center.z) > 18 &&
-        plantForm(p).species !== 'cypress'
+        plantPlan(p).form.species !== 'cypress'
     );
   const rimTargets = islandSurfaces.filter(s => s.radius > 11 || (s.x === 0 && s.z === 0));
   let rimDonor = 0;
@@ -3869,7 +4285,7 @@ export function* buildWorldSteps(
             shoreDistance(candidate) >= candidate.radius + 0.08 &&
             clearOfWalkway(candidate.x, candidate.z, candidate.radius + 2.15) &&
             groundedPlant(candidate) &&
-            !plantFixtureHits(candidate)
+            !plantBlocked(candidate)
           ) {
             Object.assign(source, candidate, {
               hard: hardDistance(candidate),
@@ -3899,7 +4315,7 @@ export function* buildWorldSteps(
         !p.rim &&
         p.scenic &&
         Math.hypot(p.x - teaser.center.x, p.z - teaser.center.z) > 18 &&
-        plantForm(p).species !== 'cypress'
+        plantPlan(p).form.species !== 'cypress'
     );
   let lawnDonor = 0;
   for (let i = 0; i < projects.length; i++) {
@@ -3945,7 +4361,7 @@ export function* buildWorldSteps(
           shoreDistance(candidate) >= candidate.radius + 0.12 &&
           clearOfWalkway(candidate.x, candidate.z, candidate.radius + 2.15) &&
           groundedPlant(candidate) &&
-          !plantFixtureHits(candidate)
+          !plantBlocked(candidate)
         ) {
           Object.assign(source, candidate, {
             hard: hardDistance(candidate),
@@ -3963,10 +4379,10 @@ export function* buildWorldSteps(
   // A fuller spray can touch a lantern even when its ground disk is clear.
   // Keep the whole plant and shrink its complete form together as a final guard.
   for (const p of acceptedPlants) {
-    if (!plantFixtureHits(p)) continue;
+    if (!plantBlocked(p)) continue;
     for (const ratio of [0.9, 0.8, 0.7, 0.6, 0.5]) {
       const candidate = { ...p, scale: p.scale * ratio };
-      if (!plantFixtureHits(candidate)) {
+      if (!plantBlocked(candidate)) {
         p.scale = candidate.scale;
         p.fixtureScale = ratio;
         break;
@@ -3975,20 +4391,16 @@ export function* buildWorldSteps(
     yield;
   }
   yield;
-  const plantBounds = p =>
-    plantForm(p)
-      .parts.filter(part => part.winter !== true)
-      .map(part => {
-        const g = geometries[part.kind];
-        if (!g.boundingBox) g.computeBoundingBox();
-        return g.boundingBox.clone().applyMatrix4(
-          formMatrix(THREE, {
-            ...part,
-            scale: { x: part.scale.x * 1.05, y: part.scale.y * 1.05, z: part.scale.z * 1.05 }
-          })
-        );
-      });
-  const flowerPlants = acceptedPlants.filter(p => plantForm(p).parts.some(part => part.kind === 'flower'));
+  const plantBounds = p => {
+    const item = plantPlan(p);
+    if (!item.bounds) {
+      item.bounds = [];
+      for (const part of item.form.parts)
+        if (part.winter !== true) item.bounds.push(partBox(part, 1.05, new THREE.Box3()));
+    }
+    return item.bounds;
+  };
+  const flowerPlants = acceptedPlants.filter(p => plantPlan(p).form.parts.some(part => part.kind === 'flower'));
   const firClearance = separatePlants(
     flowerPlants,
     importedPine?.plantExclusionBounds?.() || [],
@@ -4022,7 +4434,7 @@ export function* buildWorldSteps(
   // Final positions keep clear lawn around every pavilion roof: 0.9 m for low plants and 2 m for tall
   // cypress columns, so nothing grows under the roof edge or stands in front of an exhibit.
   // A cypress first becomes a low shrub, then a plant steps outward; if no valid spot exists it is dropped.
-  const pavilionClear = p => pavilionGap(p) >= (plantForm(p).species === 'cypress' ? 2 : 0.9);
+  const pavilionClear = p => pavilionGap(p) >= (plantPlan(p).form.species === 'cypress' ? 2 : 0.9);
   // A spot stepping out from the building (unit direction dx, dz) clear of the roof and of everything else:
   // straight out first, then turned up to ±70°, since a stone or a lamp may stand straight out (round the East
   // houses the hall's terraces are lawn, and their plants meet such things). Null if there is none.
@@ -4037,7 +4449,7 @@ export function* buildWorldSteps(
           hardDistance(candidate) >= p.radius + 0.08 &&
           shoreDistance(candidate) >= p.radius + 0.08 &&
           clearOfWalkway(candidate.x, candidate.z, p.radius + 2.15) &&
-          !plantFixtureHits(candidate) &&
+          !plantBlocked(candidate) &&
           groundedPlant(candidate)
         )
           return { ...candidate, pavilionShift: step };
@@ -4048,7 +4460,7 @@ export function* buildWorldSteps(
   for (let k = acceptedPlants.length - 1; k >= 0; k--) {
     const p = acceptedPlants[k];
     if (pavilionClear(p)) continue;
-    if (plantForm(p).species === 'cypress') {
+    if (plantPlan(p).form.species === 'cypress') {
       p.species = 'shrub';
       p.pavilionShrub = true;
       if (pavilionClear(p)) continue;
@@ -4107,7 +4519,7 @@ export function* buildWorldSteps(
             x = Math.cos(a) * X - Math.sin(a) * Z,
             z = Math.sin(a) * X + Math.cos(a) * Z;
           return {
-            species: plantForm(p).species,
+            species: plantPlan(p).form.species,
             x: +x.toFixed(2),
             z: +z.toFixed(2),
             gap: +((Math.hypot(x / 4.15, (z - 0.25) / 3.15) - 1) * 3.15 - p.radius).toFixed(2)
@@ -4213,6 +4625,7 @@ export function* buildWorldSteps(
     while (b > 0.5 && inside(projectLands[0], b)) b -= 0.005;
     return { from: a, to: b };
   })();
+  const bridgeIndex86=bridgeHints86(routeTable);
   function routeProgressAt(x, z) {
     if (!routeTable.length) return 0;
     let angle = Math.atan2(x, z);
@@ -4223,6 +4636,12 @@ export function* buildWorldSteps(
       hi = routeTable.length - 1;
     if (angle >= routeTable[hi].angle)
       return angle - routeTable[hi].angle < start + 2 * Math.PI - angle ? routeTable[hi].p : 0;
+    if (bridgeIndex86 && Number.isFinite(angle)) {
+      const i=Math.max(0,Math.min(bridgeIndex86.bins.length-2,Math.floor((angle-start)*bridgeIndex86.scale)));
+      const a=bridgeIndex86.bins[i], b=bridgeIndex86.bins[i+1]+1;
+      // Even a boundary rounding anomaly can only trigger the full search.
+      if (routeTable[a].angle<=angle && angle<routeTable[b].angle){lo=a;hi=b;}
+    }
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
       if (routeTable[mid].angle <= angle) lo = mid;
@@ -4268,6 +4687,10 @@ export function* buildWorldSteps(
       attributes = {
         gardenOwner: new THREE.InstancedBufferAttribute(Uint8Array.from(owners), 1, OWNER_NORMALIZED)
       };
+    if (object.material.userData.vineUniforms) {
+      // Cliff drape follows the original instance even in a compact draw.
+      attributes.vineRow = new THREE.InstancedBufferAttribute(Float32Array.from(owners, (_, i) => i), 1);
+    }
     if (reveals)
       attributes.gardenRevealPoint = new THREE.InstancedBufferAttribute(
         Uint8Array.from(reveals),
@@ -4286,12 +4709,12 @@ export function* buildWorldSteps(
   // One draw call per shared geometry/material instead of hundreds of individual plants/planks.
   for (const [key, bucket] of buckets) {
     if (key.startsWith('leaf:') || key.startsWith('leafSnow:')) {
-      bucket.geometry.computeBoundingBox();
+      geometryBox86(bucket.geometry);
       const kept = [],
         owners = [],
         reveals = [];
       bucket.transforms = bucket.transforms.filter((matrix, i) => {
-        const box = bucket.geometry.boundingBox.clone().applyMatrix4(matrix),
+        const box = affineBox86(bucket.geometry.boundingBox.clone(),matrix),
           clear = !fixtureAt(box);
         if (clear) {
           kept.push(bucket.tints[i]);
@@ -4318,14 +4741,21 @@ export function* buildWorldSteps(
       bucket.tints.forEach((tint, i) => instance.setColorAt(i, new THREE.Color(tint || '#ffffff')));
       instance.instanceColor.needsUpdate = true;
     }
+    if (key === 'boulder:boulder:false') {
+      for (const [stone, base] of pondBases86) seatPond86(stone, base, geometries);
+      pondBases86.clear();
+      seatCliffs86(bucket.transforms, pondStones, waterZones, geometries, footprint);
+    }
     bucket.transforms.forEach((matrix, index) => instance.setMatrixAt(index, matrix));
     instance.instanceMatrix.needsUpdate = true;
     instance.computeBoundingSphere();
+    // Per-instance transforms live in instanceMatrix. The batch itself stays at identity.
+    instance.matrixAutoUpdate = false;
     scene.add(instance);
     resources.add(instance);
     // Curtains that follow a cliff: their strand offsets, one texture row per instance.
     if (bucket.extras.some(Boolean)) {
-      const drape = createDrapeTexture(THREE, bucket.extras);
+      const drape = ivyTexture871(THREE,bucket.extras,key.startsWith('vine:')?ivySlots871:null,createDrapeTexture);
       resources.add(drape.texture);
       setVineDrape(bucket.material, drape);
       instance.userData.vineDrape = drape;
@@ -4396,9 +4826,14 @@ export function* buildWorldSteps(
   }
   scene.updateMatrixWorld(true);
   yield;
+  const measured = new Set();
+  function bounds(geometry) {
+    if (!measured.has(geometry)) { geometryBox86(geometry); measured.add(geometry); }
+    return geometry.boundingBox;
+  }
   const obstacleShapes = [];
   const addShape = (geometry, matrix, label, prism = null) => {
-    geometry.computeBoundingBox();
+    bounds(geometry);
     const scale = new THREE.Vector3(),
       rotation = new THREE.Quaternion(),
       position = new THREE.Vector3();
@@ -4438,18 +4873,19 @@ export function* buildWorldSteps(
   ]);
   for (const [key, bucket] of buckets) {
     if (!solidMaterials.has(key.split(':')[1])) continue;
-    bucket.geometry.computeBoundingBox();
+    const unitBound = bounds(bucket.geometry);
     for (const matrix of bucket.transforms) {
-      obstacleBoxes.push(bucket.geometry.boundingBox.clone().applyMatrix4(matrix));
+      obstacleBoxes.push(affineBox86(unitBound.clone(),matrix));
       addShape(bucket.geometry, matrix, key);
     }
   }
   // The stair treads are solid as the stone boxes they were.
-  geometries.box.computeBoundingBox();
+  const stepBound = bounds(geometries.box);
   for (const matrix of treadMatrices) {
-    obstacleBoxes.push(geometries.box.boundingBox.clone().applyMatrix4(matrix));
+    obstacleBoxes.push(affineBox86(stepBound.clone(),matrix));
     addShape(geometries.box, matrix, 'box:stone:false:bridge');
   }
+  measured.clear();
   // One program per material. three keeps one program per material, and a material drawn both plainly and
   // instanced (a palette material of the baked architecture and of instance buckets), or instanced with and without
   // per-instance colours, had it re-chosen twice every frame (round 22, the frame profile: 7 materials). Instanced
@@ -4469,6 +4905,7 @@ export function* buildWorldSteps(
     object.instanceColor.needsUpdate = true;
   });
   // Bake the stationary architecture by material. Picking meshes and audit sources keep their transforms.
+  dressRim871(islandSurfaces,contour);
   const frostSet = new Set(winterObjects),
     summerSet = new Set(summerObjects),
     pickingSet = new Set(pickable.map(item => item.object)),
@@ -4488,7 +4925,8 @@ export function* buildWorldSteps(
     mergeBuckets.get(key).push(object);
   });
   yield;
-  for (const objects of mergeBuckets.values()) {
+  // General path for imported/interleaved and other non-standard geometry.
+  function expandArchitecture(objects) {
     const prepared = objects.map(object => {
       const source = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone();
       plainLawnDepth(object, source);
@@ -4522,7 +4960,6 @@ export function* buildWorldSteps(
       source.setAttribute('gardenOwner', new THREE.BufferAttribute(owners, 1, OWNER_NORMALIZED));
       return source;
     });
-    const moves = objects.some(object => object.userData.connective || object.userData.owner);
     const combined = mergeGeometries(prepared, false);
     // Where each source starts (first vertex) in the baked geometry, by the source's name: for audits and
     // debugging (scripts/zfight.mjs), so a baked triangle can be traced back to the object it came from.
@@ -4533,10 +4970,19 @@ export function* buildWorldSteps(
       return [object.name || object.parent?.name || object.geometry.type, at];
     });
     prepared.forEach(g => g.dispose());
+    return { combined, sources };
+  }
+  const preserveIndices = typeof location === 'undefined' || new URLSearchParams(location.search).get('indexedBake') !== 'off';
+  for (const objects of mergeBuckets.values()) {
+    const moves = objects.some(object => object.userData.connective || object.userData.owner);
+    const { combined, sources } =
+      (preserveIndices && bakeArchitecture(THREE, objects, palette, bridgePlace, OWNER_NORMALIZED)) ||
+      expandArchitecture(objects);
     if (!combined) continue;
     const material = objects[0].material,
       baked = instancedMaterials.has(material) ? bakedInstance(combined, material) : mesh(combined, material);
     baked.userData.sources = sources;
+    baked.matrixAutoUpdate = false;
     baked.computeBoundingSphere?.();
     if (moves) ownedMeshes.push(baked);
     if (frostSet.has(objects[0])) winterObjects.push(baked);
@@ -4546,13 +4992,17 @@ export function* buildWorldSteps(
   }
   const fallMist = createFallMist(THREE, scene, resources, backdrop, waterSurfaces, waterTime);
   yield;
+  let shadowRevision = 0;
   function setSeason(season) {
+    ++shadowRevision;
+    if (season !== 'winter') foliageMaps.prepareFlowers?.();
     importedPine?.setSeason(season);
     ordinaryLodDirty = true;
     for (const lod of ordinaryLods) lod.near.count = lod.matrices.length;
     backdrop.setSnow?.(season === 'winter' ? 1 : 0);
     backdrop.setSeason?.(season);
-    snowfall.setVisible(season === 'winter');
+    snowfall.setVisible(season === 'winter', season === 'autumn');
+    waterAppearance.setPondWinter87(season === 'winter');
     const enabled = season === 'winter',
       autumn = season === 'autumn',
       spring = season === 'spring';
@@ -4627,13 +5077,17 @@ export function* buildWorldSteps(
   function updateOrdinaryLods(camera) {
     if (!ordinaryLodDirty && ordinaryLodCamera.distanceToSquared(camera.position) < 4) return;
     ordinaryLodCamera.copy(camera.position);
+    partitionOrdinaryFoliage(ordinaryLods, camera.position, ordinaryLodEconomy, ordinaryLodDirty);
     ordinaryLodDirty = false;
-    partitionOrdinaryFoliage(ordinaryLods, camera.position, ordinaryLodEconomy);
   }
   function setWinter(enabled) {
     setSeason(enabled ? 'winter' : 'summer');
   }
   // Where a project's screens and boards are, in the world and on the page (world-screens.mjs).
+  // The entire construction is private until adopted. Every missing bitmap is
+  // finished here, before world publication and before any texture upload.
+  for(const finish86 of canvasJobs86) if(finish86()) yield;
+  canvasJobs86.length=0;
   const { screenTarget, screenBounds } = createScreenLocator({ projects, route, zoneBoards, mainScreens });
   yield;
   // Doors open as the camera comes near; a hall's pictures load the first time the camera gets close.
@@ -4669,7 +5123,8 @@ export function* buildWorldSteps(
       item.material.map =
         i === index && zone === 'gallery' ? zoneScreens.items.gallery.texture : item.texture;
     });
-    if (zone === 'gallery') zoneScreens.image(title, image);
+    /* media retention 872 */
+    if (zone === 'gallery') zoneScreens.image(title, image, projects[index]);
     else zoneScreens.draw(zone, title, body);
     // Loading, empty and failed states show as one line on the cork board until the notes arrive.
     if (zone === 'comments') greenhouseParts.get(index)?.pinNotes(title, body);
@@ -4725,10 +5180,15 @@ export function* buildWorldSteps(
     if (f.hall !== undefined) return f.hall % 2 ? '#d88cff' : '#7fe6ff';
     return f.channel === 1 ? '#a487ff' : f.channel === 2 ? '#ffd4a0' : '#69bdff';
   }
-  function updateLocalLights(progress, mode, zone = 'main', position) {
+  // Fixture selection is unchanged when the camera does not translate. Reuse the exact prior weights and
+  // still update intensity/colour on every actual lighting change.
+  let localLightEye=null,localLightLimit=-1,localLightChoice=null;
+function updateLocalLights(progress, mode, zone = 'main', position) {
     const eye = position || V(route.point(progress, 0, 3.3));
     const lights = [localBlue, localViolet, portalLight, ...ultraLamps.filter(light => light.visible)],
-      chosen = weightedFixtures(fixtures, eye, lightEconomy ? 2 : lights.length);
+      limit=lightEconomy?2:lights.length;
+    if(!localLightEye||localLightLimit!==limit||localLightEye.x!==eye.x||localLightEye.y!==eye.y||localLightEye.z!==eye.z){localLightEye={x:eye.x,y:eye.y,z:eye.z};localLightLimit=limit;localLightChoice=weightedFixtures(fixtures,eye,limit);}
+    const chosen=localLightChoice;
     lightSelection = chosen;
     lights.forEach((light, i) => {
       const entry = chosen[i];
@@ -4752,6 +5212,7 @@ export function* buildWorldSteps(
   }
   // medium: the medium graphics' lighter models (ignored with the economy, which has its own).
   function setEconomy(enabled, medium = false) {
+    ++shadowRevision;
     mediumDetail = !enabled && !!medium;
     cloudSea.setEconomy(enabled);
     snowfall.setEconomy(enabled);
@@ -4765,7 +5226,7 @@ export function* buildWorldSteps(
     xmasTree?.setEconomy(enabled);
     backdrop.setEconomy(enabled, enabled || mediumDetail);
     fallMist.setEconomy(enabled);
-    waterAppearance.setEconomy(enabled);
+    waterAppearance.setEconomy(enabled, mediumDetail);
     for (const object of foliageObjects) {
       const central = object.userData.central,
         economyCrown = central ? geometries.crownCentralEconomy : geometries.treeCrownEconomy,
@@ -4817,9 +5278,33 @@ export function* buildWorldSteps(
     }
     return shadowDepth.get(material);
   }
+  // Three r186 allocates a colour attachment even for directional PCF, which
+  // samples only the map's depth texture. updateMatrices is called just after
+  // allocation and before setRenderTarget first creates the GL attachments.
+  // Keep the 4096² depth map, comparison, projection, filter and bias intact.
+  const compactShadow = THREE.REVISION === '186' &&
+    (typeof location === 'undefined' || new URLSearchParams(location.search).get('shadowStorage') !== 'off');
+  if (compactShadow) {
+    const shadow = key.shadow, update = shadow.updateMatrices;
+    shadow.updateMatrices = function (light, camera) {
+      const map = this.map;
+      if (map?.depthTexture?.compareFunction != null && !map.isWebGLCubeRenderTarget && !map.samples &&
+          map.texture.format === THREE.RGBAFormat && map.texture.type === THREE.UnsignedByteType)
+        map.texture.format = THREE.RedFormat;
+      return update.call(this, light, camera);
+    };
+  }
+  function releaseShadow() {
+    const shadow = key.shadow;
+    if (!shadow.map && !shadow.mapPass) return;
+    shadow.dispose();
+    shadow.map = shadow.mapPass = null;
+  }
   function setShadows(enabled) {
+    ++shadowRevision;
     shadowsOn = !!enabled;
     key.castShadow = shadowsOn;
+    if (!shadowsOn) releaseShadow();
     if (shadowsOn) {
       const box = key.shadow.camera;
       box.left = box.bottom = -shadowReach;
@@ -4903,6 +5388,7 @@ export function* buildWorldSteps(
     group.updateMatrix();
     group.userData.baseMatrix = group.matrix.clone();
   });
+  const setSnowUltra86 = attachSnowLook86(palette, bridgeMaterials, winterSnow, [["bridgeDeck","float drift86 = .35;\n#ifdef USE_MAP\n  vec2 patch86 = fract(vec2(dot(vMapUv,vec2(.32,.13)),dot(vMapUv,vec2(-.11,.41))))-.5;\n  drift86 = 1.-smoothstep(.015,.29,dot(patch86,patch86));\n#endif\nfloat seam86 = 1.-smoothstep(.13,.39,dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)));\nfloat coat86 = smoothstep(.68,.94,up86)*(.045+.145*drift86+.095*seam86);",false],["rail","float coat86 = .80*smoothstep(.48,.91,up86);",false]], false);
   function setOwner(owner, matrix) {
     // Only movable worlds carry owner attributes; pavilions must not move without their islands.
     if (!movable || !(owner >= 1 && owner < MAX_OWNERS)) return;
@@ -4924,6 +5410,9 @@ export function* buildWorldSteps(
     ownerUniforms.gardenReveal.value = 1;
   }
   function setTransitionActive(active) {
+    ++shadowRevision;
+    ownerUniforms.gardenMoving.value = !!active;
+    ownerUniforms.gardenOwners.needsUpdate = !!active;
     for (const object of ownedMeshes) object.frustumCulled = !active;
     fallMist.mesh.visible = !active;
     const walker = scene.getObjectByName('garden-visitor');
@@ -4941,7 +5430,10 @@ export function* buildWorldSteps(
       across: w.across.toArray(),
       base: w.base,
       height: w.height,
-      width: w.width
+      width: w.width,
+      streamWidth: w.streamWidth,
+      volume: w.volume,
+      pool: { ...w.pool, center: w.pool.center.toArray() }
     }));
   const waterMeshes = scene.children.filter(o => o.material === palette.water),
     flowAttributesPreserved = waterMeshes.every(
@@ -4959,7 +5451,9 @@ export function* buildWorldSteps(
   });
   function dispose() {
     disposed = true;
+    entryTrace871().dispose(scene);
     visitor.dispose();
+    releaseShadow();
     resources.forEach(resource => resource.dispose?.());
   }
   // The audits (tests and window.__gardenDebug only) measure the finished build (world-audits.mjs).
@@ -4996,7 +5490,10 @@ export function* buildWorldSteps(
       lawnDonors,
       lawnDonor
     });
+  const visibility871=createBatchVisibility(THREE, scene, resources, ownerUniforms.gardenMoving, panelsRun871);
+  entryTrace871().wire(book871,palette,mainScreens,pineAsset);
   return {
+    visibility: visibility871,
     updateTrees: camera => {
       importedPine?.update?.(camera);
       updateOrdinaryLods(camera);
@@ -5070,12 +5567,14 @@ export function* buildWorldSteps(
     zoneCurve,
     setZoneContent,
     setWinter,
+    prepareFlowers: () => foliageMaps.prepareFlowers?.(),
     setSeason,
     setEconomy,
     setShadows,
+    get shadowRevision() { return shadowRevision; },
     shadowsOn: () => shadowsOn,
     // Ultra: the three extra lamp lights on or off (a level change remakes the lit programs once).
-    setUltraLamps: on => ultraLamps.forEach(light => (light.visible = !!on)),
+    setUltraLamps: on => { setSnowUltra86(on); ultraLamps.forEach(light => (light.visible = !!on)); },
     // Ultra: the cube map the pools mirror (ultra-effects.mjs), or null for the painted sky.
     setWaterReflection: texture => waterAppearance.setReflection(texture),
     setLightStyle,
@@ -5281,6 +5780,24 @@ const times = {
 export { STAIR_RISE };
 export const STAIR_LANES = [[0, 4.36]];
 // Stone arch under each span: depth below the deck at the crown and the extra depth where it springs (m).
+function createBreeze87(THREE) {
+  // xy is a world XZ vector, z is the active blend in foliage. One sample per drawn frame.
+  const uniform = { value: new THREE.Vector3() };
+  let t = 0, previous = null;
+  function advance(now, running) {
+    if (!running || !Number.isFinite(now)) { previous = null; return; }
+    const dt = previous === null ? 0 : now - previous;
+    previous = now;
+    if (dt > 0 && dt < 500) t += Math.min(100, dt) * .001;
+    uniform.value.set(
+      .54 + .22 * Math.sin(.91 * t) + .11 * Math.sin(1.68 * t + .4),
+      .14 + .26 * Math.sin(.78 * t + .4) + .08 * Math.sin(1.35 * t + 1.8),
+      1
+    );
+  }
+  return { uniform, advance };
+}
+
 export const BRIDGE_ARCH = { crown: 1.15, sag: 2.6, from: 0.1, to: 0.9 };
 // The key light's default position (buildWorld); a preset may move it with keyPosition.
 const KEY_POSITION = [-28, 40, -55];
@@ -5553,4 +6070,482 @@ export function clockCelestials(date = new Date()) {
     sunStrength: THREE.MathUtils.clamp(s * 4 + 0.18, 0, 1),
     moonStrength: THREE.MathUtils.clamp(-s * 3 + 0.05, 0, 0.84)
   };
+}
+
+function attachSnowLook86(palette, bridgeMaterials, winterSnow, styles, shore) {
+  const tint = { value: palette.snow.color }, trims = [];
+  let ultra = false;
+  for (const [name, formula, trim] of styles) {
+    const base = palette[name];
+    for (const material of [base, bridgeMaterials.get(base)]) {
+      if (!material) continue;
+      const previous = material.onBeforeCompile;
+      const key = material.customProgramCacheKey();
+      const wet = shore && name === 'ground';
+      const tag = key + '-garden-cover86-' + name + (wet ? '-shore' : '');
+      if (trim) trims.push(material);
+      material.customProgramCacheKey = () => trim && !ultra ? key : tag;
+      material.onBeforeCompile = function (shader, renderer) {
+        previous.call(this, shader, renderer);
+        // r186 may reuse a program after another quality variant compiled for
+        // this material. Keep both uniform objects live even on a non-Ultra compile.
+        shader.uniforms.gardenCover86 = winterSnow;
+        shader.uniforms.gardenTint86 = tint;
+        if (trim && !ultra) return;
+        if (wet) {
+          // The colour pass must continue to see zero depth for this plain lawn.
+          shader.fragmentShader = shader.fragmentShader.replace('.55*(1.-vTurfDepth)', '.55*(1.-max(0.,vTurfDepth))');
+        }
+        const marker = '#include <normal_fragment_maps>';
+        if (!shader.fragmentShader.includes(marker)) return;
+        // View-space projection of world +Y, before normal/bump perturbations.
+        // Lighting, derivative work, reveal/discard and postprocessing stay intact.
+        const layer = [
+          'if (gardenCover86 > .5) {',
+          '  float up86 = clamp(dot(normal,viewMatrix[1].xyz),0.,1.);',
+          formula,
+          '  diffuseColor.rgb = mix(diffuseColor.rgb,gardenTint86,coat86);',
+          '  roughnessFactor = mix(roughnessFactor,.90,coat86);',
+          '  metalnessFactor *= 1.-coat86;',
+          '}',
+          marker
+        ].join('\n');
+        shader.fragmentShader =
+          'uniform float gardenCover86;\nuniform vec3 gardenTint86;\n' +
+          shader.fragmentShader.replace(marker, layer);
+      };
+    }
+  }
+  return on => {
+    if (ultra === !!on) return;
+    ultra = !!on;
+    for (const material of trims) material.needsUpdate = true;
+  };
+}
+
+function seatPond86(matrix, base, shapes) {
+  if (!matrix || !Number.isFinite(base)) return;
+  const e = matrix.elements;
+  // The low mesh is not a subset at the same height in an arbitrary rotation.
+  function bottom(shape) {
+    const p = shape.attributes.position.array;
+    let y = Infinity;
+    for (let i = 0; i < p.length; i += 3)
+      y = Math.min(y, e[1] * p[i] + e[5] * p[i+1] + e[9] * p[i+2]);
+    return y;
+  }
+  const gap = e[13] + Math.max(bottom(shapes.boulder), bottom(shapes.boulderLow)) - base - .2;
+  if (gap > 1e-5 && gap < .08) e[13] -= gap + .004;
+}
+
+function seatCliffs86(matrices, ponds, zones, shapes, footprint) {
+  const meshes = [shapes.boulder.attributes.position.array, shapes.boulderLow.attributes.position.array];
+  const caps = new Map();
+  for (const matrix of matrices) {
+    if (ponds.has(matrix)) continue;
+    const e = matrix.elements, x = e[12], z = e[14];
+    if (!e[5] || e[1] || e[4] || e[6] || e[9]) continue;
+    // Only the two existing rows on non-navigable scenic islands. Never touch route islands.
+    for (const zone of zones) {
+      const h = zone.island;
+      if (!h || h.radius > 11 || (!h.x && !h.z)) continue;
+      const y = e[13] - h.y, dx = x - h.x, dz = z - h.z;
+      if ((Math.abs(y-.15) > 1e-6 && Math.abs(y-.35) > 1e-6) || dx*dx+dz*dz > 4*h.radius*h.radius) continue;
+      let rim = caps.get(h);
+      if (!rim) caps.set(h, rim = footprint({ ...h, radius:h.radius*.99 }));
+      const sx2 = e[0]*e[0]+e[2]*e[2], sz2 = e[8]*e[8]+e[10]*e[10];
+      const reach2 = 1.18*1.18*Math.max(sx2,sz2);
+      // The 0.70 pivot is inside both XZ silhouettes (inradii >0.78). Its movement is
+      // smaller than the saved 0.80 water exclusion radius even right against the pond.
+      const step = -.70*Math.sqrt(Math.min(sx2,sz2)/(dx*dx+dz*dz || 1));
+      const px = step*dx, pz = step*dz;
+      let scale = 1;
+      for (let j=0, i=rim.length-1; j<rim.length; i=j++) {
+        const a=rim[i], b=rim[j], ux=b.x-a.x, uz=b.z-a.z, ax=a.x-x, az=a.z-z;
+        const len2 = ux*ux+uz*uz, tc = Math.max(0, Math.min(1,-(ax*ux+az*uz)/len2));
+        if ((ax+tc*ux)**2 + (az+tc*uz)**2 > reach2) continue;
+        // For a ray from the fixed pivot to a vertex, intersect the finite edge, not its extension.
+        const u=ax-px, v=az-pz, slack=ux*v-uz*u;
+        if (slack <= 0) continue;
+        for (const p of meshes)
+          for (let k=0; k<p.length; k+=3) {
+            const rx=e[0]*p[k]+e[8]*p[k+2]-px, rz=e[2]*p[k]+e[10]*p[k+2]-pz;
+            const reach=ux*rz-uz*rx;
+            if (reach <= slack) continue;
+            const hit=rx*v-rz*u;
+            if (hit >= 0 && hit <= reach) scale = Math.min(scale,(slack-.009*Math.sqrt(len2))/reach);
+          }
+      }
+      // Contract in the original footprint only. Preserve height, water and path clearance.
+      if (scale < 1 && scale > .5) {
+        e[12] += px*(1-scale); e[14] += pz*(1-scale);
+        e[0] *= scale; e[2] *= scale;
+        e[8] *= scale; e[10] *= scale;
+      }
+      break;
+    }
+  }
+}
+
+function winterSpray(THREE,branches,light=false) {
+  // Reuse the baked pine and cypress sprays and the existing seasonal
+  // material. These grow from the same twig joints as the summer leaves.
+  const pos=[],index=[],uv=[],normal=[],tint=[],sway=[],snow=[];
+  const out=new THREE.Vector3(),wing=out.clone(),n=out.clone();
+  const p=out.clone(),a=out.clone(),b=out.clone(),dir=out.clone();
+  for(let arm=0;arm<branches.length;arm++){
+    const [root,bend,tip]=branches[arm];
+    out.set(tip.x,0,tip.z).normalize();
+    const side=new THREE.Vector3(out.z,0,-out.x);
+    const hidden=tip.y<0;
+    for(let k=0;k<(light?2:4);k++){
+      const sign=(k&1)?1:-1;
+      if(k===0){a.copy(root).lerp(bend,.27);b.copy(bend).lerp(tip,.82);b.y+=.046}
+      else if(k===1){a.copy(bend).lerp(tip,.13);b.copy(tip).addScaledVector(side,.062);b.y+=.042}
+      else {
+        a.copy(root).lerp(bend,k===2?.72:.92);
+        b.copy(bend).lerp(tip,k===2?.38:.56).addScaledVector(side,.207*sign);
+        b.y+=.069+.035*Math.sin(arm*2.183+sign);
+      }
+      dir.copy(b).sub(a);
+      const lean=(k===0?.14:k===1?-.23:sign*.55)+.19*Math.sin(arm*1.87);
+      wing.set(dir.z,0,-dir.x).normalize().applyAxisAngle(dir.normalize(),lean);
+      const scale=(k===0?.212:k===1?.137:.132)*(hidden?.91:1)*(light?1.14:1);
+      const sprite=(k===2?TREE_ATLAS.cypress[0]:TREE_ATLAS.pine[(arm+k)%2]),r=sprite.box;
+      const base=pos.length/3;
+      for(let t=0;t<=1;t++)for(const edge of [-1,1]){
+        p.copy(t?b:a).addScaledVector(wing,scale*edge);
+        pos.push(p.x,p.y,p.z);
+        n.copy(out).multiplyScalar(.6+.23*t).addScaledVector(wing,edge*.5);
+        n.y+=.78+.48*p.y+.28*dir.y;n.normalize();
+        normal.push(n.x,n.y,n.z);
+        uv.push(r[edge<0?0:2]/ATLAS_SIZE,1-r[t?1:3]/ATLAS_SIZE);
+        const tone=(t?.94:.73)+.062*Math.sin(arm*1.357+k);
+        tint.push(.28*tone,.425*tone,.307*tone);
+        const amount=.444+1.46*p.y+.104*n.y+.078*edge*sign-.055*t-(hidden?.09:0);
+        snow.push(2+Math.min(.94,Math.max(.08,amount)));
+        sway.push(t?.177:.028);
+      }
+      index.push(base,base+2,base+1,base+1,base+2,base+3);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  for (const [name,data,width] of [['position',pos,3],['normal',normal,3],['uv',uv,2],
+    ['color',tint,3],['foliageSway',sway,1],['firSnow',snow,1]])
+    g.setAttribute(name,new THREE.Float32BufferAttribute(data,width));
+  g.setIndex(index);g.computeBoundingBox();g.computeBoundingSphere();
+  g.userData.cards=index.length/6;
+  return g;
+}
+
+function indexCap86(tris) {
+  // Half-open row assignment, but inclusive triangle limits. Keep the same epsilon
+  // and exact winding check. A point in [z0-eps,z1+eps] can only map into these bins.
+  const eps=1e-7;
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  for (const t of tris) {
+    x0=Math.min(x0,t[3]); x1=Math.max(x1,t[4]);
+    z0=Math.min(z0,t[5]); z1=Math.max(z1,t[6]);
+  }
+  x0-=eps; x1+=eps; z0-=eps; z1+=eps;
+  const scale=12/(z1-z0);
+  if (tris.length<20 || !(scale>0) || !Number.isFinite(scale)) return {tris,x0,x1,z0,z1};
+  const rows=Array.from({length:12},()=>[]);
+  for (const t of tris) {
+    const first=Math.min(11,Math.floor((t[5]-eps-z0)*scale));
+    const last=Math.min(11,Math.floor((t[6]+eps-z0)*scale));
+    for (let i=first;i<=last;++i) rows[i].push(t);
+  }
+  return {tris,x0,x1,z0,z1,scale,rows};
+}
+
+function affineBox86(box,matrix) {
+  // Every component of an affine transform is monotone in each coordinate.
+  // Taking the extrema per product equals the eight corners. Retain scalar addition
+  // order, and signed zero via Math.min/max rather than centre + half-width.
+  const e=matrix.elements, lo=box.min, hi=box.max;
+  if (THREE.REVISION!=='186'||box.applyMatrix4!==THREE.Box3.prototype.applyMatrix4||
+      e[3]!==0 || e[7]!==0 || e[11]!==0 || e[15]!==1 || box.isEmpty()) return box.applyMatrix4(matrix);
+  const ax=e[0]*lo.x, bx=e[0]*hi.x, cx=e[4]*lo.y, dx=e[4]*hi.y, ex=e[8]*lo.z, fx=e[8]*hi.z;
+  const ay=e[1]*lo.x, by=e[1]*hi.x, cy=e[5]*lo.y, dy=e[5]*hi.y, ey=e[9]*lo.z, fy=e[9]*hi.z;
+  const az=e[2]*lo.x, bz=e[2]*hi.x, cz=e[6]*lo.y, dz=e[6]*hi.y, ez=e[10]*lo.z, fz=e[10]*hi.z;
+  const lx=Math.min(ax,bx)+Math.min(cx,dx)+Math.min(ex,fx)+e[12];
+  const ly=Math.min(ay,by)+Math.min(cy,dy)+Math.min(ey,fy)+e[13];
+  const lz=Math.min(az,bz)+Math.min(cz,dz)+Math.min(ez,fz)+e[14];
+  const hx=Math.max(ax,bx)+Math.max(cx,dx)+Math.max(ex,fx)+e[12];
+  const hy=Math.max(ay,by)+Math.max(cy,dy)+Math.max(ey,fy)+e[13];
+  const hz=Math.max(az,bz)+Math.max(cz,dz)+Math.max(ez,fz)+e[14];
+  if (!Number.isFinite(lx+ly+lz+hx+hy+hz)) return box.applyMatrix4(matrix);
+  lo.set(lx,ly,lz); hi.set(hx,hy,hz);
+  return box;
+}
+
+function geometryBox86(g) {
+  const p=g.attributes.position;
+  if (THREE.REVISION!=='186' || g.computeBoundingBox!==THREE.BufferGeometry.prototype.computeBoundingBox ||
+      !p || p.itemSize!==3 || p.normalized || !(p.array instanceof Float32Array) || !p.count ||
+      p.isInterleavedBufferAttribute || p.isInstancedBufferAttribute || p.isGLBufferAttribute ||
+      p.count*3!==p.array.length || g.morphAttributes.position ||
+      p.getX!==THREE.BufferAttribute.prototype.getX || p.getY!==THREE.BufferAttribute.prototype.getY ||
+      p.getZ!==THREE.BufferAttribute.prototype.getZ) return g.computeBoundingBox();
+  const a=p.array;
+  let x0=Infinity, y0=Infinity, z0=Infinity, x1=-Infinity, y1=-Infinity, z1=-Infinity;
+  for(let k=0;k<a.length;k+=3){
+    const x=a[k],y=a[k+1],z=a[k+2];
+    x0=Math.min(x0,x);x1=Math.max(x1,x);
+    y0=Math.min(y0,y);y1=Math.max(y1,y);
+    z0=Math.min(z0,z);z1=Math.max(z1,z);
+  }
+  if(!Number.isFinite(x0+y0+z0+x1+y1+z1)) return g.computeBoundingBox();
+  if(g.boundingBox===null) g.boundingBox=new THREE.Box3();
+  g.boundingBox.min.set(x0,y0,z0);
+  g.boundingBox.max.set(x1,y1,z1);
+}
+
+function bridgeHints86(table) {
+  // The open arc and small sets also work without the accelerator.
+  const n=table.length-1;
+  if(n<100 || n>=65535) return null;
+  const origin=table[0].angle, count=Math.min(n,2048), scale=count/(2*Math.PI);
+  const bins=new Uint16Array(count+2);
+  let k=0;
+  for(let j=1;j<=n;j++){
+    const angle=table[j].angle;
+    if(!(angle>=table[j-1].angle) || !Number.isFinite(angle))return null;
+    const stop=Math.min(count,Math.floor((angle-origin)*scale));
+    while(k<stop)bins[++k]=j-1;
+  }
+  while(k<=count)bins[++k]=n-1;
+  return {bins,scale};
+}
+
+function alcoveMode871(defaultMode) {
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('alcove871');
+  return q === 'on' || q === 'pair' || q === 'off' ? q : defaultMode;
+}
+
+function alcoveLevel871(mode, seed, style, variant) {
+  if ((mode !== 'pair' && mode !== 'on') ||
+      (variant !== 'temple' && variant !== 'dojo' && variant !== 'pavilion')) return 0;
+  if (seed === 89300469 && style === 1) return 9.2;
+  if (seed === 1932416137 && style === 5) return 10.4;
+  if (mode !== 'on') return 0;
+  if (seed === 2126859475 && style === 5) return 11.7;
+  if (seed === 975547028 && style === 3) return 4.8;
+  return 0;
+}
+
+function createPanelRun871(THREE,scene,resources,mainScreens,zoneBoards,houses,mode) {
+  const selected=new URLSearchParams(globalThis.location?.search??'').get('batch871')??mode;
+  if(selected!=='on'||THREE.REVISION!=='186'||mainScreens.length<3)return;
+  const src=mainScreens[0]?.material;
+  if(!src?.isMeshBasicMaterial||!src.map?.isCanvasTexture||src.toneMapped||!src.polygonOffset||
+     !THREE.ShaderLib.basic.vertexShader.includes('#include <project_vertex>')||
+     !THREE.ShaderLib.basic.fragmentShader.includes('#include <map_fragment>'))return;
+  const markers=[src.clone(),src.clone()];
+  for(const m of markers)resources.add(m);
+  const width=8,verts=64,indices=96;
+  const base=THREE.Material.prototype,obj=THREE.Object3D.prototype;
+  const ids=new Set(mainScreens.map(x=>x.screen));
+  for(const r of zoneBoards)if(r.own&&r.zone==='comments')ids.add(r.board);
+  for(const h of houses.values())if(h.gallery?.object)ids.add(h.gallery.object);
+  const minimum=Math.min(...Array.from(ids,o=>o.material.id));
+
+  function geometry(o,m) {
+    if(!ids.has(o)||!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||o.isBatchedMesh||
+        o.children.length||o.morphTargetInfluences||!m.isMeshBasicMaterial||
+        !m.map?.isCanvasTexture||m.userData.gardenPatch||m.onBeforeCompile!==base.onBeforeCompile||
+        m.customProgramCacheKey!==base.customProgramCacheKey||m.alphaHash||m.alphaMap||
+        m.aoMap||m.lightMap||m.envMap||m.specularMap||m.vertexColors||m.clippingPlanes||
+        m.stencilWrite||m.dithering||m.premultipliedAlpha||m.alphaToCoverage||
+        m.blending!==THREE.NormalBlending||m.precision!==null)return null;
+    const g=o.geometry,pos=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;
+    if(!index||index.count>indices||!index.count||g.groups.length||
+       pos?.itemSize!==3||pos.count>verts||uv?.itemSize!==2||pos.count!==uv.count||
+       !(pos.array instanceof Float32Array)||!(uv.array instanceof Float32Array)||
+       pos.isInterleavedBufferAttribute||uv.isInterleavedBufferAttribute||pos.normalized||uv.normalized||
+       index.itemSize!==1||index.normalized||index.array.some(i=>i>=pos.count))return null;
+    return {g,pos,pv:pos.version,uv,uvv:uv.version,index,iv:index.version,
+      materialVersion:m.version,tex:m.map};
+  }
+
+  function safe(r) {
+    const {o,m,part:b}=r;
+    if(!b||o.material!==m||o.geometry!==b.g||o.renderOrder!==0||o.children.length||
+       o.castShadow||o.receiveShadow||!o.frustumCulled||o.onBeforeRender!==obj.onBeforeRender||
+       o.onAfterRender!==obj.onAfterRender||m.onBeforeRender!==base.onBeforeRender||
+       m.onBeforeCompile!==base.onBeforeCompile||m.customProgramCacheKey!==base.customProgramCacheKey||
+       m.version!==b.materialVersion||m.map!==b.tex||b.tex.userData?.unpainted||
+       b.tex.channel!==0||!b.tex.matrixAutoUpdate||b.tex.offset.x||b.tex.offset.y||
+       b.tex.repeat.x!==1||b.tex.repeat.y!==1||b.tex.rotation!==0||b.tex.center.x||b.tex.center.y||
+       m.wireframe||m.side!==THREE.FrontSide||m.transparent||m.opacity!==1||m.alphaTest||
+       !m.color.equals(markers[0].color)||m.toneMapped||!m.fog||!m.depthTest||!m.depthWrite||
+       m.depthFunc!==THREE.LessEqualDepth||!m.colorWrite||!m.polygonOffset||
+       m.polygonOffsetFactor!==-1||m.polygonOffsetUnits!==-4||
+       b.g.drawRange.start!==0||b.g.drawRange.count!==Infinity||b.g.groups.length||
+       b.g.index!==b.index||b.iv!==b.index.version||b.g.attributes.position!==b.pos||
+       b.pos.version!==b.pv||b.g.attributes.uv!==b.uv||b.uv.version!==b.uvv)return false;
+    if(!b.world||!b.world.equals(o.matrixWorld)) {
+      if(!(o.matrixWorld.determinant()>0))return false;
+      (b.world??=new THREE.Matrix4()).copy(o.matrixWorld);
+    }
+    return true;
+  }
+
+  function bucket(material) {
+    const g=new THREE.BufferGeometry();
+    resources.add(g);
+    const attr=(n,k,Type=Float32Array)=>new THREE.BufferAttribute(new Type(n*k),k).setUsage(THREE.DynamicDrawUsage);
+    const pos=attr(width*verts,3),uv=attr(width*verts,2),which=attr(width*verts,1),idx=attr(width*indices,1,Uint16Array);
+    g.setAttribute('position',pos);g.setAttribute('uv',uv);g.setAttribute('panelSlot871',which);
+    g.setIndex(idx);g.setDrawRange(0,0);
+    // Not used for rejection; each original mesh is tested individually.
+    // Each reserved material occurs exactly once, so there is no z-sort tie.
+    g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1);
+    const mats=Array.from({length:width},()=>new THREE.Matrix4());
+    const maps=Array.from({length:width-1},()=>material.map);
+    const last=[];
+    material.customProgramCacheKey=()=> 'garden-content-871-eight';
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.panelViews871={value:mats};
+      shader.uniforms.panelMaps871={value:maps};
+      shader.vertexShader='attribute float panelSlot871;\nuniform mat4 panelViews871[8];\nflat out int panelId871;\n'+
+        shader.vertexShader.replace('#include <project_vertex>',[
+          'int slot871=int(panelSlot871); panelId871=slot871;',
+          'vec4 mvPosition=panelViews871[slot871]*vec4(transformed,1.0);',
+          'gl_Position=projectionMatrix*mvPosition;'
+        ].join('\n'));
+      // Explicit gradients before the branch: implicit LOD in non-uniform
+      // control flow is not defined by GLES. All sampler indices are literals.
+      let pick='vec2 px871=dFdx(vMapUv), py871=dFdy(vMapUv);\nvec4 texel871;\n';
+      for(let i=0;i<8;i++) {
+        const sampler=i===0?'map':'panelMaps871['+(i-1)+']';
+        pick+=(i?'else ':'')+(i<7?'if(panelId871=='+i+') ':'')+
+          'texel871=textureGrad('+sampler+', vMapUv, px871, py871);\n';
+      }
+      shader.fragmentShader='flat in int panelId871;\nuniform sampler2D panelMaps871[7];\n'+
+        shader.fragmentShader.replace('#include <map_fragment>',pick+'diffuseColor *= texel871;');
+    };
+    const node=new THREE.Mesh(g,material);
+    node.name='Garden content 871';node.visible=false;node.frustumCulled=false;
+    node.matrixAutoUpdate=false;node.raycast=()=>{};scene.add(node);
+    function fill(items,start,count,camera) {
+      let dirty=last.length!==count;
+      for(let j=0;j<count&&!dirty;j++)dirty=last[j]!==items[start+j];
+      let vi=0,ii=0;
+      material.map=items[start].m.map;
+      maps.fill(material.map);
+      for(let j=0;j<count;j++){
+        const r=items[start+j],b=r.part,o=r.o;
+        if(j)maps[j-1]=r.m.map;
+        o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse,o.matrixWorld);
+        o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
+        mats[j].copy(o.modelViewMatrix);
+        if(!dirty)continue;
+        last[j]=r;
+        pos.array.set(b.pos.array,vi*3);uv.array.set(b.uv.array,vi*2);
+        which.array.fill(j,vi,vi+b.pos.count);
+        for(let t=0;t<b.index.count;t++)idx.array[ii++]=vi+b.index.array[t];
+        vi+=b.pos.count;
+      }
+      if(dirty){
+        last.length=count;g.setDrawRange(0,ii);
+        pos.needsUpdate=uv.needsUpdate=which.needsUpdate=idx.needsUpdate=true;
+      }
+      node.visible=true;
+      return dirty;
+    }
+    return {node,fill};
+  }
+
+  return (stats,frustum,hide)=>{
+    const rows=[],items=[],identity=new THREE.Matrix4();
+    scene.traverse(o=>{
+      if(!o.material||!(o.isMesh||o.isLine||o.isPoints||o.isSprite))return;
+      for(const m of Array.isArray(o.material)?o.material:[o.material]){
+        if(!m||m.id<minimum||m.id>=markers[0].id)continue;
+        rows.push({o,m,source:o.material,part:geometry(o,m)});
+      }
+    });
+    rows.sort((a,b)=>b.m.id-a.m.id);
+    // Do not batch a material with z-sorted siblings, even when one sibling is hidden.
+    for(let i=1;i<rows.length;i++)if(rows[i].m.id===rows[i-1].m.id)rows[i].part=rows[i-1].part=null;
+    stats.panelCandidates=rows.filter(r=>r.part).length;
+    if(stats.panelCandidates<6)return;
+    const groups=markers.map(bucket);
+    stats.panelDraws=stats.panelSaves=stats.panelRewrites=0;
+    stats.panelFrames=stats.panelTotalSaved=0;
+    let ready=false;
+    function begin(){
+      stats.panelDraws=stats.panelSaves=stats.panelRewrites=0;
+    }
+    function submit(renderer,camera){
+      if(!ready){ready=true;return;}
+      if(!renderer.sortObjects||camera.isArrayCamera||!camera.isPerspectiveCamera||scene.overrideMaterial||
+         !scene.matrixWorld.equals(identity)||camera.coordinateSystem!==THREE.WebGLCoordinateSystem||
+         !camera.layers.test(groups[0].node.layers)||!(renderer.capabilities?.maxTextures>=width))return;
+      items.length=0;
+      // Only an uninterrupted tail of active front-facing project sheets may move
+      // to the two reserved material IDs. An intervening opaque object ends it.
+      outer:for(const r of rows){
+        const {o,m}=r;
+        if(o.material!==r.source)return;
+        if(!o.visible||!m.visible||m.transparent||!o.layers.test(camera.layers))continue;
+        let parent=o.parent;
+        while(parent&&parent!==scene){
+          if(parent.isLOD)return;
+          if(!parent.visible)continue outer;
+          if(parent.isGroup&&parent.renderOrder!==0)return;
+          parent=parent.parent;
+        }
+        if(!parent)continue;
+        if(o.frustumCulled&&!o.intersectsFrustum(frustum))continue;
+        if(!safe(r))break;
+        items.push(r);
+        if(items.length===2*width)break;
+      }
+      const n=items.length;
+      if(n<6)return;
+      items.reverse();
+      const cut=n>width?Math.ceil(n/2):n;
+      if(groups[0].fill(items,0,cut,camera))stats.panelRewrites++;
+      if(n>cut&&groups[1].fill(items,cut,n-cut,camera))stats.panelRewrites++;
+      for(const r of items)hide(r.o);
+      stats.panelDraws=n>cut?2:1;
+      stats.panelSaves=n-stats.panelDraws;
+      stats.panelFrames++;stats.panelTotalSaved+=stats.panelSaves;
+    }
+    function finish(){for(const g of groups)g.node.visible=false;}
+    return {begin,submit,finish};
+  };
+}
+
+function dressRim871(lands,contour){
+  function brush(g,columns,radius,profile){
+    const {position:p,normal:n,turfDepth:d}=g.attributes;
+    if(!p||!n||!n.setXYZ||n.count!==p.count||(!columns&&!d))return;
+    const end=columns?Math.min(2*columns,p.count):p.count;
+    for(let i=0;i<end;i++){
+      if(columns ? p.getY(i)<-.04 : d.getX(i)<.999)continue;
+      const x=p.getX(i),z=p.getZ(i),r2=x*x+z*z;
+      if(r2<1e-7||(!columns&&r2<.59*radius*radius))continue;
+      const r=Math.sqrt(r2);
+      if(!columns){
+        // The 26 corners of the original wall and its underside are separate
+        // vertices. The non-basin cylinder uses ratio 1, both other caps .99.
+        const a=Math.atan2(x,z),q=Math.round(a*(13/Math.PI))*(Math.PI/13);
+        if(Math.abs(q-a)>.00002)continue;
+        const f=r/(radius*contour(q,profile));
+        if(Math.min(Math.abs(f-1),Math.abs(f-.99))>.00002)continue;
+      }
+      const v=.23*x+.31*z,h=-.07-.18*Math.abs(v-Math.floor(v)-.5);
+      const w=1/Math.sqrt(1+h*h);
+      n.setXYZ(i,x*(w/r),h*w,z*(w/r));
+    }
+  }
+  for(const l of lands){
+    const g=l.cliff.geometry,columns=g.userData.grid?.columns;
+    if(columns>0)brush(g,columns,0,0);
+    brush(l.top.geometry,0,l.radius,l.profile);
+  }
 }

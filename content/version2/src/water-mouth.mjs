@@ -1,3 +1,6 @@
+import { gardenNormals } from './bake-architecture.mjs';
+import { horizontalProbe } from './horizontal-probe.mjs';
+
 // Row 7 of the fall mesh is the bend over the lip; rows 8–12 fall.
 export const LIP_ROW = 7;
 // Height of the island's top edge above the fall base (world.mjs island top: 0.4 m slab centred on the base).
@@ -37,50 +40,26 @@ export function coastDistance(THREE, polygon, lip, flow, across, side) {
   return result;
 }
 
-// The cliff's triangles the curtain's rays can reach. The rays run level along -flow (across it), so each keeps its
-// side and its height; a triangle whose side and height ranges miss those of every ray is left out (round 21: the
-// rays against the whole island cliff took ~55 ms of each garden build). The kept triangles keep their order and
-// their local coordinates, so the nearest hit is the one found on the whole cliff.
-function curtainProbe(THREE, cliff, lip, across, sides, heights) {
-  const source = cliff.geometry,
-    from = source.attributes.position,
-    index = source.index,
-    start = Math.max(0, source.drawRange.start),
-    end = Math.min(index ? index.count : from.count, source.drawRange.start + source.drawRange.count),
-    margin = 1e-3,
-    kept = [],
-    world = new THREE.Vector3();
-  for (let t = start; t + 2 < end; t += 3) {
-    let s0 = Infinity,
-      s1 = -Infinity,
-      y0 = Infinity,
-      y1 = -Infinity;
-    for (let c = 0; c < 3; c++) {
-      world.fromBufferAttribute(from, index ? index.getX(t + c) : t + c).applyMatrix4(cliff.matrixWorld);
-      const side = (world.x - lip.x) * across.x + (world.z - lip.z) * across.z;
-      s0 = Math.min(s0, side);
-      s1 = Math.max(s1, side);
-      y0 = Math.min(y0, world.y);
-      y1 = Math.max(y1, world.y);
+function coastProbe87(THREE,polygon,lip,flow,across) {
+  // Reuse each coast vertex and its projection across the outlet. Lerp vectors
+  // using the original THREE operations, before evaluating the distance.
+  const local=polygon.map(v=>v.clone().sub(lip)),projected=local.map(v=>v.dot(across));
+  const point=new THREE.Vector3(),n=local.length;
+  return side=>{
+    let result=-Infinity;
+    for(let i=0;i<n;i++){
+      const j=i+1===n?0:i+1,sa=projected[i],sb=projected[j];
+      if(Math.abs(sb-sa)<1e-8||side<Math.min(sa,sb)-1e-8||side>Math.max(sa,sb)+1e-8)continue;
+      const t=(side-sa)/(sb-sa);
+      result=Math.max(result,point.copy(local[i]).lerp(local[j],t).dot(flow));
     }
-    if (
-      s1 < sides[0] - margin ||
-      s0 > sides[1] + margin ||
-      y1 < heights[0] - margin ||
-      y0 > heights[1] + margin
-    )
-      continue;
-    for (let c = 0; c < 3; c++) {
-      const v = index ? index.getX(t + c) : t + c;
-      kept.push(from.getX(v), from.getY(v), from.getZ(v));
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
-  return geometry;
+    return result;
+  };
 }
+
 export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, across, columns, base, height) {
   const started = performance.now();
+  const sampleCoast = coastProbe87(THREE,polygon,lip,flow,across);
   cliff.updateWorldMatrix(true, false);
   const position = geometry.attributes.position,
     rows = position.count / (columns + 1),
@@ -96,12 +75,8 @@ export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, acro
       heights[0] = Math.min(heights[0], point.y);
       heights[1] = Math.max(heights[1], point.y);
     }
-  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
-    reach = curtainProbe(THREE, cliff, lip, across, sides, heights),
-    probe = new THREE.Mesh(reach, material);
-  probe.matrixAutoUpdate = false;
-  probe.matrixWorld.copy(cliff.matrixWorld);
-  const ray = new THREE.Raycaster(),
+  const probe = horizontalProbe(THREE, cliff.geometry, cliff.matrixWorld, heights, { lip, across, sides }),
+    inward = flow.clone().negate(),
     offsets = [-0.1, 0.045, 0.16, 0.34, 0.49, 0.66, 0.78],
     records = [],
     spans = rowSpans(THREE, position, across, columns, rows);
@@ -111,14 +86,13 @@ export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, acro
         index = j * (columns + 1) + k,
         point = new THREE.Vector3().fromBufferAttribute(position, index),
         side = point.clone().sub(lip).dot(across) * fan,
-        coast = coastDistance(THREE, polygon, lip, flow, across, side);
+        coast = sampleCoast(side);
       if (!Number.isFinite(coast)) throw new Error('Water mouth misses the island coast');
       let distance = coast + offsets[j - 6];
       if (j >= 8) {
         const origin = lip.clone().addScaledVector(across, side).addScaledVector(flow, 80);
         origin.y = point.y;
-        ray.set(origin, flow.clone().negate());
-        const hit = ray.intersectObject(probe, false)[0];
+        const hit = probe(origin, inward, Infinity, side);
         if (hit) distance = Math.max(distance, 80 - hit.distance + 0.11);
       }
       // Bow only the falling rows, outward from the already-cleared cliff.
@@ -134,7 +108,7 @@ export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, acro
       if (j === 6 || j === 7) {
         const stored = new THREE.Vector3().fromBufferAttribute(position, index).sub(lip),
           actualSide = stored.dot(across),
-          actualCoast = coastDistance(THREE, polygon, lip, flow, across, actualSide),
+          actualCoast = sampleCoast(actualSide),
           actualDistance = stored.dot(flow);
         records.push({
           row: j,
@@ -145,8 +119,6 @@ export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, acro
         });
       }
     }
-  material.dispose();
-  reach.dispose();
   position.needsUpdate = true;
   const data = [],
     uv = geometry.attributes.uv;
@@ -175,7 +147,7 @@ export function alignWaterMouth(THREE, geometry, cliff, polygon, lip, flow, acro
   }
   geometry.setAttribute('flowData', new THREE.Float32BufferAttribute(data.flat(), 3));
   uv.needsUpdate = true;
-  geometry.computeVertexNormals();
+  gardenNormals(THREE, geometry);
   return {
     cpuMs: performance.now() - started,
     samples: records.length,

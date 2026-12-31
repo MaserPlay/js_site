@@ -1,3 +1,4 @@
+import { paintArt872 } from './project-mark.mjs';
 // The pavilion as a small glass hall you walk into: a deeper floor plan, a glass
 // front with sliding doors that open as the camera comes near, and the project's gallery on the side walls.
 // Local frame as in world.mjs: x along the route tangent, -z towards the bridge, the screen at the back.
@@ -214,19 +215,11 @@ export function buildHall(
     if (loaded) return;
     loaded = true;
     pictures.forEach((picture, k) => {
-      const image = new Image();
-      image.crossOrigin = 'anonymous';
-      image.decoding = 'async';
-      image.onload = () => {
-        image.onload = image.onerror = null;
-        if (isDisposed()) return;
-        atlas.draw(k, image);
-        invalidate();
-      };
-      image.onerror = () => {
-        image.onload = image.onerror = null;
-      };
-      image.src = picture.src;
+      paintArt872(project,picture.src,image=>{
+      if(isDisposed())return;
+      atlas.draw(k,image);
+      invalidate();
+    });
     });
   }
   return {

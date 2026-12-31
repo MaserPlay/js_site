@@ -59,27 +59,44 @@ function crossSection(position, columns, rows, y) {
   return ring.sort((p, q) => p.a - q.a);
 }
 
-// Distance from the island axis to the skin along polar angle a (the chord of the ring, as rendered).
+// Each curtain samples the same few adjacent chords many times. Reuse
+// chord coefficients and try the previous interval before a binary search.
+// The ring data and the result of the original interpolation are unchanged.
+const sections = new WeakMap();
+function indexSurface(surface) {
+  let result = sections.get(surface);
+  if (result) return result;
+  result = surface.rings.map(ring => {
+    if (!ring) return null;
+    const edges = ring.map((p, i) => {
+      const q = ring[(i + 1) % ring.length];
+      const dx = q.x - p.x, dz = q.z - p.z;
+      return { a: p.a, b: q.a, dx, dz, cross: p.x * dz - p.z * dx, p };
+    });
+    return { edges, recent: edges[0] };
+  });
+  sections.set(surface, result);
+  return result;
+}
 function ringRadius(ring, angle) {
-  const a = ((angle % TAU) + TAU) % TAU,
-    last = ring.length - 1;
-  let lo = last,
-    hi = 0;
-  if (a >= ring[0].a && a < ring[last].a) {
-    lo = 0;
-    hi = last;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (ring[mid].a <= a) lo = mid;
+  // The caller supplies atan2 in [-pi, pi]. Preserve the rounding of
+  // (angle + TAU) % TAU, including negative angles close to zero.
+  const wrapped = angle + TAU;
+  const a = wrapped >= TAU ? wrapped - TAU : wrapped;
+  let e = ring.recent;
+  if (!(e.a <= a && a < e.b)) {
+    const edges = ring.edges;
+    let i = 0, hi = edges.length - 1;
+    if (a < edges[0].a || a >= edges[hi].a) i = hi;
+    else while (hi - i > 1) {
+      const mid = (i + hi) >> 1;
+      if (edges[mid].a <= a) i = mid;
       else hi = mid;
     }
+    ring.recent = e = edges[i];
   }
-  const p = ring[lo],
-    q = ring[hi],
-    dx = q.x - p.x,
-    dz = q.z - p.z,
-    den = Math.sin(a) * dz - Math.cos(a) * dx;
-  return Math.abs(den) < 1e-9 ? Math.hypot(p.x, p.z) : (p.x * dz - p.z * dx) / den;
+  const den = Math.sin(a) * e.dz - Math.cos(a) * e.dx;
+  return Math.abs(den) < 1e-9 ? Math.hypot(e.p.x, e.p.z) : e.cross / den;
 }
 
 /**
@@ -109,12 +126,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  *   userData.strandPaths (the straight hang of each strand).
  */
 export function planDrape({ surface, frame, origin, yaw, width, length, paths }) {
+  const rings = indexSurface(surface);
   const { strands: S, knots: K } = DRAPE,
     w = Math.abs(width),
     outX = Math.sin(yaw),
     outZ = Math.cos(yaw),
-    sideX = Math.cos(yaw),
-    sideZ = -Math.sin(yaw),
+    sideX = outZ,
+    sideZ = -outX,
     cr = Math.cos(frame.rotation),
     sr = Math.sin(frame.rotation);
   // A world (x, z) in the cliff geometry's own frame (the island is rotated, then stretched).
@@ -123,15 +141,19 @@ export function planDrape({ surface, frame, origin, yaw, width, length, paths })
       dz = z - frame.z;
     return [(cr * dx - sr * dz) / frame.stretch, (sr * dx + cr * dz) * frame.stretch];
   };
-  // Signed distance of a world point outside the cliff at knot k, and its rate along the outward axis.
-  const outside = (k, x, z) => {
-    const [gx, gz] = local(x, z),
-      [ox, oz] = local(x + outX, z + outZ),
-      r = Math.hypot(gx, gz);
-    return {
-      gap: r - ringRadius(surface.rings[k], Math.atan2(gx, gz)),
-      rate: ((ox - gx) * gx + (oz - gz) * gz) / Math.max(r, 1e-6)
-    };
+  // Hold the same arithmetic order as the original paired local positions.
+  // Avoid two temporary arrays and a result object in every fitting step.
+  const correction = (ring, x, z, clearance) => {
+    const dx = x - frame.x, dz = z - frame.z;
+    const gx = (cr * dx - sr * dz) / frame.stretch,
+      gz = (sr * dx + cr * dz) * frame.stretch;
+    const dx1 = x + outX - frame.x, dz1 = z + outZ - frame.z;
+    const ox = (cr * dx1 - sr * dz1) / frame.stretch,
+      oz = (sr * dx1 + cr * dz1) * frame.stretch;
+    const r = Math.hypot(gx, gz),
+      gap = r - ringRadius(ring, Math.atan2(gx, gz)),
+      rate = ((ox - gx) * gx + (oz - gz) * gz) / Math.max(r, 1e-6);
+    return (gap - clearance) / Math.max(rate, 0.25);
   };
   // The straight hang of a strand at geometry height y: [x, z]. Below its tip the tip's own place, so the knots just
   // under a strand still carry where the rock has got to.
@@ -145,21 +167,25 @@ export function planDrape({ surface, frame, origin, yaw, width, length, paths })
   };
   // The face's lean at knot k and bearing `angle` widens the clearance a strand needs (square to the face, not level).
   const faceClearance = (k, angle) => {
-    const ring = surface.rings[k],
-      above = surface.rings[Math.max(k - 1, 0)] || ring,
-      below = surface.rings[Math.min(k + 1, K - 1)] || ring,
+    const ring = rings[k],
+      above = rings[Math.max(k - 1, 0)] || ring,
+      below = rings[Math.min(k + 1, K - 1)] || ring,
       run = Math.abs(ringRadius(above, angle) - ringRadius(below, angle)),
       drop = drapeDepth(Math.min(k + 1, K - 1)) - drapeDepth(Math.max(k - 1, 0));
     return DRAPE.clearance * Math.hypot(1, clamp(run / drop, 0, 3));
   };
   // Outermost face over the strand's width: the strand lies on the ridge, not in a crevice between.
   const outermost = (k, px, pz, clearance) => {
+    const ring = rings[k];
     let t = -Infinity;
-    for (const across of [-DRAPE.lateral, 0, DRAPE.lateral]) {
+    for (let i = -1; i <= 1; i++) {
+      const across = i * DRAPE.lateral;
+      const x = px + sideX * across, z = pz + sideZ * across;
       let u = 0;
       for (let it = 0; it < 4; it++) {
-        const { gap, rate } = outside(k, px + sideX * across + outX * u, pz + sideZ * across + outZ * u);
-        u -= (gap - clearance) / Math.max(rate, 0.25);
+        const next = u - correction(ring, x + outX * u, z + outZ * u, clearance);
+        if (next === u) break;
+        u = next;
       }
       t = Math.max(t, clamp(u, -6, 6));
     }
@@ -171,7 +197,7 @@ export function planDrape({ surface, frame, origin, yaw, width, length, paths })
     const d = drapeDepth(k),
       b = hang(s, -d / (w * stretch));
     let t = previous;
-    if (b && surface.rings[k] && d >= DRAPE.lip) {
+    if (b && rings[k] && d >= DRAPE.lip) {
       const px = origin.x + sideX * b[0] * width + outX * b[1] * w,
         pz = origin.z + sideZ * b[0] * width + outZ * b[1] * w,
         [gx, gz] = local(px, pz);
@@ -191,25 +217,26 @@ export function planDrape({ surface, frame, origin, yaw, width, length, paths })
         return drapeDepth(k - 1);
     return Infinity;
   };
-  function fit(span) {
-    const stretch = span / 4,
-      offsets = new Float32Array(S * K),
-      lead = [];
-    for (let s = 0; s < S; s++)
-      for (let k = 0; k < K; k++) {
-        const { t, z } = knot(s, k, stretch, k ? offsets[s * K + k - 1] : 0);
-        offsets[s * K + k] = t;
-        if (s === 0) lead.push(z);
-      }
-    return { offsets, cut: wallCut(lead, span) };
+  // Only the lead strand decides whether the curtain has to be shorter.
+  // Avoid calculating and discarding every other strand in that case.
+  const offsets = new Float32Array(S * K), lead = new Float64Array(K);
+  function fitStrand(s, stretch) {
+    const start = s * K;
+    for (let k = 0; k < K; k++) {
+      const { t, z } = knot(s, k, stretch, k ? offsets[start + k - 1] : 0);
+      offsets[start + k] = t;
+      if (s === 0) lead[k] = z;
+    }
   }
-  let result = fit(length),
-    span = length;
-  if (result.cut < w * length) {
-    span = Math.min(length, Math.max(DRAPE.minLength, result.cut / w));
-    result = fit(span);
+  let span = length;
+  fitStrand(0, span / 4);
+  const cut = wallCut(lead, span);
+  if (cut < w * length) {
+    span = Math.min(length, Math.max(DRAPE.minLength, cut / w));
+    if (span !== length) fitStrand(0, span / 4);
   }
-  return { offsets: result.offsets, length: span };
+  for (let s = 1; s < S; s++) fitStrand(s, span / 4);
+  return { offsets, length: span };
 }
 
 // One row of offsets per instance (undefined: no drape, all zero) as a float texture the vine shader reads by

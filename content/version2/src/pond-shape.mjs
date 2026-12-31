@@ -43,9 +43,8 @@ export function pondPhases(seed) {
 export function pondRadius(theta, seed) {
   const phases = pondPhases(seed);
   let r = POND_SHAPE.base;
-  POND_SHAPE.harmonics.forEach(([k, a], i) => {
-    r -= a * Math.cos(k * theta + phases[i]);
-  });
+  const h=POND_SHAPE.harmonics;
+  for(let i=0;i<h.length;i++) r -= h[i][1] * Math.cos(h[i][0] * theta + phases[i]);
   return r;
 }
 
@@ -55,40 +54,46 @@ export const POND_EDGE_GLSL = (() => {
     f = v => v.toFixed(4),
     scales = POND_SHAPE.harmonics.map(h => f(h[2])).join(','),
     offsets = POND_SHAPE.harmonics.map(h => f(h[3])).join(',');
-  return `float pondEdge(vec2 p,float seed){
+  return `float pondEdge(vec2 p,float seed,float insetBasin){
       vec2 z=normalize(p+vec2(1e-5,0.));
       z=vec2(z.y,z.x);
       vec2 z2=vec2(z.x*z.x-z.y*z.y,2.*z.x*z.y),z3=vec2(z2.x*z.x-z2.y*z.y,z2.x*z.y+z2.y*z.x),
           z5=vec2(z3.x*z2.x-z3.y*z2.y,z3.x*z2.y+z3.y*z2.x);
       vec3 ph=${f(TAU)}*fract(seed*vec3(${scales})+vec3(${offsets}));
-      return ${f(POND_SHAPE.base)}-${f(a2)}*(z2.x*cos(ph.x)-z2.y*sin(ph.x))-${f(a3)}*
-          (z3.x*cos(ph.y)-z3.y*sin(ph.y))-${f(a5)}*(z5.x*cos(ph.z)-z5.y*sin(ph.z));
+      float side=2.*seed-1.,inset=smoothstep(0.,1.,.42-z.x);
+      float notch=z.y-.7*side;
+      float cove=1.-insetBasin*inset*((.048+.15*side*side)*(1.+.71*side*z.y)+.13*max(0.,1.-6.*notch*notch)*(1.-.5*side*side));
+      return cove*(${f(POND_SHAPE.base)}-${f(a2)}*(z2.x*cos(ph.x)-z2.y*sin(ph.x))-${f(a3)}*
+          (z3.x*cos(ph.y)-z3.y*sin(ph.y))-${f(a5)}*(z5.x*cos(ph.z)-z5.y*sin(ph.z)));
     }`;
 })();
 
 // A chain vertex is { a: angle from the outlet (signed: + right, - left), rho: radius in basin ellipse units }.
 const vertexPoint = v => [v.rho * Math.sin(v.a), v.rho * Math.cos(v.a)];
-// Distance from the centre to the segment v-w along the direction `a`.
-function segmentRadius(v, w, a) {
-  const [x0, y0] = vertexPoint(v),
-    [x1, y1] = vertexPoint(w),
-    det = Math.sin(a) * (y1 - y0) - Math.cos(a) * (x1 - x0);
-  return Math.abs(det) < 1e-9 ? Infinity : Math.abs(((x1 - x0) * y0 - (y1 - y0) * x0) / det);
-}
-// Pushes the chain's vertices out, 1.2 % at a time, until every segment lies beyond the outline (times 1 + reach).
-function growChain(chain, seed, reach) {
-  for (let pass = 0; pass < 80; pass++) {
-    let grown = false;
-    for (let j = 0; j + 1 < chain.length; j++)
-      for (let n = 0; n <= 12; n++) {
-        const a = chain[j].a + ((chain[j + 1].a - chain[j].a) * n) / 12;
-        if (segmentRadius(chain[j], chain[j + 1], a) < pondRadius(a, seed) * (1 + reach)) {
-          chain[j].rho *= 1.012;
-          chain[j + 1].rho *= 1.012;
-          grown = true;
+function growChain(chain,seed,reach) {
+  // Retain fixed angles and radii of the test points as the edge endpoints grow.
+  const n=chain.length,nSeg=n-1;
+  const basis=new Float64Array(n*2+nSeg*13*3);
+  for(let i=0;i<n;i++){basis[2*i]=Math.sin(chain[i].a);basis[2*i+1]=Math.cos(chain[i].a)}
+  for(let pass=0;pass<80;pass++){
+    let grown=false,k=n*2;
+    for(let j=0;j<nSeg;j++){
+      const v=chain[j],w=chain[j+1];
+      const sv=basis[j*2],cv=basis[j*2+1],sw=basis[j*2+2],cw=basis[j*2+3];
+      let x=v.rho*sv,y=v.rho*cv,dx=w.rho*sw-x,dy=w.rho*cw-y;
+      for(let i=0;i<=12;i++,k+=3){
+        if(!pass){
+          const a=v.a+((w.a-v.a)*i)/12;
+          basis[k]=Math.sin(a);basis[k+1]=Math.cos(a);basis[k+2]=pondRadius(a,seed)*(1+reach);
+        }
+        const det=basis[k]*dy-basis[k+1]*dx;
+        if(Math.abs(det)>=1e-9&&Math.abs((dx*y-dy*x)/det)<basis[k+2]){
+          v.rho*=1.012;w.rho*=1.012;grown=true;
+          x=v.rho*sv;y=v.rho*cv;dx=w.rho*sw-x;dy=w.rho*cw-y;
         }
       }
-    if (!grown) return;
+    }
+    if(!grown)return;
   }
 }
 

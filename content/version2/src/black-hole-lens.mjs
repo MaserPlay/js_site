@@ -31,7 +31,7 @@ export const LENS_FRAGMENT = `uniform sampler2D tDiffuse;
     else p.y*=aspect;
     return p+center;
   }
-  // Mirror at the frame edges, so the bent view never samples outside it.
+
   vec2 fold(vec2 uv){
     return 1.-abs(1.-mod(uv,2.));
   }
@@ -42,12 +42,12 @@ export const LENS_FRAGMENT = `uniform sampler2D tDiffuse;
   float sHash(vec2 c){
     return fract(sin(dot(c,vec2(127.1,311.7)))*43758.5453);
   }
-  // One layer of stars (cells per unit across), flown through: they stream out from the middle and stretch
-  // radially as they pass.
+
+
   float starLayer(vec2 p,float cells,float speed,float seed){
     float r=max(length(p),1e-4);
     vec2 dir=p/r;
-    // Flying forward: the field expands from the centre (a point at r was at r/zoom a moment ago).
+
     float zoom=exp(voyage*speed);
     vec2 q=p/zoom*cells+seed*17.;
     vec2 cell=floor(q),f=fract(q)-.5;
@@ -55,21 +55,21 @@ export const LENS_FRAGMENT = `uniform sampler2D tDiffuse;
     if(h<.72)return 0.;
     vec2 off=vec2(sHash(cell+3.1),sHash(cell+7.7))-.5;
     vec2 d=f-off*.6;
-    // Streak along the radius, longer for faster layers and further out.
+
     float along=dot(d,dir),across=dot(d,vec2(-dir.y,dir.x));
     float len=1.+speed*r*2.2;
     return smoothstep(.09,0.,length(vec2(along/len,across)))*(.4+.6*fract(h*13.));
   }
-  // Deep space seen through the horizon (p in screen-plane units, centred on the hole).
+
   vec3 cosmos(vec2 p){
     float r=length(p),a=atan(p.y,p.x+1e-5);
-    // Nebulae: soft clouds in the portal's colours, drifting outward as we fly.
+
     vec2 n=p*(1.6-voyage*.8);
     float cloud=.5+.25*sin(n.x*3.1+sin(n.y*2.3+time*.2)*1.7)+.25*sin(n.y*2.7-n.x*1.3+voyage*2.);
     vec3 neb=mix(vec3(.04,.22,.32),vec3(.2,.05,.34),.5+.5*sin(a*1.5+voyage*3.))+vec3(.28,.04,.18)*
         smoothstep(.7,1.,cloud);
     vec3 c=vec3(.002,.003,.012)+neb*neb*cloud*.45;
-    // The galaxy: a two-armed log spiral that grows as we close on it; at the cut (voyage ~.5) we pass its disc.
+
     float g=.06*exp(voyage*4.6),gr=r/g,ga=a+voyage*1.4;
     float arms=pow(.5+.5*cos(2.*(ga-log(max(gr,1e-3))*2.2)),3.);
     float disc=(exp(-gr*1.3)*(.15+.75*arms)+exp(-gr*gr*9.)*.7)*.55;
@@ -85,7 +85,7 @@ export const LENS_FRAGMENT = `uniform sampler2D tDiffuse;
     }
     vec2 p=toPlane(vUv);
     float r=length(p),rs=horizon,a=atan(p.y,p.x+1e-5);
-    // Frame dragging: the view twists harder towards the horizon.
+
     float twist=spin*rs*rs/max(r*r,rs*rs*.8);
     float c=cos(twist),s=sin(twist);
     vec2 q=mat2(c,-s,s,c)*p;
@@ -93,21 +93,21 @@ export const LENS_FRAGMENT = `uniform sampler2D tDiffuse;
     vec3 color=vec3(texture2D(tDiffuse,fold(toUv(bend(q,e*(1.+${LENS.chroma.toFixed(3)}))))).r,
     texture2D(tDiffuse,fold(toUv(bend(q,e)))).g,
     texture2D(tDiffuse,fold(toUv(bend(q,e*(1.-${LENS.chroma.toFixed(3)}))))).b);
-    // Light climbing out of the well dims and reddens near the horizon.
+
     float well=smoothstep(rs,rs*2.2,r);
     color*=mix(vec3(.55,.35,.5),vec3(1.),well);
-    // Accretion swirl: bright streams spiralling in, hotter on the side turning towards the viewer.
+
     float d=(r-rs*${LENS.disc.toFixed(3)})/(rs*.45);
     float streams=.55+.45*sin(a*7.-log(max(r,1e-3))*9.+time*5.*sign(spin+1e-3));
     float beam=.55+.45*sin(a+time*.8);
-    // In the portal's own colours: turquoise and violet streams with pink between (the vortex reference).
+
     float hue=.5+.5*sin(a*2.-time);
     color+=mix(mix(vec3(.08,.75,1.),vec3(.45,.15,1.),hue),vec3(1.,.25,.75),smoothstep(.7,1.,streams)*.5)*
         exp(-d*d)*streams*beam*1.2*glow;
-    // Photon ring: a thin, very bright circle just outside the horizon.
+
     float pr=(r-rs*${LENS.ring.toFixed(3)})/(rs*.035+.002);
     color+=vec3(.82,.95,1.)*exp(-pr*pr)*(1.2+.8*beam)*glow;
-    // Inside the horizon: deep space, flown through (it was a black disc).
+
     float inside=1.-smoothstep(rs*.97,rs*1.03,r);
     color=mix(color,cosmos(p),inside);
     gl_FragColor=vec4(color,base.a);
@@ -201,3 +201,19 @@ export function lensShape(t, cut = 0.55) {
     voyage: voyageAt(t)
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 34 Mirror at the frame edges, so the bent view never samples outside it.
+// GLSL 45 One layer of stars (cells per unit across), flown through: they stream out from the middle and stretch
+// GLSL 46 radially as they pass.
+// GLSL 50 Flying forward: the field expands from the centre (a point at r was at r/zoom a moment ago).
+// GLSL 58 Streak along the radius, longer for faster layers and further out.
+// GLSL 63 Deep space seen through the horizon (p in screen-plane units, centred on the hole).
+// GLSL 66 Nebulae: soft clouds in the portal's colours, drifting outward as we fly.
+// GLSL 72 The galaxy: a two-armed log spiral that grows as we close on it; at the cut (voyage ~.5) we pass its disc.
+// GLSL 88 Frame dragging: the view twists harder towards the horizon.
+// GLSL 96 Light climbing out of the well dims and reddens near the horizon.
+// GLSL 99 Accretion swirl: bright streams spiralling in, hotter on the side turning towards the viewer.
+// GLSL 103 In the portal's own colours: turquoise and violet streams with pink between (the vortex reference).
+// GLSL 107 Photon ring: a thin, very bright circle just outside the horizon.
+// GLSL 110 Inside the horizon: deep space, flown through (it was a black disc).

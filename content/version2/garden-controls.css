@@ -3466,13 +3466,7 @@ summary:focus-visible {
     max-width: min(300px, calc(100vw - 460px));
   }
 }
-/* Portal walk: the status moves into the free area left of the chooser. */
-@media (min-width: 901px) {
-  #garden-app:has(.portal-dialog[open]) .travel-status {
-    left: calc((100vw - 568px) / 2);
-    max-width: calc(100vw - 624px);
-  }
-}
+
 @media (min-width: 741px) and (max-width: 900px) and (min-height: 501px) {
   #garden-app:has(#travel-status:not([hidden])) .portal-dialog[open] {
     max-height: calc(100svh - 300px);
@@ -3613,10 +3607,7 @@ summary:focus-visible {
     font-size: 13px;
     margin-bottom: 10px;
   }
-  #garden-app:has(.portal-dialog[open]) .travel-status {
-    left: calc((100vw - 568px) / 2);
-    max-width: calc(100vw - 600px);
-  }
+  
 }
 /* Lower still (a browser's toolbar on a phone on its side) the tagline leaves the entry no room above the dock. */
 @media (min-width: 741px) and (max-height: 386px) {
@@ -3655,4 +3646,175 @@ summary:focus-visible {
   #garden-app .journey-center:not(:has(.has-birthday)) {
     display: none;
   }
+}
+
+/* Keep the intro out of the first composited frame of a lift ride. */
+#garden-app.is-scenic #hero[hidden] {
+  transition: none;
+  visibility: hidden;
+}
+
+/* Before the first visit a desktop drag offers the camera reset in place of the landing CTA. */
+@media (min-width: 741px) {
+  #garden-app.is-overview.is-exploring:not(.is-scenic) #hero {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+/* Centre Skip over the real dock. The chooser can shrink vertically when
+   the screen cannot fit the active trip, the right dial and the dock. */
+#garden-app.is-portal #travel-status {
+  left: 50%;
+  bottom: calc(var(--journey-bar-top, 132px) + 10px);
+  max-width: min(500px, 100vw - 24px);
+  justify-content: center;
+  flex-wrap: nowrap;
+  padding: 6px 12px;
+  z-index: 10;
+}
+#garden-app.is-portal #travel-status #skip {
+  min-height: 44px;
+  height: auto;
+}
+#garden-app.is-portal #travel-message {
+  flex: 0 1 auto;
+}
+@media (min-width: 741px) and (max-width: 1239px) and (min-height: 665px) {
+  #garden-app.is-portal:has(#travel-status:not([hidden])) #portal-dialog[open] {
+    max-height: calc(100svh - var(--journey-bar-top, 132px) - 162px);
+  }
+}
+@media (max-width: 740px), (max-height: 664px) {
+  #garden-app.is-portal #travel-status {
+    bottom: calc(var(--journey-bar-top, 129px) + 6px);
+    padding: 4px 10px;
+    gap: 8px;
+  }
+}
+/* The regular 432 px dial needs space above the dock. Use the existing
+   swipeable picker on short windows too, including phones on their side. */
+@media (max-width: 740px), (max-height: 664px) {
+  #garden-app.is-portal #portal-dialog #portal-close {
+    width: 44px;
+    height: 44px;
+  }
+  #garden-app.is-portal:has(#portal-dialog[open]) .top-context {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #garden-app.is-portal #portal-dialog.rune-portal[open] {
+    --clear-dock: calc(var(--journey-bar-top, 129px) + 8px);
+    top: auto;
+    bottom: var(--clear-dock);
+    max-height: calc(100svh - var(--clear-dock) - 62px);
+    z-index: 9;
+  }
+  #garden-app.is-portal:has(#travel-status:not([hidden])) #portal-dialog.rune-portal[open] {
+    --clear-dock: calc(var(--journey-bar-top, 129px) + 66px);
+    max-height: max(60px, 100svh - var(--clear-dock) - 62px);
+  }
+}
+@media (min-width: 741px) and (max-height: 664px) {
+  #garden-app.is-portal #portal-dialog.rune-portal[open] {
+    width: min(880px, 100vw - 24px);
+    margin-inline: auto;
+  }
+}
+@media (max-width: 740px) and (max-height: 611px) and (orientation: portrait) {
+  #garden-app.is-portal #portal-dialog .rune-preview p {
+    display: none;
+  }
+  #garden-app.is-portal #portal-dialog.rune-portal[open] {
+    padding-block: 8px 10px;
+  }
+  #garden-app.is-portal #portal-projects.rune-sigils {
+    padding-block: 6px;
+  }
+  #garden-app.is-portal #portal-go.rune-go {
+    min-height: 46px;
+    margin-top: 6px;
+  }
+}
+/* A single row keeps the selected project, swipe strip, Enter and Close
+   accessible when there is not enough room for a second row. */
+@media (max-height: 397px) and (orientation: landscape) {
+  #garden-app.is-portal #portal-dialog.rune-portal[open] {
+    --core: 44px;
+    min-height: 60px;
+    padding: 3px 9px;
+  }
+  #garden-app.is-portal #portal-dialog .rune-head :is(.eyebrow,h2) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #garden-app.is-portal #portal-dialog #portal-close {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+  }
+  #garden-app.is-portal #portal-dialog #portal-body {
+    grid-template-columns: 44px minmax(0, 164px) minmax(76px, 1fr) 150px 44px;
+    column-gap: 8px;
+    align-items: center;
+  }
+  #garden-app.is-portal #portal-projects.rune-sigils {
+    padding-block: 2px;
+    max-height: 52px;
+    --sigil: 44px;
+  }
+  #garden-app.is-portal #portal-dialog #portal-go {
+    position: relative;
+    inset: auto;
+    grid-column: 4;
+    grid-row: 1;
+    min-height: 44px;
+    width: 100%;
+    padding-inline: 4px 12px;
+    gap: 5px;
+  }
+  #garden-app.is-portal #portal-go .rune-go-label {margin: 0}
+  #garden-app.is-portal #portal-dialog .rune-preview h3 {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  #garden-app.is-portal #portal-dialog .rune-preview {
+    min-width: 0;
+  }
+}
+@media (max-height: 397px) and (orientation: landscape) and (max-width: 579px) {
+  #garden-app.is-portal #portal-dialog #portal-body {
+    grid-template-columns: 44px minmax(62px,1fr) 108px 44px;
+  }
+  #garden-app.is-portal #portal-dialog #portal-projects {grid-column: 2}
+  #garden-app.is-portal #portal-dialog #portal-go {grid-column: 3}
+  #garden-app.is-portal #portal-dialog :is(.rune-preview,.rune-go-orb) {display: none}
+}
+
+/* A touch browser may retarget a press just outside a button. Keep the
+   announcement clear of the central drag area in short, wide viewports. */
+@media (min-width: 741px) and (max-height: 500px) {
+  #garden-app .overview-announcement {
+    max-width: calc(50vw - 64px);
+  }
+}
+
+/* The compact chooser has six pixels above Skip. Anchor its opening
+   animation to the bottom edge so a scale never covers the control. */
+@media (max-width: 740px), (max-height: 664px) {
+  #garden-app.is-portal:not(.reduce-motion) #portal-dialog.rune-portal[open] {
+    transform-origin: 50% 100%;
+    animation-name: rune-sheet-entry;
+  }
+}
+@keyframes rune-sheet-entry {
+  from { opacity: 0; transform: scale(.98); }
+  to { opacity: 1; transform: none; }
 }

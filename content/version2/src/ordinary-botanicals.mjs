@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 // Original opaque botanical geometry. The central comparison trees do not use it.
 // A leaf is a folded solid polygon, never an alpha card. All shoots share buffers.
 export function createOrdinarySpray(THREE, lowDetail = false, shrub = false) {
@@ -92,7 +93,7 @@ export function createOrdinarySpray(THREE, lowDetail = false, shrub = false) {
   leaves.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   leaves.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   leaves.setIndex(indices);
-  leaves.computeVertexNormals();
+  gardenNormals(THREE, leaves);
   leaves.computeBoundingBox();
   const twigs = new THREE.BufferGeometry();
   twigs.setAttribute('position', new THREE.Float32BufferAttribute(wood, 3));
@@ -148,7 +149,7 @@ export function createGardenFlower(THREE) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(indices);
-  g.computeVertexNormals();
+  gardenNormals(THREE, g);
   g.computeBoundingBox();
   return g;
 }
@@ -160,19 +161,30 @@ export function setDeciduousSeason(objects, season) {
 
 // Compact near/far instances from immutable season matrices; never compact a prior result.
 export function createFoliagePartition(THREE) {
-  const lodMatrix = new THREE.Matrix4(),
-    lodPosition = new THREE.Vector3();
-  return (records, position, economy) => {
+  const masks = new WeakMap();
+  const lodPosition = new THREE.Vector3();
+  return (records, position, economy, dirty = true) => {
     for (const lod of records) {
-      let close = 0,
-        distant = 0;
-      for (let i = 0; i < lod.matrices.length; i++) {
-        lodMatrix.copy(lod.matrices[i]);
-        lodPosition.setFromMatrixPosition(lodMatrix);
-        const target =
-            lod.snowy || (!economy && lodPosition.distanceToSquared(position) < 22 * 22) ? lod.near : lod.far,
-          index = target === lod.near ? close++ : distant++;
-        target.setMatrixAt(index, lodMatrix);
+      let mask = masks.get(lod), changed = dirty;
+      if (!mask || mask.length !== lod.matrices.length) {
+        mask = new Uint8Array(lod.matrices.length);
+        masks.set(lod, mask);
+        changed = true;
+      }
+      if (!changed && lod.snowy) continue;
+      for (let i = 0; i < mask.length; i++) {
+        const near = lod.snowy || (!economy &&
+          lodPosition.setFromMatrixPosition(lod.matrices[i]).distanceToSquared(position) < 22 * 22) ? 1 : 0;
+        if (mask[i] !== near) changed = true;
+        mask[i] = near;
+      }
+      // No re-upload or bounds update unless actual LOD membership changed.
+      if (!changed) continue;
+      let close = 0, distant = 0;
+      for (let i = 0; i < mask.length; i++) {
+        const target = mask[i] ? lod.near : lod.far;
+        const index = mask[i] ? close++ : distant++;
+        target.setMatrixAt(index, lod.matrices[i]);
         if (lod.colors[i]) target.setColorAt(index, lod.colors[i]);
         // Island owners travel with their compacted instance for filter transitions.
         const owners = lod.owners && target.geometry.attributes.gardenOwner;

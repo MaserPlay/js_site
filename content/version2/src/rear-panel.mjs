@@ -1,3 +1,4 @@
+import { paintArt872 } from './project-mark.mjs';
 // The back of each pavilion screen: a lit poster in the project's accent colour (number, icon, name,
 // status, description, dates, a framed preview and a cue that the exhibit is on the other side).
 import { paintContext } from './paint-canvas.mjs';
@@ -208,20 +209,11 @@ export function createRearPanel(THREE, project, index, { resources, invalidate, 
   }
   const load = (source, assign) => {
     if (!source) return;
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.decoding = 'async';
-    image.onload = () => {
-      image.onload = image.onerror = null;
-      if (isDisposed()) return;
-      assign(image);
-      draw();
+    paintArt872(project,source,image=>{
+      if(isDisposed())return;
+      assign(image);draw();
       invalidate();
-    };
-    image.onerror = () => {
-      image.onload = image.onerror = null;
-    };
-    image.src = source;
+    });
   };
   draw();
   load(project.image, image => {

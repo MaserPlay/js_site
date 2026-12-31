@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 // A bridge's walking deck as one continuous mesh along its points, in three strips across (edge, inner, edge);
 // under stair treads the inner strip is left out. world.mjs creates the builder while it builds a garden
 // (buildWorldSteps).
@@ -37,7 +38,7 @@ export function createDeckBuilder(world) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(indices);
-    g.computeVertexNormals();
+    gardenNormals(THREE, g);
     const deck = mesh(g, palette.bridgeDeck, parent);
     floors.push(deck);
     mesh(createBridgeShell(THREE, points, width), palette.stone, parent);

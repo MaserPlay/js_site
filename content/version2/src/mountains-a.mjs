@@ -388,10 +388,10 @@ void main() {
   vec3 ray = world.xyz - cameraPosition;
   float d = length(ray);
   vDistance = d;
-  // Fog and the cloud sea see the true position.
+
   vec4 mvPosition = viewMatrix * world;
   #include <fog_vertex>
-  // The far side of the ring slides along its view ray to stay inside the far plane (same pixel, nearer depth).
+
   float squeeze = d > farKnee ? (farKnee + farSpan * (1.0 - exp((farKnee - d) / farSpan))) / d : 1.0;
   gl_Position = projectionMatrix * (viewMatrix * vec4(cameraPosition + ray * squeeze, 1.0));
 }`;
@@ -425,8 +425,8 @@ const FRAGMENT = /* glsl */ `
     return fract((p.x + p.y) * p.z);
   }
   // After Inigo Quilez, value noise with analytic derivatives (third-party-notices.txt).
-  // 3D value noise (x) with its gradient (yzw). Solid noise, so steep faces are not smeared into vertical streaks
-  // the way a ground-plane (xz) pattern is.
+
+
   vec4 mNoise(vec3 x) {
     vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
     float a = mHash(i), b = mHash(i + vec3(1.0, 0.0, 0.0)), c = mHash(i + vec3(0.0, 1.0, 0.0));
@@ -447,16 +447,16 @@ const FRAGMENT = /* glsl */ `
   }
   void main() {
     vec3 n = normalize(vNormal);
-    // Ground covered by one pixel (m): an octave fades out before it gets small enough to shimmer, so the far ring
-    // runs fewer octaves.
+
+
     float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld))) + 1e-4;
-    // Four octaves of detail (38, 17, 7.5, 3.4 m): breakup for every material edge and the bump that roughens the
-    // light; the finest is also the forest canopy.
+
+
     vec3 p = vWorld / 38.0;
     float freq = 1.0 / 38.0, amp = 0.5, detail = 0.0, canopy = 0.5, mid = 0.5;
     vec3 grad = vec3(0.0);
-    // Two more octaves (1.5, 0.68 m) only where a pixel can hold them: rock grain and the cracks up close, their
-    // bump halved so the faces turn rough, not noisy.
+
+
     float crackNoise = 0.0, micro = 0.0, crackWidth = 1.0;
     for (int o = 0; o < 6; o++) {
       float keep = 1.0 - smoothstep(0.2, 0.45, pixel * freq);
@@ -477,23 +477,23 @@ const FRAGMENT = /* glsl */ `
       amp *= 0.5;
     }
     float y = vWorld.y, cavity = vTerrain.x, occlusion = vTerrain.y;
-    // Slope for the materials from the bumped normal, so cover breaks along the same small ribs that catch the
-    // light; fine (crisp) breakup from the canopy octave keeps material edges sharp instead of blurred.
+
+
     vec3 nb = normalize(n - (grad - dot(grad, n) * n) * 9.0 + vec3(0.0, 1e-5, 0.0));
     float slope = 1.0 - mix(n.y, nb.y, 0.6), fine = canopy - 0.5;
-    // Forest below a broken tree line on slopes it can hold, reaching higher up sheltered gullies.
+
     float tree = treeLine + detail * 16.0 - cavity * 0.8;
     float forest = (1.0 - smoothstep(tree - 1.0, tree + 1.0, y + fine * 8.0)) *
         (1.0 - smoothstep(0.5, 0.56, slope + detail * 0.25 + fine * 0.12));
-    // Bare rock on steep faces and crests, and on everything well above the tree line.
+
     float rock = max(smoothstep(0.38, 0.48, slope + detail * 0.3 + fine * 0.12 + cavity * 0.012),
         smoothstep(tree + 6.0, tree + 20.0, y + detail * 14.0));
     rock *= 1.0 - forest;
-    // Snow above a wind-broken line on slopes it can cling to: lower in gullies, blown off crests and steep faces.
+
     float line = snowLine + detail * 18.0 + cavity * 0.9;
     float snow = smoothstep(line - 1.0, line + 1.0, y + fine * 6.0);
     snow *= 1.0 - smoothstep(0.5, 0.56, slope - detail * 0.35 + fine * 0.18 + cavity * 0.012);
-    // Albedo. Canopy: lit crowns and dark gaps; deciduous patches low down (gold and red in autumn).
+
     vec3 woods = forestColor;
     float broadleaf = smoothstep(0.45, 0.62, mid) * (1.0 - smoothstep(tree - 14.0, tree - 4.0, y));
     vec3 fall = mix(woodColor, vec3(0.17, 0.035, 0.018), smoothstep(0.55, 0.7, canopy) * autumn);
@@ -502,14 +502,14 @@ const FRAGMENT = /* glsl */ `
     woods = mix(woods, snowColor * (0.35 + 0.5 * canopy), frost *
         (0.3 + 0.35 * smoothstep(0.4, 0.7, canopy)));
     vec3 meadow = meadowColor * (0.8 + 0.4 * mid);
-    // Rock: cool grey, lighter on crests and spurs, darker down the gullies; faint broken bedding only on the
-    // steepest faces; pale scree fans on the gentler, hollow ground below them.
+
+
     float faces = smoothstep(0.45, 0.65, slope);
     float strata = sin(y * 0.8 + detail * 14.0 + mid * 5.0) * smoothstep(0.45, 0.6, mid + detail);
     vec3 stone = rockColor * (0.85 + 0.5 * fine + 0.35 * (mid - 0.5) + 0.07 * strata * faces);
-    // Dark cracks and ledges in crisp patches; crests lighter, gullies darker.
-    // Ledges in a few crisp patches, and thin dark fractures along the 1.5 m noise's zero lines (widened, and dimmed
-    // as much, by the footprint, so they never alias) instead of blotches of dried mud.
+
+
+
     stone *= 1.0 - 0.18 * smoothstep(0.12, 0.2, fine) * faces;
     float fracture = (1.0 - smoothstep(0.01, 0.035 + crackWidth * 1.5, abs(crackNoise))) *
         0.035 / (0.035 + crackWidth * 1.5);
@@ -521,28 +521,28 @@ const FRAGMENT = /* glsl */ `
     vec3 albedo = mix(meadow, woods, forest);
     albedo = mix(albedo, stone, rock);
     albedo = mix(albedo, snowColor * (0.92 + 0.16 * canopy), snow);
-    // Bump: the detail gradient tilts the normal (rock most, snow least).
-    // Stronger relief on the rock (owner, 2026-10-27: the ranges looked blurry from the garden).
+
+
     float bump = mix(mix(10.0, 19.0, rock), 5.0, snow);
-    // Surface gradient of the detail tilts the normal.
+
     vec3 b = normalize(n - (grad - dot(grad, n) * n) * bump + vec3(0.0, 1e-5, 0.0));
-    // Light: sun or moon from lightDir, sky from above, cloud-sea bounce from below; canopies wrap the light. A low
-    // sun leaves the valleys in the shadow of the ranges and lights only the upper slopes and crests.
+
+
     float facing = dot(b, lightDir);
     float lit = smoothstep(shadeLine - 10.0, shadeLine + 10.0, y + cavity * 2.0 + detail * 10.0);
     float direct = mix(max(facing, 0.0), clamp(facing * 0.6 + 0.4, 0.0, 1.0) * 0.8, forest * 0.5) * lit;
-    // The bright sky opposite the sun fills the faces turned away from it, so backlit slopes keep their modelling.
+
     vec3 fillDir = normalize(vec3(-lightDir.x, 0.6, -lightDir.z));
     vec3 ambient = skyColor * (0.4 + 0.4 * b.y + 0.8 * max(dot(b, fillDir), 0.0)) +
         bounceColor * (0.5 - 0.5 * b.y);
     vec3 color = albedo * (lightColor * direct + ambient * occlusion);
-    // Alpenglow: sun-facing snow at sunset glows a little beyond plain diffuse light.
+
     color += snow * alpenglow * lightColor * max(facing, 0.0) * lit * 0.3;
     gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #ifdef USE_FOG
-    // Valley mist rising off the cloud sea, in wisps, so the feet dissolve instead of ending at a line.
+
     float mist = 1.0 - smoothstep(seaTop - 4.0, seaTop + 9.0 + detail * 10.0, y);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.12 + vec3(0.045, 0.035, 0.05), mist * 0.5);
   #endif
@@ -662,3 +662,34 @@ export function createMountainsA(THREE, { scene, own, add, sunSide }) {
     })
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 391 Fog and the cloud sea see the true position.
+// GLSL 394 The far side of the ring slides along its view ray to stay inside the far plane (same pixel, nearer depth).
+// GLSL 428 3D value noise (x) with its gradient (yzw). Solid noise, so steep faces are not smeared into vertical streaks
+// GLSL 429 the way a ground-plane (xz) pattern is.
+// GLSL 450 Ground covered by one pixel (m): an octave fades out before it gets small enough to shimmer, so the far ring
+// GLSL 451 runs fewer octaves.
+// GLSL 453 Four octaves of detail (38, 17, 7.5, 3.4 m): breakup for every material edge and the bump that roughens the
+// GLSL 454 light; the finest is also the forest canopy.
+// GLSL 458 Two more octaves (1.5, 0.68 m) only where a pixel can hold them: rock grain and the cracks up close, their
+// GLSL 459 bump halved so the faces turn rough, not noisy.
+// GLSL 480 Slope for the materials from the bumped normal, so cover breaks along the same small ribs that catch the
+// GLSL 481 light; fine (crisp) breakup from the canopy octave keeps material edges sharp instead of blurred.
+// GLSL 484 Forest below a broken tree line on slopes it can hold, reaching higher up sheltered gullies.
+// GLSL 488 Bare rock on steep faces and crests, and on everything well above the tree line.
+// GLSL 492 Snow above a wind-broken line on slopes it can cling to: lower in gullies, blown off crests and steep faces.
+// GLSL 496 Albedo. Canopy: lit crowns and dark gaps; deciduous patches low down (gold and red in autumn).
+// GLSL 505 Rock: cool grey, lighter on crests and spurs, darker down the gullies; faint broken bedding only on the
+// GLSL 506 steepest faces; pale scree fans on the gentler, hollow ground below them.
+// GLSL 510 Dark cracks and ledges in crisp patches; crests lighter, gullies darker.
+// GLSL 511 Ledges in a few crisp patches, and thin dark fractures along the 1.5 m noise's zero lines (widened, and dimmed
+// GLSL 512 as much, by the footprint, so they never alias) instead of blotches of dried mud.
+// GLSL 524 Bump: the detail gradient tilts the normal (rock most, snow least).
+// GLSL 525 Stronger relief on the rock (owner, 2026-10-27: the ranges looked blurry from the garden).
+// GLSL 527 Surface gradient of the detail tilts the normal.
+// GLSL 529 Light: sun or moon from lightDir, sky from above, cloud-sea bounce from below; canopies wrap the light. A low
+// GLSL 530 sun leaves the valleys in the shadow of the ranges and lights only the upper slopes and crests.
+// GLSL 534 The bright sky opposite the sun fills the faces turned away from it, so backlit slopes keep their modelling.
+// GLSL 539 Alpenglow: sun-facing snow at sunset glows a little beyond plain diffuse light.
+// GLSL 545 Valley mist rising off the cloud sea, in wisps, so the feet dissolve instead of ending at a line.

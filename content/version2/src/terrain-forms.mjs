@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 // More narrow, irregular cliff columns at the existing near-island triangle budget.
 // Keep the two random arrays consumed by the old cliff, so scenery placement is stable.
 export function createRockGeometry(THREE, radius, depth, offset, profile, contour, random) {
@@ -82,7 +83,7 @@ export function createRockGeometry(THREE, radius, depth, offset, profile, contou
   g.setAttribute('terrainPoint', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.userData.rim = rim;
-  g.computeVertexNormals();
+  gardenNormals(THREE, g);
   return g;
 }
 
@@ -161,119 +162,129 @@ export function createBasaltGeometry(THREE, radius, depth, offset, profile, cont
     const s = Math.sin(x * 127.1 + y * 311.7 + profile * 74.7) * 43758.5453;
     return s - Math.floor(s);
   };
-  const positions = [],
-    colors = [],
-    indices = [];
+  const rowCount = 2 + bands.reduce((a, b) => a + b, 0);
+  const positions = new Float32Array((columns * rowCount + 1) * 3);
+  const colors = new Float32Array(positions.length);
+  const indices = new Uint16Array(columns * (6 * (rowCount - 1) + 3));
+  let xyz = 0, rgb = 0, element = 0;
   // Turf lip (owner M18: a light seam showed between the grass slab and the rock, which bulged out under
   // it and caught the sky). The slab underside is the 26-gon at LIP.bottom; the cliff now starts inside the
   // slab, shows a soil band under the overhang and tucks the rock in below it, so nothing faces up there.
   const edgeRatio = near ? 0.99 : 1,
     tuckScale = Math.min(1, Math.max(0.5, radius / 9)),
-    lipEdge = a => {
-      const step = (Math.PI * 2) / 26,
-        k = Math.floor((((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / step),
-        corner = q => {
-          const r = radius * contour(q, profile) * edgeRatio;
-          return [Math.sin(q) * r, Math.cos(q) * r];
-        },
-        [x0, z0] = corner(k * step),
-        [x1, z1] = corner((k + 1) * step),
-        dx = x1 - x0,
-        dz = z1 - z0,
-        ex = Math.sin(a),
-        ez = Math.cos(a);
-      return (x0 * dz - z0 * dx) / (ex * dz - ez * dx);
-    },
-    toEdge = (p, a, inset) => {
-      const r = lipEdge(a) - inset;
-      return p.set(Math.sin(a) * r, p.y, Math.cos(a) * r);
-    };
+    // The same polygon edge is intersected by many samples in every
+    // band. Evaluate each corner once at its original angle.
+    step = (Math.PI * 2) / 26,
+    sides = [];
+  // Keep the 28 original samples in their exact order. Only the numerator and
+  // the two increments per edge are needed for all later ray intersections.
+  let prevX, prevZ;
+  for (let k = 0; k < 28; ++k) {
+    const q = k * step, r = radius * contour(q, profile) * edgeRatio;
+    const x = Math.sin(q) * r, z = Math.cos(q) * r;
+    if (k) {
+      const dx = x - prevX, dz = z - prevZ;
+      sides.push({ dx, dz, cross: prevX * dz - prevZ * dx });
+    }
+    prevX = x;
+    prevZ = z;
+  }
+  const lipEdge = (a, ex, ez) => {
+    const k = Math.floor((((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / step);
+    const side = sides[k];
+    return side.cross / (ex * side.dz - ez * side.dx);
+  };
   let rows = 0;
-  const foot = [];
+  const foot = new Float64Array(2 * columns), facets = [];
+  // Cubic samples across a column do not depend on the vertical band.
+  // Keep all arithmetic in double precision until geometry attributes
+  // are written. The interior controls and the tip are only read below.
+  const rails = Array.from({ length: columns }, (_, c) => {
+    const u = c / S, i = Math.floor(u), f = u - i;
+    const sample = row => catmull(row[(i - 1 + n) % n], row[i], row[(i + 1) % n], row[(i + 2) % n], f);
+    const edge = sample(control[0]);
+    const lip = Math.atan2(edge.x, edge.z), ex = Math.sin(lip), ez = Math.cos(lip);
+    return {
+      curve: [edge.clone().setY(edge.y + 0.4), edge, sample(control[1]), sample(control[2]), sample(control[3]), tip, tip],
+      ex, ez, edge: lipEdge(lip, ex, ez), insetNoise: 0.04 * hash(c, 5),
+      shade: 0.73 + 0.14 * Math.sin((c / columns) * Math.PI * 2 + 0.7) +
+        faceNoise[(i * 3 + profile) % 64] * 0.11
+    };
+  });
   // Soil rows: hidden inside the slab, just under its overhang, and the foot of the soil band.
   for (const [y, inset] of [
     [LIP.bottom + 0.1, LIP.inset + 0.2],
     [LIP.bottom - 0.02, LIP.inset]
   ]) {
     for (let c = 0; c < columns; c++) {
-      const u = c / S,
-        i = Math.floor(u),
-        f = u - i,
-        rim0 = catmull(rim[(i - 1 + n) % n], rim[i % n], rim[(i + 1) % n], rim[(i + 2) % n], f),
-        a = Math.atan2(rim0.x, rim0.z),
-        p = toEdge(new THREE.Vector3(0, y, 0), a, inset + 0.04 * hash(c, 5));
-      positions.push(p.x, p.y, p.z);
-      colors.push(0.5, 0.45, 0.4);
+      const rail = rails[c], radiusAtLip = rail.edge - (inset + rail.insetNoise);
+      positions[xyz++] = rail.ex * radiusAtLip; positions[xyz++] = y; positions[xyz++] = rail.ez * radiusAtLip;
+      colors[rgb++] = 0.5; colors[rgb++] = 0.45; colors[rgb++] = 0.4;
     }
     rows++;
   }
-  // Rows run from the rim down to the ring above the tip; the tip closes the underside.
+  // Each row has one set of Catmull-Rom weights. Preserve r186's original
+  // accumulation order, retaining doubles and no references to the scratch point.
+  const p = new THREE.Vector3();
   for (let band = 0; band < 4; band++)
     for (let r = 0; r < bands[band]; r++) {
-      const t = r / bands[band];
+      const t = r / bands[band], t2 = t * t, t3 = t2 * t;
+      const k0 = -0.5 * t3 + t2 - 0.5 * t, k1 = 1.5 * t3 - 2.5 * t2 + 1,
+        k2 = -1.5 * t3 + 2 * t2 + 0.5 * t, k3 = 0.5 * t3 - 0.5 * t2;
       for (let c = 0; c < columns; c++) {
-        const u = c / S,
-          i = Math.floor(u),
-          f = u - i,
-          at = j =>
-            catmull(
-              control[j][(i - 1 + n) % n],
-              control[j][i % n],
-              control[j][(i + 1) % n],
-              control[j][(i + 2) % n],
-              f
-            );
-        const column = j => (j < 0 ? at(0).setY(at(0).y + 0.4) : j > 3 ? tip.clone() : at(j));
-        const p = catmull(column(band - 1), column(band), column(band + 1), column(band + 2), t);
-        const lipA = Math.atan2(p.x, p.z);
+        const curve = rails[c].curve;
+        p.set(0, 0, 0).addScaledVector(curve[band], k0).addScaledVector(curve[band+1], k1)
+          .addScaledVector(curve[band+2], k2).addScaledVector(curve[band+3], k3);
+        let a = Math.atan2(p.x, p.z), lean;
+        const ex = Math.sin(a), ez = Math.cos(a), rimDistance = lipEdge(a, ex, ez);
         if (band === 0 && r === 0) {
-          toEdge(
-            p.setY(LIP.bottom - LIP.soil - 0.07 * hash(c, 6)),
-            lipA,
-            LIP.inset + 0.05 + 0.04 * hash(c, 7)
-          );
-          foot[c] = p.clone();
+          const y = LIP.bottom - LIP.soil - 0.07 * hash(c, 6);
+          const dist = rimDistance - (LIP.inset + 0.05 + 0.04 * hash(c, 7));
+          p.set(ex * dist, y, ez * dist);
+          lean = Math.hypot(p.x, p.z);
+          foot[c] = y;
+          foot[c + columns] = lean - 0.03;
+          a = Math.atan2(p.x, p.z);
         } else {
-          // Below the soil the rock stays under the lip, then may swell back out lower down.
-          // Rows right under the soil foot stay below and inside it: no ledge facing the sky.
-          if (band === 0) p.y = Math.min(p.y, foot[c].y - 0.15 * r);
+          if (band === 0) p.y = Math.min(p.y, foot[c] - 0.15 * r);
           const d = LIP.bottom - p.y,
-            under = d < 1.4 ? Math.hypot(foot[c].x, foot[c].z) - 0.03 : Infinity,
+            under = d < 1.4 ? foot[c + columns] : Infinity,
             limit =
-              Math.min(under, lipEdge(lipA)) -
+              Math.min(under, rimDistance) -
               LIP.inset -
               0.06 -
-              tuckScale * (LIP.tuck * smooth(0.3, 1.1, d) - LIP.swell * smooth(1.4, 3.4, d)),
-            reach = Math.hypot(p.x, p.z);
-          if (reach > limit) {
-            p.x *= limit / reach;
-            p.z *= limit / reach;
+              tuckScale * (LIP.tuck * smooth(0.3, 1.1, d) - LIP.swell * smooth(1.4, 3.4, d));
+          lean = Math.hypot(p.x, p.z);
+          if (lean > limit) {
+            p.x *= limit / lean;
+            p.z *= limit / lean;
+            // Even proportional scaling can change the angle by an ulp.
+            a = Math.atan2(p.x, p.z);
+            lean = Math.hypot(p.x, p.z);
           }
         }
         const fromTop = Math.max(0, -0.2 - p.y),
-          w = Math.min(1, fromTop / 1.2),
-          a = Math.atan2(p.x, p.z);
+          w = Math.min(1, fromTop / 1.2);
         // Basalt columns: stepped radial facets, vertical crevices and a few horizontal ledges.
         const facet = Math.floor((a / (Math.PI * 2)) * columns * 0.5 + 40),
-          col = hash(facet, 0),
+          col = (facets[facet] ??= hash(facet, 0)),
           crevice = Math.pow(Math.abs(Math.sin(a * columns * 0.25 + col * 6)), 18);
-        const ledge = Math.pow(Math.max(0, Math.sin(p.y * 1.7 + col * 3)), 24);
+        const wave = Math.sin(p.y * 1.7 + col * 3), ledge = wave <= 0 ? 0 : Math.pow(wave, 24);
         const inward =
           w * (0.05 * col + 0.07 * crevice + 0.04 * ledge + 0.03 * hash(facet, Math.floor(p.y * 1.4)));
-        const lean = Math.hypot(p.x, p.z);
         if (lean > 1e-4) {
           p.x -= (p.x / lean) * inward * radius * 0.22;
           p.z -= (p.z / lean) * inward * radius * 0.22;
         }
-        positions.push(p.x, p.y, p.z);
+        positions[xyz++] = p.x; positions[xyz++] = p.y; positions[xyz++] = p.z;
         const tone =
-            (0.73 +
-              0.14 * Math.sin((c / columns) * Math.PI * 2 + 0.7) +
-              faceNoise[(i * 3 + profile) % 64] * 0.11) *
+            rails[c].shade *
             (1 - 0.32 * crevice - 0.12 * ledge) *
             (0.92 + 0.16 * col),
           top = Math.max(0, 1 + p.y / (depth * 0.22));
-        colors.push(tone * (0.9 + top * 0.07), tone * (0.9 + top * 0.045), tone * (0.98 - top * 0.045));
+        colors[rgb++] = tone * (0.9 + top * 0.07);
+        colors[rgb++] = tone * (0.9 + top * 0.045);
+        colors[rgb++] = tone * (0.98 - top * 0.045);
       }
       rows++;
     }
@@ -283,23 +294,27 @@ export function createBasaltGeometry(THREE, radius, depth, offset, profile, cont
         b = r * columns + ((c + 1) % columns),
         d = (r + 1) * columns + c,
         e = (r + 1) * columns + ((c + 1) % columns);
-      indices.push(a, d, b, b, d, e);
+      indices[element++] = a; indices[element++] = d; indices[element++] = b;
+      indices[element++] = b; indices[element++] = d; indices[element++] = e;
     }
-  const tipIndex = positions.length / 3;
-  positions.push(tip.x, tip.y, tip.z);
-  colors.push(0.6, 0.6, 0.64);
-  for (let c = 0; c < columns; c++)
-    indices.push((rows - 1) * columns + c, tipIndex, (rows - 1) * columns + ((c + 1) % columns));
+  const tipIndex = xyz / 3;
+  positions.set([tip.x, tip.y, tip.z], xyz);
+  colors.set([0.6, 0.6, 0.64], rgb);
+  for (let c = 0; c < columns; c++) {
+    indices[element++] = (rows - 1) * columns + c;
+    indices[element++] = tipIndex;
+    indices[element++] = (rows - 1) * columns + ((c + 1) % columns);
+  }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('terrainPoint', new THREE.Float32BufferAttribute(positions.slice(), 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  g.setIndex(indices);
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setAttribute('terrainPoint', new THREE.BufferAttribute(positions.slice(), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.setIndex(new THREE.BufferAttribute(indices, 1));
   g.userData.rim = rim;
   // The skin is a grid of rows (rim to the ring above the tip) by columns around, in that vertex order: the vines
   // read it to lie along the rock (vine-drape.mjs).
   g.userData.grid = { columns, rows };
-  g.computeVertexNormals();
+  gardenNormals(THREE, g);
   return g;
 }
 
@@ -354,7 +369,7 @@ export function createBoulderGeometry(THREE, { detail = 1, seed = 3 } = {}) {
   );
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(indices);
-  g.computeVertexNormals();
+  gardenNormals(THREE, g);
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;

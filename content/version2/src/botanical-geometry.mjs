@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 // Shared solid boughs and folded petals. No textures, randomness or frame work.
 export function createFirGeometry(THREE) {
   const vertices = [],
@@ -50,11 +51,11 @@ export function createFirGeometry(THREE) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.computeVertexNormals();
+  gardenNormals(THREE, geometry);
   geometry.computeBoundingBox();
   const snow = new THREE.BufferGeometry();
   snow.setAttribute('position', new THREE.Float32BufferAttribute(caps, 3));
-  snow.computeVertexNormals();
+  gardenNormals(THREE, snow);
   snow.computeBoundingBox();
   return { geometry, snow };
 }
@@ -93,7 +94,7 @@ export function createFlowerGeometry(THREE) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  gardenNormals(THREE, geometry);
   geometry.computeBoundingBox();
   return geometry;
 }

@@ -1,5 +1,6 @@
+import { entryTrace871 } from './bench-entry.mjs';
 import * as THREE from './vendor/three.module.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALL } from './pavilion-hall.mjs';
@@ -1280,7 +1281,6 @@ export function solvePoses(source, idleClip, hands = null) {
     UP = new THREE.Vector3(0, 1, 0),
     reset = () => {
       for (const [bone, q] of rest) bone.quaternion.copy(q);
-      source.updateMatrixWorld(true);
     };
   const local = (bone, R) => {
     const q = bone.parent.getWorldQuaternion(new THREE.Quaternion());
@@ -1288,7 +1288,6 @@ export function solvePoses(source, idleClip, hands = null) {
   };
   const apply = (bone, O) => {
     bone.quaternion.premultiply(O);
-    source.updateMatrixWorld(true);
   };
   const aim = (bone, child, target) =>
     local(
@@ -1415,7 +1414,6 @@ export function solvePoses(source, idleClip, hands = null) {
         record(offsets, hand, local(hand, new THREE.Quaternion().setFromAxisAngle(axis, spec.extend || 0)));
       }
       if (hands) for (const [name, q] of hands[kit]) if (name.endsWith('_' + h)) B(name).quaternion.copy(q);
-      source.updateMatrixWorld(true);
       // The plane the bent fingers lie in (the phone's back), its normal toward the eyes; the forearm turns
       // until that normal points at them.
       const along = () => P(B('middle_02_' + h)).sub(P(B('middle_01_' + h))),
@@ -1437,6 +1435,7 @@ export function solvePoses(source, idleClip, hands = null) {
           .addScaledVector(finger, w / 2 + spec.reach)
           .addScaledVector(face, spec.lift + t / 2)
           .addScaledVector(long, spec.slide);
+      hand.updateWorldMatrix(true, false);
       sets[kit] = {
         offsets,
         spine,
@@ -1488,6 +1487,7 @@ export function solvePoses(source, idleClip, hands = null) {
       .multiplyScalar(0.5)
       .addScaledVector(up, spec.lift)
       .addScaledVector(zAxis, spec.reach || 0);
+    hand.updateWorldMatrix(true, false);
     sets[kit] = {
       offsets,
       spine,
@@ -1507,6 +1507,7 @@ export function solvePoses(source, idleClip, hands = null) {
   // raised), its back against the shirt, the lens tipped a little down; the strap runs up round the neck.
   {
     reset();
+    B('spine_03').updateWorldMatrix(true, false);
     const chest = B('spine_03'),
       f = torso(),
       at = P(chest).add(T(1, HOLD.camera.strap, f)),
@@ -1605,8 +1606,8 @@ export function plantIdleStance(source, idleClip, stance = STANCE) {
   // A world rotation R premultiplied onto a bone, expressed in its parent frame (as solvePoses does).
   const turn = (bone, R) => {
     const q = W(bone.parent);
+    // The r186 world getters refresh the ancestor chain before the next query.
     bone.quaternion.premultiply(q.clone().invert().multiply(R).multiply(q));
-    source.updateMatrixWorld(true);
   };
   // Orientation of a thigh direction t with its knee's bend plane (t, c); `side` breaks a straight knee.
   const plane = (t, c, side) => {
@@ -1625,7 +1626,6 @@ export function plantIdleStance(source, idleClip, stance = STANCE) {
     // The mixer skips unchanged values, so the leg bones take this key straight from the tracks.
     for (const leg of legs)
       leg.bones.forEach((bone, i) => bone.quaternion.fromArray(leg.tracks[i].values, k * 4));
-    source.updateMatrixWorld(true);
     const hipL = P(legs[0].bones[0]),
       hipR = P(legs[1].bones[0]),
       across = hipL.clone().sub(hipR).setY(0).normalize(),
@@ -1848,6 +1848,7 @@ const triangleCount = g => (g.index ? g.index.count : g.attributes.position.coun
 // Every garden rebuild loads the same model and reshaped it again, ~35 ms of each rearrangement in one piece
 // (round 21); now the later ones copy the result. Returns false (reshape it) if the model has changed shape.
 let shapedVisitor = null;
+const rigWork88 = makeRigMotion88(THREE, globalThis.location?.search ?? '', 'on');
 function restoreShape(geometry) {
   if (!shapedVisitor) return false;
   const attributes = Object.entries(geometry.attributes);
@@ -1858,9 +1859,185 @@ function restoreShape(geometry) {
   }
   return true;
 }
+function phase872(phase) {
+  const x=phase%.5;
+  if(x>=.13)return phase;
+  const u=x/.13,w=u*(1-u);
+  return phase+.128*w*w;
+}
+function walk872(person,dt,stride,duration){
+  const v=person.v,g=person.gait872,p=person.group.position;
+  const dx=v.x-g.x,dz=v.z-g.z,m=v.travelled-g.metres;
+  const active=dt!=null;
+  if(active&&g.active&&m>0) {
+    const along=Math.min(Math.sqrt(dx*dx+dz*dz),m*1.08);
+    g.phase=(g.phase+along/(stride*v.scale))%1;
+  }
+  g.x=v.x;g.z=v.z;g.metres=v.travelled;
+  if(!active){
+    g.weight=0;g.land=null;g.walking=false;g.active=false;
+    p.set(v.x,v.y,v.z);
+    return;
+  }
+  if(g.walking && v.phase==='dwell' && dt<.2 &&
+     dx*dx+dz*dz<.08*.08 && Math.abs(p.y-v.y)<.04) {
+    g.land={x:p.x-v.x,y:p.y-v.y,z:p.z-v.z,t:0};
+  }
+  g.active=true;
+  g.walking=v.phase==='walk';
+  if(g.walking||m>0.09)g.land=null;
+  const land=g.land;
+  if(land && (land.t+=dt)<.2) {
+    const t=land.t/.2,w=(1-t)*(1-t)*(1+.9*t);
+    p.set(v.x+land.x*w,v.y+land.y*w,v.z+land.z*w);
+  }else{
+    g.land=null;
+    p.set(v.x,v.y,v.z);
+  }
+  g.weight=approach(g.weight,clamp(v.speed/.32,0,1),3.6*dt);
+  person.walk.time=duration*phase872(g.phase);
+}
+function undoStep872(person) {
+  const s=person.step872;
+  if (!s?.ankle) return;
+  const f=s.ankle;
+  f.parent.parent.quaternion.copy(s.hipQ);
+  f.parent.quaternion.copy(s.kneeQ);
+  f.quaternion.copy(s.shoeQ);
+  s.ankle=null;
+}
+function stepWeight872(person,dt,camera,sphere,pod872=0){
+  const v=person.v;
+  if (!camera||!(dt>0&&dt<=.125)||!person.group.visible||!(v.alpha>.55)||
+      v.phase!=='walk'||(!pod872&&(v.speed<.32||person.gait872.weight<.9))||
+      Math.abs(angleDelta(v.yaw,v.targetYaw))>.50) return 0;
+  const d=sphere.center.distanceToSquared(camera.position);
+  if (!(d<16*16))return 0;
+  const strength=pod872?(v.speed-.045)/.085:(v.speed-.32)/.27;
+  return smooth(clamp((256-d)/156,0,1))*smooth(clamp(strength,0,1));
+}
+function lift872(f,rig,s,w,lift) {
+  const shin=f.parent,thigh=shin.parent;
+  const {h,k,p,a,b,n,u,P,K,x,y,qH,qK,qT,qS,qF,inv}=w;
+  inv.copy(rig.matrixWorld).invert();
+  h.setFromMatrixPosition(thigh.matrixWorld).applyMatrix4(inv);
+  k.setFromMatrixPosition(shin.matrixWorld).applyMatrix4(inv);
+  p.setFromMatrixPosition(f.matrixWorld).applyMatrix4(inv);
+  a.subVectors(k,h);b.subVectors(p,k);
+  const A=a.lengthSq(),B=b.lengthSq(),AB=2*Math.sqrt(A*B);
+  n.subVectors(p,h);
+  if (!(AB>.1&&n.y<-.15))return 0;
+  const bend=Math.acos(clamp((n.lengthSq()-A-B)/AB,-1,1));
+  const shortest=A+B+AB*Math.cos(Math.min(1.68,bend+.76));
+  const room=-n.y-Math.sqrt(Math.max(0,shortest-n.x*n.x-n.z*n.z));
+  lift=Math.min(room,lift);
+  if (!(lift>.00005))return 0;
+  n.normalize();u.copy(a).addScaledVector(n,-n.dot(a));
+  if (!(u.z>.001))return 0;
+  P.copy(p);P.y+=lift;
+  n.subVectors(P,h);
+  const D=n.length();n.multiplyScalar(1/D);
+  u.addScaledVector(n,-u.dot(n)).normalize();
+  const d=(A-B+D*D)/(2*D);
+  K.copy(h).addScaledVector(n,d).addScaledVector(u,Math.sqrt(Math.max(A-d*d,0)));
+  x.subVectors(K,h).normalize();y.subVectors(P,K).normalize();
+  // The old and new thigh/shin directions live in rig coordinates.
+  rigTurn(thigh.parent,rig,qH).normalize();
+  qK.multiplyQuaternions(qH,thigh.quaternion).normalize();
+  qF.multiplyQuaternions(qK,shin.quaternion).normalize();
+  qT.setFromUnitVectors(a.normalize(),x).multiply(qK);
+  qS.setFromUnitVectors(b.normalize(),y).multiply(qF);
+  qF.multiply(f.quaternion);
+  qH.invert().multiply(qT);
+  qK.copy(qT).invert().multiply(qS);
+  qS.invert().multiply(qF);
+  if (!(Math.abs(qH.dot(thigh.quaternion))>.95 &&
+        Math.abs(qK.dot(shin.quaternion))>.925 &&
+        Math.abs(qS.dot(f.quaternion))>.95))return 0;
+  s.ankle=f;
+  s.hipQ.copy(thigh.quaternion);s.kneeQ.copy(shin.quaternion);s.shoeQ.copy(f.quaternion);
+  thigh.quaternion.copy(qH.normalize());shin.quaternion.copy(qK.normalize());f.quaternion.copy(qS.normalize());
+  return lift;
+}
+function ahead872(flight,q,mpu,width,deck) {
+  const u=q-flight.segment,edges=flight.edges,n=flight.steps;
+  let j=0;
+  while (j<=n && u>=edges[j])j++;
+  const up=flight.climb>0;
+  const k=up?j:j-2;
+  if (k<0||k>=n)return deck;
+  const delta=flight.tops[k]-deck;
+  if (!(delta>.045))return deck;
+  const dist=(up?edges[j]-u:u-edges[j-1])*mpu;
+  return dist<width ? deck+delta*smooth(1-dist/width):deck;
+}
+// During the blend out of idle the trailing heel can approach a higher tread
+// before the walk clip lifts it. Transfer support only on unilateral demand.
+function gatePod872(foot,other,S,early){
+  const swing=smooth(clamp((foot.sole-other.sole)/(.055*S),0,1));
+  if(!early)return swing;
+  const approach=Math.min(foot.preview-foot.need,foot.preview-other.preview);
+  return Math.max(swing,early*smooth(clamp((approach-.015*S)/(.055*S),0,1)));
+}
+function stepScratch872(){
+  const V=THREE.Vector3,Q=THREE.Quaternion;
+  return {h:new V,k:new V,p:new V,a:new V,b:new V,n:new V,u:new V,P:new V,K:new V,
+    x:new V,y:new V,qH:new Q,qK:new Q,qT:new Q,qS:new Q,qF:new Q,inv:new THREE.Matrix4(),
+    normal:{x:0,z:0},feet:[{},{}]};
+}
+function contact872(person,crowd,soles,flight,dt,now,weight,w,pod872=0){
+  const v=person.v,S=v.scale,table=crowd.table,normal=w.normal;
+  const mpu=table.metresPerUnit(v.p,0);
+  table.normal(v.p,normal);
+  for(let j=0;j<2;j++){
+    const bone=person.feet[j],pts=soles[j].points;
+    bone.updateWorldMatrix(true,false);
+    const e=bone.matrixWorld.elements;
+    let need=-Infinity,preview=-Infinity,sole=Infinity,floor=-Infinity;
+    for(let i=0;i<pts.length;i+=3) {
+      const x=pts[i],y=pts[i+1],z=pts[i+2];
+      const X=e[0]*x+e[4]*y+e[8]*z+e[12],Z=e[2]*x+e[6]*y+e[10]*z+e[14],
+            Y=e[1]*x+e[5]*y+e[9]*z+e[13],deck=crowd.groundUnder(v,X,Z),
+            q=v.p+((X-v.x)*normal.z-(Z-v.z)*normal.x)/mpu,
+            next=ahead872(flight,q,mpu,(.27-.1*pod872)*S,deck);
+      need=Math.max(need,deck+FOOTING.clearance-Y);
+      preview=Math.max(preview,next+FOOTING.clearance-Y);
+      sole=Math.min(sole,Y);floor=Math.max(floor,deck);
+    }
+    const out=w.feet[j];out.need=need;out.preview=preview;out.floor=floor;out.sole=sole;
+  }
+  const l=w.feet[0],r=w.feet[1];
+  // Keep the other foot on its real tread. Never lift a planted foot just
+  // because it is close to a higher edge under the next (swinging) foot.
+  const plane=Math.max(v.y-.015*S,Math.min(l.floor,r.floor))+FOOTING.clearance-Math.min(l.sole,r.sole);
+  const dl=l.floor>r.floor+.04?l.need-plane : (l.preview-plane)*gatePod872(l,r,S,pod872);
+  const dr=r.floor>l.floor+.04?r.need-plane : (r.preview-plane)*gatePod872(r,l,S,pod872);
+  const goal=clamp((Math.max(0,dl)-Math.max(0,dr))/S,-.15,.15)*weight;
+  let state=person.step872;
+  if(!state&&Math.abs(goal)<.0001)return Math.max(l.need,r.need);
+  if(!state)state=person.step872={rig:person.rig||person.model.getObjectByName('GardenVisitor'),
+     hipQ:new THREE.Quaternion(),kneeQ:new THREE.Quaternion(),shoeQ:new THREE.Quaternion(),
+     last:-Infinity,lift:0,ankle:null};
+  const prev=now-state.last<=dt*1000+1?state.lift:0;
+  state.last=now;
+  // Flexing the leg on the actual supporting tread lowers the pelvis at the
+// same rate. Use a slower transfer only while this leg carries the load.
+  const load872=(goal>0?l.need-r.need:r.need-l.need)-Math.abs(prev)*S;
+  const held872=v.dir*flight.climb<0&&v.speed>.32&&Math.abs(l.floor-r.floor)>.04&&
+    goal*prev>=0&&Math.abs(goal)>Math.abs(prev)&&load872>.05;
+  const amount=approach(prev,goal,(held872 ? .67 : 1.55)*dt);
+  const side=amount>0?0:1;
+  const lift=Math.abs(amount)>.00005&&state.rig?
+      lift872(person.feet[side],state.rig,state,w,Math.abs(amount)):0;
+  state.lift=side===0?lift:-lift;
+  w.feet[side].need-=S*lift;
+  return Math.max(l.need,r.need);
+}
 export function createVisitor(scene, route, invalidate = () => {}, prepare = () => {}) {
   const holder = new THREE.Group();
   holder.name = 'garden-visitor';
+  let restoreBoneVisits86 = null;
+  const rigPass88 = rigWork88?.frame();
   scene.add(holder);
   holder.visible = route.segments > 0;
   const capacity = visitorCount(route, false),
@@ -1904,7 +2081,9 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
     triangles = 0,
     economy = false,
     camera = null;
-  new GLTFLoader().load(
+  const visitorTrack871=entryTrace871(), actor871=visitorTrack871.visitor(scene);
+  visitorTrack871.request(actor871);
+  loadVisitorR7(
     gardenFile('assets/visitor-r7.glb'),
     asset => {
       if (disposed) {
@@ -1915,13 +2094,18 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
         return;
       }
       try {
+        visitorTrack871.stamp(actor871,'objectStartMs');
         build(asset);
+        visitorTrack871.stamp(actor871,'objectMs');
         phase = 'idle';
         prepare(holder);
+        const rigLeaves86 = new URLSearchParams(globalThis.location?.search ?? '').get('rigLeaves');
+        if ((rigLeaves86 ?? 'on') === 'on') restoreBoneVisits86 = hideBoneOnly86(THREE, holder, rigPass88);
         invalidate();
       } catch (reason) {
         error = String(reason?.message || reason);
         phase = 'unavailable';
+        visitorTrack871.failed(actor871);
         console.warn('Garden visitors could not be built', error);
       }
     },
@@ -1929,8 +2113,9 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
     reason => {
       error = String(reason?.message || reason);
       phase = 'unavailable';
+      visitorTrack871.failed(actor871);
       console.warn('Garden visitor could not load', error);
-    }
+    },actor871
   );
   function build(asset) {
     source = asset.scene;
@@ -1967,7 +2152,6 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
       walk.play();
       for (let i = 0; i <= 24; i++) {
         mixer.setTime((i / 24) * walkClip.duration);
-        source.updateMatrixWorld(true);
         if (foot) {
           source.worldToLocal(foot.getWorldPosition(p));
           low = Math.min(low, p.z);
@@ -1975,33 +2159,23 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
         }
       }
       strideLength = THREE.MathUtils.clamp((high - low) * 2 * Math.abs(source.scale.z), 0.5, 2.4);
+      source.updateMatrixWorld(true);
       mixer.stopAllAction();
       mixer.uncacheRoot(source);
     }
     poses = solvePoses(source, idleClip, hands);
     if (!restoreShape(baseMesh.geometry)) {
       // Real eyes and slimmer trouser legs, once on the shared geometry (visitor-shape.mjs).
-      paintEyes(baseMesh.geometry.attributes.position, baseMesh.geometry.attributes.color);
-      slimTrousers(
-        baseMesh.geometry.attributes.position,
-        baseMesh.geometry.attributes.color,
-        OUTFIT_SOURCE.trousers
-      );
-      tuckTrousers(
-        baseMesh.geometry.attributes.position,
-        baseMesh.geometry.attributes.color,
-        OUTFIT_SOURCE.trousers
-      );
-      // Low sneakers instead of the boxy shoes; the collar fits under the trouser hem as it stands in Idle.
-      shapeShoes(
-        baseMesh.geometry.attributes.position,
-        baseMesh.geometry.attributes.color,
-        OUTFIT_SOURCE.trousers,
-        hemToShoe(source, baseMesh, idleClip)
-      );
-      smoothShirt(baseMesh.geometry, [OUTFIT_SOURCE.shirt, OUTFIT_SOURCE.collar]);
-      fitArmsInSleeves(baseMesh.geometry, [OUTFIT_SOURCE.shirt, OUTFIT_SOURCE.collar]);
-      bindScalpToHair(baseMesh.geometry);
+      const p=baseMesh.geometry.attributes.position,c=baseMesh.geometry.attributes.color,t=OUTFIT_SOURCE.trousers;
+      paintEyes(p,c);
+      slimTrousers(p,c,t);
+      tuckTrousers(p,c,t);
+      shapeShoes(p,c,t,hemToShoe(source,baseMesh,idleClip));
+      const g=baseMesh.geometry,cloth=[OUTFIT_SOURCE.shirt,OUTFIT_SOURCE.collar];
+      const work={};
+      smoothShirt(g,cloth,work);
+      fitArmsInSleeves(g,cloth,work);
+      bindScalpToHair(g,undefined,work);
       shapedVisitor = Object.fromEntries(
         Object.entries(baseMesh.geometry.attributes).map(([name, a]) => [name, a.array.slice()])
       );
@@ -2043,12 +2217,16 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
         }
       }
       const material = baseMesh.material.clone();
+      visitorTrack871.attach(scene,material,actor871);
       material.alphaHash = true;
       mesh.geometry = geometry;
       mesh.material = material;
       mesh.frustumCulled = true;
       mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.3);
       mesh.castShadow = mesh.receiveShadow = false;
+      // The garden's graphics switch can enable shadows after this async load.
+      // Keep a generous envelope around the 1.3 m culling sphere during animation.
+      mesh.userData.shadowEnvelope = 3.5;
       mesh.userData.dynamic = true;
       const group = new THREE.Group();
       group.name = 'garden-visitor-' + k;
@@ -2083,6 +2261,7 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
         prop.matrixAutoUpdate = false;
         prop.matrix.copy(set.prop.matrix);
         prop.userData.dynamic = true;
+        prop.userData.shadowRigid = true;
         rig = model.getObjectByName('GardenVisitor') || model.children[0];
         if (set.strap) {
           // The camera moves between its strap at the chest and the raised hands (carryCamera), in the rig's
@@ -2091,6 +2270,7 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
           strap = new THREE.Mesh(props.strap, propMaterial);
           strap.name = 'garden-visitor-strap';
           strap.userData.dynamic = true;
+          strap.userData.shadowRigid = true;
           bones[set.strap.bone].add(strap);
         } else bones[set.prop.bone].add(prop);
         armBones = set.targets.map(e => bones[e[0]]);
@@ -2123,6 +2303,7 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
         oscBone,
         fingers,
         grip: 0,
+        gait872:{phase:walk.time/clipDuration,weight:0,metres:0,x:0,z:0,walking:false,active:false,land:null},
         feet: soles.map(s => (s ? model.getObjectByName(s.bone) : null)),
         hold: 0,
         up: 0,
@@ -2139,6 +2320,7 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
   // The mixer writes a bone only when its sampled value changes; put back its last output before every
   // update so additive gestures can never accumulate (dt=0 frames, constant keys).
   function restore(person) {
+    undoStep872(person);
     if (!person.additive) return;
     for (let i = 0; i < person.boneList.length; i++) person.boneList[i].quaternion.copy(person.base[i]);
     person.additive = false;
@@ -2248,11 +2430,19 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
   // Puts the lowest sole point FOOTING.clearance above the deck by moving the model inside its group. On the
   // stairs each sole point is measured against the tread under it, so no foot sinks into a step: the body
   // rises or drops until the foot on the higher tread stands on it (by up to a step more than on the flat).
-  function ground(person) {
+  let scratch872=null;
+  const capable872=(globalThis.navigator?.hardwareConcurrency??8)>4&&(globalThis.navigator?.deviceMemory??8)>4;
+  function ground(person,stepDt=0) {
     const v = person.v,
       stairs = crowd.nearStairs(v);
     let need = -Infinity;
-    for (let s = 0; s < 2; s++) {
+    const flight=stairs&&stepDt&&capable872&&crowd.flights[Math.floor(v.p)];
+    const pod872=flight&&v.dir*flight.climb<0&&v.speed>.045&&v.speed<.59&&person.gait872.weight>.1
+      ? smooth(clamp((.59-v.speed)/.21,0,1)):0;
+    const weight=flight&&stepWeight872(person,stepDt,camera,sphere,pod872);
+    if(weight&&person.feet[0]&&person.feet[1]){
+      need=contact872(person,crowd,soles,flight,stepDt,lastTime,weight,scratch872??=stepScratch872(),pod872);
+    }else for (let s = 0; s < 2; s++) {
       const bone = person.feet[s];
       if (!bone) continue;
       bone.updateWorldMatrix(true, false);
@@ -2282,9 +2472,9 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
       (FOOTING.up + (stairs ? STAIR_RISE : 0)) / scale
     );
   }
-  function place(person) {
+  function place(person,dt=null) {
     const v = person.v;
-    person.group.position.set(v.x, v.y, v.z);
+    walk872(person,dt,strideLength,clipDuration);
     person.group.rotation.y = v.yaw;
   }
   // Reduced motion or economy: a still tableau of people standing at pavilions in their Idle pose, phones and
@@ -2323,10 +2513,10 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
       }
     }
   }
-  function animate(person, dt) {
+  function animate(person, dt, cpuWorkLevel=0,closeSteps=false) {
     const v = person.v;
     person.posed = false;
-    place(person);
+    place(person,dt);
     v.alpha = approach(v.alpha, crowd.visibility(v), 3.2 * dt);
     person.material.opacity = v.alpha;
     person.group.visible = v.alpha > 0.01;
@@ -2341,10 +2531,16 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
       sphere.radius = 1.6;
       if (!frustum.intersectsSphere(sphere)) return;
     }
-    const walkWeight = clamp(v.speed / 0.32, 0, 1);
+    // Far visitors subtend very few pixels. With CPU pressure, animate their rig at 30/20Hz,
+    // but keep route position, opacity, visibility, and all near visitors at every frame.
+    const farPose=cpuWorkLevel>0&&camera&&sphere.center.distanceToSquared(camera.position)>24*24;
+    const poseDebt=Math.min(.25,(person.cpuPoseDebt||0)+dt);
+    if(farPose&&poseDebt< (cpuWorkLevel===2?.05:1/30)){person.cpuPoseDebt=poseDebt;return;}
+    dt=poseDebt;person.cpuPoseDebt=0;
+    const walkWeight = person.gait872.weight;
     person.walk.setEffectiveWeight(walkWeight);
     person.idle.setEffectiveWeight(1 - walkWeight);
-    person.walk.setEffectiveTimeScale((v.speed * clipDuration) / (strideLength * v.scale));
+    // Walk is paused at the distance-derived time. Idle and hand gestures keep their own clocks.
     restore(person);
     person.mixer.update(dt);
     if (!economy) {
@@ -2353,9 +2549,9 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
     }
     grip(person, economy ? 0 : Math.min(1, person.hold));
     if (person.strap) carryCamera(person);
-    ground(person);
+    ground(person,closeSteps&&!economy&&!cpuWorkLevel?dt:0);
   }
-  function update(now, enabled) {
+  function update(now, enabled, cpuWorkLevel=0,closeSteps=false) {
     const dt = lastTime === null ? 0 : Math.min(5, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     if (!people.length) return;
@@ -2370,7 +2566,7 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
     }
     for (let pi = 0; pi < people.length; pi++) {
       const person = people[pi];
-      if (person.v.active) animate(person, dt);
+      if (person.v.active) animate(person, dt, cpuWorkLevel,closeSteps);
       else person.group.visible = false;
     }
   }
@@ -2490,6 +2686,8 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
   }
   function dispose() {
     disposed = true;
+    restoreBoneVisits86?.();
+    restoreBoneVisits86 = null;
     for (const person of people) {
       person.mixer.stopAllAction();
       person.mixer.uncacheRoot(person.model);
@@ -2523,5 +2721,214 @@ export function createVisitor(scene, route, invalidate = () => {}, prepare = () 
       },
       status
     };
-  return { update, status, audit, dispose, suspend, needsAnimation, observe, setEconomy };
+  return { update, status, audit, dispose, suspend, needsAnimation, observe, setEconomy, rigPass88 };
+}
+
+const R7={"len":657264,"bin":91412,"sha":"0184bc553b083dca81673412cdf908c4b820a8ba2c4abba2e87667b21ea2e324","check":2045955480,"mesh":67,"first":2,"last":66,"rough":0.88,"metal":0};
+function visitorR7Check(data){
+  const u=new DataView(data);let n=2166136261;
+  for(let i=0;i<data.byteLength;i+=4)n=Math.imul(n^u.getUint32(i,true),16777619);
+  return n>>>0;
+}
+async function decodeVisitorR7(data){
+  const fail=()=>{throw Error('Unexpected Garden visitor-r7.glb')};
+  if(!(data instanceof ArrayBuffer)||data.byteLength!==R7.len||THREE.REVISION!=='186')fail();
+  if(globalThis.crypto?.subtle){
+    const raw=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',data));
+    let hex='';for(const n of raw)hex+=n.toString(16).padStart(2,'0');
+    if(hex!==R7.sha)fail();
+  }else if(visitorR7Check(data)!==R7.check)fail();
+  const j=JSON.parse(new TextDecoder().decode(new Uint8Array(data,20,R7.bin-28)));
+  function attr(i){
+    const d=j.accessors[i],v=j.bufferViews[i],start=R7.bin+v.byteOffset;
+    const width=d.type==='SCALAR'?1:d.type==='VEC3'?3:d.type==='VEC4'?4:16;
+    const C=d.componentType===5123?Uint16Array:Float32Array;
+    return new THREE.BufferAttribute(new C(data.slice(start,start+v.byteLength),0,d.count*width),width);
+  }
+  const scene=new THREE.Group(),g=new THREE.BufferGeometry();
+  scene.name=j.scenes[0].name;
+  ['position','normal','skinIndex','skinWeight','color'].forEach((name,i)=>g.setAttribute(name,attr(i)));
+  g.setIndex(attr(5));
+  const vertex=j.accessors[0],box=g.boundingBox=new THREE.Box3();
+  box.min.fromArray(vertex.min);box.max.fromArray(vertex.max);
+  const range=g.boundingSphere=new THREE.Sphere();
+  box.getCenter(range.center);range.radius=box.min.distanceTo(box.max)/2;
+  const material=new THREE.MeshStandardMaterial({roughness:R7.rough,metalness:R7.metal,side:THREE.DoubleSide,vertexColors:true});
+  const mesh=rigWork88?new rigWork88.Actor(g,material):new THREE.SkinnedMesh(g,material);
+  mesh.normalizeSkinWeights();
+  const split88=rigWork88?.splits(j.nodes,R7.first,R7.last);
+  const nodes=j.nodes.map((d,i)=>{
+    const o=i===R7.mesh?mesh:i>=R7.first&&i<=R7.last?(split88?.has(i)?new rigWork88.SplitJoint():new THREE.Bone()):new THREE.Object3D();
+    o.userData.name=o.name=d.name;
+    if(d.translation)o.position.fromArray(d.translation);
+    if(d.rotation)o.quaternion.fromArray(d.rotation);
+    if(d.scale)o.scale.fromArray(d.scale);
+    return o;
+  });
+  const matrices=attr(6).array,bones=j.skins[0].joints.map(i=>nodes[i]);
+  const inverses=bones.map((_,i)=>new THREE.Matrix4().fromArray(matrices,16*i));
+  mesh.bind(rigWork88?new rigWork88.Skin(bones,inverses):new THREE.Skeleton(bones,inverses),new THREE.Matrix4());
+  j.nodes.forEach((d,i)=>{for(const k of d.children||[])nodes[i].add(nodes[k])});
+  scene.add(nodes[0]);scene.updateMatrixWorld();
+  const animations=j.animations.map(a=>new THREE.AnimationClip(a.name,-1,a.channels.map(c=>{
+    const t=c.target,s=a.samplers[c.sampler],rot=t.path==='rotation';
+    const Track=rot?THREE.QuaternionKeyframeTrack:THREE.VectorKeyframeTrack;
+    return new Track(nodes[t.node].name+(rot?'.quaternion':'.position'),attr(s.input).array,attr(s.output).array,THREE.InterpolateLinear);
+  })));
+  return {scene,scenes:[scene],animations,cameras:[],asset:j.asset,userData:{}};
+}
+function loadVisitorR7(url,onLoad,onProgress,onError,actor871){
+  const loader=new THREE.FileLoader().setResponseType('arraybuffer'),manager=loader.manager;
+  manager.itemStart(url);
+  function fail(reason){
+    try{onError(reason)}finally{manager.itemError(url);manager.itemEnd(url)}
+  }
+  try{
+    loader.load(url,data=>{
+      const t=entryTrace871();t.stamp(actor871,'loadedMs');t.stamp(actor871,'decodeStartMs');
+      return decodeVisitorR7(data).then(asset=>{
+        t.stamp(actor871,'decodeEndMs');onLoad(asset);manager.itemEnd(url);
+      }).catch(fail);
+    },onProgress,fail);
+  }catch(reason){fail(reason)}
+}
+
+function makeRigMotion88(THREE, search, mode) {
+  if (THREE.REVISION !== '186') return null;
+  const opts = new URLSearchParams(search);
+  if ((opts.get('rigWork') ?? mode) !== 'on' || (opts.get('rigLeaves') ?? 'on') !== 'on') return null;
+  const meter = opts.get('rigMeter') === '1';
+
+  // Only a candidate split joint can be the root of a pure branch on this GLB.
+  // Eligibility itself is decided later by the existing post-attachment analysis.
+  function splits(nodes, first, last) {
+    const candidates = new Set();
+    for (let i = 0; i < nodes.length; ++i) {
+      const a = nodes[i].children;
+      if (a && (i < first || i > last || a.length > 1)) for (const child of a) candidates.add(child);
+    }
+    return candidates;
+  }
+
+  class SplitJoint extends THREE.Bone {
+    updateMatrixWorld(force) {
+      const job = this.job88;
+      if (job && job.scope.open) {
+        job.pending = true;
+        if (job.scope.stats) job.scope.stats.deferred += this.size88;
+        return;
+      }
+      super.updateMatrixWorld(force);
+    }
+    resolve88() { super.updateMatrixWorld(true); }
+  }
+
+  class Actor extends THREE.SkinnedMesh {
+    raycast(ray, hits) {
+      // A ride pick can raycast the whole scene between two renders (visible-pick.mjs).
+      // SkinnedMesh reads matrixWorld directly when intersecting the triangles.
+      this.skeleton?.resolve88?.();
+      return super.raycast(ray, hits);
+    }
+  }
+
+  class Skin extends THREE.Skeleton {
+    // As in r186 Skeleton.clone. SkeletonUtils maps the bones to their copies after clone.
+    clone() { return new Skin(this.bones, this.boneInverses); }
+    resolve88() {
+      const job = this.job88;
+      if (!job?.pending) return;
+      for (const root of job.roots) root.resolve88();
+      job.pending = false;
+      if (job.scope.stats) job.scope.stats.resolved += job.count;
+    }
+    update() {
+      // In r186 WebGLObjects.update calls this after the colour OR shadow frustum accepts the mesh.
+      // Resolve the exact current branch transforms before Three computes and uploads boneMatrices.
+      this.resolve88();
+      super.update();
+    }
+  }
+
+  function frame() {
+    return {open: false, stats: meter ? {roots: 0, bones: 0, deferred: 0, resolved: 0} : null};
+  }
+
+  function bind(scope, holder, roots) {
+    if (!scope || !roots.length) return null;
+    const marked = new Set(roots), skins = [];
+    holder.traverse(o => { if (o.isSkinnedMesh && o.skeleton instanceof Skin) skins.push(o.skeleton); });
+    for (const skin of skins) {
+      const job = {scope, roots: [], pending: false, count: 0};
+      for (const bone of skin.bones) {
+        if (!marked.has(bone) || !(bone instanceof SplitJoint)) continue;
+        // The original hiding pass has already excluded every branch with any attachment.
+        let n = 0;
+        bone.traverse(() => { ++n; });
+        bone.job88 = job;
+        bone.size88 = n;
+        job.count += n;
+        job.roots.push(bone);
+      }
+      if (job.count) skin.job88 = job;
+      if (scope.stats) {scope.stats.roots += job.roots.length; scope.stats.bones += job.count;}
+    }
+    // Existing childadded / removed listeners cancel this optimization too. Bring pending
+    // branches up to date immediately, before any newly attached geometry can be visited.
+    return () => {
+      scope.open = false;
+      for (const skin of skins) {
+        const job = skin.job88;
+        if (!job) continue;
+        skin.resolve88();
+        for (const root of job.roots) root.job88 = null;
+        skin.job88 = null;
+      }
+      skins.length = 0;
+    };
+  }
+  return {SplitJoint, Skin, Actor, splits, bind, frame};
+}
+
+function hideBoneOnly86(THREE, holder, rigPass88) {
+  // THREE r186 still computes matrixWorld for invisible bones, and Skeleton.update
+  // reads matrixWorld directly. Only render/shadow list traversal stops at visible=false.
+  // Never mask a path to an object (including a hidden prop, light or a skinned mesh).
+  const roots = [], watched = [];
+  function find(node) {
+    const start = roots.length;
+    let pure = node.isBone === true && (node.constructor === THREE.Bone || node.constructor === rigWork88?.SplitJoint) && node.visible === true &&
+      !node.isMesh && !node.isLight && !node.isLightProbeGrid && !node.isLine && !node.isPoints && !node.isSprite && !node.isLOD;
+    for (const child of node.children) if (!find(child)) pure = false;
+    if (pure) {
+      roots.length = start;
+      if (node.children.length) roots.push(node);
+    }
+    return pure;
+  }
+  find(holder);
+  if (!roots.length) return null;
+  // This visitor model is assembled once. An attachment added later to any masked
+  // descendant cancels the optimisation synchronously, before the next render.
+  // Removing a masked root restores it too, so it can be reparented safely.
+  const stop88 = rigWork88?.bind(rigPass88,holder,roots);
+  function release() {
+    stop88?.();
+    for (const root of roots) {
+      root.visible = true;
+      root.removeEventListener('removed', release);
+    }
+    for (const bone of watched) bone.removeEventListener('childadded', release);
+    watched.length = roots.length = 0;
+  }
+  function watch(bone) {
+    watched.push(bone);
+    bone.addEventListener('childadded', release);
+  }
+  for (const root of roots) {
+    root.traverse(watch);
+    root.addEventListener('removed', release);
+    root.visible = false;
+  }
+  return release;
 }

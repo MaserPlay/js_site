@@ -27,7 +27,7 @@ const web = resolve(fileURLToPath(new URL('..', import.meta.url))),
 // Trial models only an audit address loads (imported-pine.mjs, imported-firs.mjs) stay out of the copy; of the Mundo
 // pine only its needle texture is used by every garden (realistic-foliage.mjs), with its notice.
 const SKIP_ASSETS = new Set(['lolipop-fir', 'mundo-pine']),
-  KEEP_FILES = ['mundo-pine/diffuse.png', 'mundo-pine/README.md'];
+  KEEP_FILES = ['mundo-pine/diffuse.png', 'mundo-pine/diffuse.webp', 'mundo-pine/README.md'];
 
 // A site path becomes an address on the site, a garden path a file beside the page.
 const rebase = value =>

@@ -1,3 +1,4 @@
+import { gardenNormals } from './bake-architecture.mjs';
 import { parkMillerStream } from './seeded-random.mjs';
 import { woodTube, joinWood } from './tree-structure.mjs';
 
@@ -117,7 +118,7 @@ export function createTreeSpray(THREE, lowDetail = false, dense = false) {
   leaves.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   leaves.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   leaves.setIndex(indices);
-  leaves.computeVertexNormals();
+  gardenNormals(THREE, leaves);
   leaves.computeBoundingBox();
   const twigs = new THREE.BufferGeometry();
   twigs.setAttribute(

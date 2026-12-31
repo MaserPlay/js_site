@@ -6,6 +6,7 @@
 // cracks, strata, ledges, wet streaks and talus below the cliffs; snow on summits, ledges, couloirs and gentle
 // ground, blown off the steep faces; only a little muted scrub at the very foot. Every detail is filtered by the
 // pixel's footprint (fwidth), so it stays crisp without shimmering; aerial perspective is thin on the near ranges.
+import {takeMountains} from './precompute.mjs';
 import {
   createGradientNoise,
   ridgedMultifractal,
@@ -453,6 +454,59 @@ function gapFactor(angle) {
 
 // Crest height (world y) of one range at one angle: a broad undulation with cols, the designed summits (a sharp
 // cusp on a skirt: a horn, not a dome), broken lesser peaks from ridged noise along the crest, and the passes.
+const RIDGE2_KNOTS=[[0,8,17,31,43],[0.076,5,11,41,24],[0.143,14,23,77,28],[0.191,19,16,47,29],[0.243,13,24,35,48],[0.33,28,13,22,30],[0.39,12,17,16,66],[0.432,8,23,21,109],[0.459,7,22,29,86],[0.514,5,10,20,42],[0.55,3,13,15,24],[0.621,13,57,24,31],[0.68,8,29,16,56],[0.73,4,11,14,38],[0.797,17,18,67,25],[0.859,22,20,40,32],[0.932,7,10,24,21],[0.985,14,13,28,66],[1.026,8,11,22,87],[1.1,4,16,26,49],[1.128,6,33,31,44],[1.137,7,31,32,42],[1.15997,10,44,32,40],[1.181,13,35,28,37],[1.2,12,25,23,29],[1.22522,6,10,17,22],[1.258,4,12,39,33],[1.274,5,13,49,38],[1.28805,6,15,61,42],[1.303,6,18,55,40],[1.31947,5,14,71,39],[1.33518,4,10,83,38],[1.351,4,8,75,37],[1.36659,4,10,76,36],[1.383,4,12,60,35],[1.397,5,16,66,33],[1.412,6,20,43,29],[1.429,7,20,38,28],[1.46,4,13,25,20],[1.488,5,16,17,17],[1.522,9,24,23,35],[1.539,11,24,26,57],[1.554,13,29,27,50],[1.5708,16,23,33,67],[1.59,18,19,33,58],[1.61007,20,17,32,78],[1.63,22,16,36,65],[1.64934,19,16,46,68],[1.685,13,20,34,43],[1.708,8,18,23,36],[1.752,3,11,17,24],[1.819,20,23,46,32],[1.87,19,34,35,42],[1.894,17,49,31,44],[1.908,15,44,30,47],[1.9212,14,53,29,45],[1.949,9,37,21,33],[1.978,5,28,21,24],[2.032,4,18,26,38],[2.102,13,13,80,58],[2.19,17,31,38,57],[2.42,18,36,25,56],[2.46,10,51,33,43],[2.544,6,19,31,36],[2.59,7,10,15,23],[2.661,13,12,46,34],[2.694,10,16,49,45],[2.744,7,16,90,39],[2.813,26,30,39,34],[2.885,9,17,18,19],[2.981,8,23,31,93],[3.059,17,45,24,51],[3.14,10,21,20,31],[3.26,5,12,24,38],[4.007,6,13,27,42],[4.102,10,21,77,46],[4.189,15,17,32,48],[4.255,8,13,23,36],[4.302,7,44,15,28],[4.352,6,23,23,46],[4.423,16,16,24,109],[4.506,23,13,38,59],[4.595,9,19,23,31],[4.68,3,9,13,22],[4.729,6,14,24,28],[4.821,14,24,77,37],[4.86,16,16,49,28],[4.924,4,13,25,19],[4.996,6,57,24,37],[5.049,14,32,17,30],[5.094,7,13,34,25],[5.135,4,11,15,54],[5.183,18,15,18,94],[5.251,29,17,26,43],[5.282,19,20,22,34],[5.304,12,22,21,27],[5.348,5,14,17,24],[5.374,3,10,14,21],[5.418,9,14,24,38],[5.455,7,17,19,48],[5.48,9,19,31,44],[5.498,5,14,42,28],[5.5135,5,13,57,32],[5.53,6,12,50,34],[5.546,7,12,68,37],[5.5606,10,16,83,39],[5.58,12,11,61,26],[5.608,13,13,54,28],[5.635,7,21,31,25],[5.697,4,11,16,21],[5.741,9,21,30,31],[5.78778,13,49,27,41],[5.845,5,22,16,64],[5.89049,10,16,27,102],[5.951,22,12,24,69],[6.038,10,19,31,49],[6.105,6,10,13,20],[6.195,11,22,34,28],[6.283185307179586,8,17,31,43]];
+function ridgeWeight2(angle){
+  const a=GAPS_B[0], b=GAPS_B[1];
+  return smooth(0,1,Math.min((Math.abs(wrapAngle(angle-a[0]))-a[1])/0.12,
+    (Math.abs(wrapAngle(angle-b[0]))-b[1])/0.084));
+}
+function ridgeCol2(angle,seed){
+  const delta=seed-3;
+  const a=wrapAngle(angle-1.479-delta*.011);
+  const b=wrapAngle(angle-5.382-delta*.014);
+  const side=Math.min(Math.abs(a)/(a<0 ? .075 : .106),Math.abs(b)/(b<0 ? .118 : .088));
+  return 1-smooth(.072,1,side);
+}
+function ridgeHeight86(layer,angle,h,envelope,jag){
+  const v=ridgeWeight2(angle);
+  if(v<=0)return h;
+  const k=layer.seed,table=RIDGE2_KNOTS;
+  const theta=angle-Math.PI*2*Math.floor(angle/(Math.PI*2));
+  let lo=0,hi=table.length-1;
+  while(hi-lo>1){
+    const m=(lo+hi)>>>1;
+    if(table[m][0]<=theta)lo=m;else hi=m;
+  }
+  const l=table[lo],r=table[hi],t=(theta-l[0])/(r[0]-l[0]);
+  const tooth=l[k]+(r[k]-l[k])*t;
+  const jagged=(jag-.35)*layer.jag*(.66+.58*envelope);
+  const relief=tooth+.12*(h-tooth)+jagged;
+  // Open two cloud-filled saddles. Keep an uneven silhouette below
+  // the fog line; do not punch a transparent hole in the opaque ring.
+  const col=ridgeCol2(angle,k);
+  const mist=col ? -7+.65*(k-1)+.05*(h-20)+(jag-.35)*5+2.2*Math.sin(64*angle+k*.35) : 0;
+  return Math.max(SHAPE_B.floor,h+v*((relief-h)+col*(mist-relief)));
+}
+function ridgeSamples2(layer){
+  if(!ALPINE_B.on)return null;
+  const h=new Float64Array(layer.columns);
+  for(let i=0;i<h.length;i++)h[i]=crestHeight(layer,(i/h.length)*Math.PI*2);
+  return h;
+}
+function ridgeDip2(angle,seed){
+  const rake=.088*Math.sin(5*angle-seed*.8)+.030*Math.sin(11*angle+seed)
+    +.012*Math.cos(17*angle-seed)+.045*Math.sin(angle-1.34)**2;
+  return (1-ridgeCol2(angle,seed))*Math.max(-.125,Math.min(.125,rake));
+}
+function ridgeAt2(h,i,offset){
+  const n=h.length;
+  const p=i+offset*(n/(Math.PI*2));
+  const a=Math.floor(p),k=a<0?a+n:a>=n?a-n:a;
+  return h[k]+(h[k+1===n?0:k+1]-h[k])*(p-a);
+}
+function currentRange86(data) {
+  return data?.ridgeRevision === 'aretes4f-' + MOUNTAIN_LOOK_B ? data : null;
+}
 export function crestHeight(layer, angle) {
   const span = layer.top - layer.base,
     cusp = SHAPE_B.summitCusp;
@@ -479,7 +533,8 @@ export function crestHeight(layer, angle) {
     amp *= layer.rough;
   }
   jag /= norm;
-  const h = layer.base + span * envelope + layer.jag * (jag - 0.35) * (0.6 + envelope);
+  let h = layer.base + span * envelope + layer.jag * (jag - 0.35) * (0.6 + envelope);
+  if (ALPINE_B.on) h = ridgeHeight86(layer, angle, h, envelope, jag);
   // The wide sunset pass used to flatten every ring to exactly the same floor over 15 degrees.
   // Low, smooth distant mist banks break that ruler-straight silhouette while staying below the sun.
   return SHAPE_B.floor + (h - SHAPE_B.floor) * gapFactor(angle) + passBank(angle);
@@ -534,26 +589,28 @@ export function cliffBands(h, x, z, amount) {
 
 // Height and terrain terms of one range at (angle, s): s runs -1 (front foot, toward the garden) .. 0 (crest)
 // .. 1 (back foot). Returns [y, cavity (-1 couloir .. 1 spur)].
-export function rangeSurface(layer, angle, s, crestY, x, z, step = Infinity) {
+export function rangeSurface(layer, angle, s, crestY, x, z, step = Infinity, cut2 = 0, shift2 = 0) {
   const sh = SHAPE_B,
     a = Math.abs(s),
     relief = crestY - sh.floor,
-    profile = (1 - a) ** (s < 0 ? sh.frontCurve : sh.backCurve),
+    // Flatten only the upper lip, then break into a steeper headwall.
+    age2 = cut2 ? a*(1-.47*cut2*(1-smooth(.01,.165,a))) : a,
+    profile = (1 - age2) ** (s < 0 ? sh.frontCurve - .31*cut2 : sh.backCurve),
     flank = smooth(0.05, 0.3, a) * (1 - smooth(0.78, 1, a)),
     // Cirques: bowls just under the crest, between the arêtes, with a steep headwall.
     bowl = smooth(0.04, 0.16, a) * (1 - smooth(0.3, 0.6, a)),
     // A slow bend so couloirs curve around buttresses.
     bend = (noise2(x / 90 + layer.seed * 3.1, z / 90) * 14) / layer.crest,
     g = Math.min(
-      couloirs(angle + bend, layer.crest / layer.spacing + a * sh.stretch, layer.seed * 31.7),
-      arete(layer, angle + bend * 0.5, a)
+      couloirs(angle + shift2 + bend, layer.crest / layer.spacing + a * (sh.stretch + 1.55*cut2), layer.seed * 31.7),
+      arete(layer, angle + shift2 + bend * 0.5, a)
     ),
     knolls = ridged(x / sh.ruggedWavelength + layer.seed, z / sh.ruggedWavelength, 3) - 0.45;
   const smoothY =
     sh.floor +
     relief *
       profile *
-      (1 - sh.gully * flank * g - sh.cirque * bowl * g + sh.rugged * knolls * smooth(0.04, 0.2, a));
+      (1 - (sh.gully - .24*cut2) * flank * g - (sh.cirque - .054*cut2) * bowl * g + (sh.rugged + .042*cut2) * knolls * smooth(.04,.2,a));
   const terrace =
     layer.terrace *
     smooth(0.06, 0.2, a) *
@@ -592,12 +649,15 @@ function buildLayer(layer, index, positions, normals, terrain, scree, indices, v
   const { columns, frontRows, backRows } = layer,
     rows = frontRows + backRows,
     crests = new Float32Array(columns),
+    heights2 = ridgeSamples2(layer),
     sh = SHAPE_B;
   for (let i = 0; i < columns; i++) {
     const angle = (i / columns) * Math.PI * 2,
       sin = Math.sin(angle),
       cos = Math.cos(angle),
-      crestY = crestHeight(layer, angle),
+      crestY = heights2 ? heights2[i] : crestHeight(layer, angle),
+      weight2 = heights2 ? ridgeWeight2(angle) : 0,
+      dip2 = weight2 ? ridgeDip2(angle,layer.seed) * weight2 : 0,
       crestR = layer.crest + layer.wander * ringNoise(angle, 5, layer.seed + 11);
     let top = -Infinity;
     for (let k = 0; k <= rows; k++) {
@@ -611,14 +671,17 @@ function buildLayer(layer, index, positions, normals, terrain, scree, indices, v
           (s < 0 ? layer.front / frontRows : layer.back / backRows) *
           sh.rowBias *
           Math.abs(s) ** ((sh.rowBias - 1) / sh.rowBias),
+        cut2 = s < 0 ? weight2 : 0,
+        shift2 = cut2 ? dip2 * (-s) * (1.4 + .6*s) : 0,
+        face2 = shift2 ? ridgeAt2(heights2,i,shift2) : crestY,
         [y, cavity] = rangeSurface(
           layer,
           angle,
           s,
-          crestY,
+          face2,
           x,
           z,
-          Math.max(rowStep, (Math.PI * 2 * crestR) / columns)
+          Math.max(rowStep, (Math.PI * 2 * crestR) / columns), cut2, shift2
         ),
         v = vertexOffset + k * columns + i;
       positions[v * 3] = x;
@@ -854,6 +917,7 @@ export function buildRangesB() {
     terrain,
     scree,
     index,
+    ridgeRevision: 'aretes4f-' + MOUNTAIN_LOOK_B,
     peaks: peaks.sort((a, b) => b - a),
     triangles: index.length / 3,
     ms: ended - started
@@ -908,6 +972,7 @@ export const HIDDEN_ROCK_B = [0.03, 0.06];
 const NOISE_REACH = 0.4375;
 const VALLEY_MIST = '1.0 - smoothstep(seaTop - 8.0, seaTop + 9.0 + detail * 18.0 + patchy * 8.0, y)';
 
+const mountainShaders862 = /* @__PURE__ */ (function(){
 const VERTEX = /* glsl */ `
 attribute vec4 terrain;
 attribute float scree;
@@ -919,7 +984,7 @@ varying vec4 vTerrain;
 varying float vScree;
 varying float vAlpine;
 varying float vRange;
-// The lower closure (buildRangeSkirtsB) shares this shader without the spans: no alpine vertex there.
+
 #ifndef ALPINE_FROM
 #define ALPINE_FROM 0
 #define ALPINE_TO 0
@@ -931,9 +996,9 @@ varying float vRange;
 #endif
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
-  // The ranges with the alpine look (ALPINE_B.ranges): buildRangesB lays the ranges out near to far.
+
   vAlpine = gl_VertexID >= ALPINE_FROM && gl_VertexID < ALPINE_TO ? 1.0 : 0.0;
-  // Which range (0 near .. 3 far): the same for every vertex of a triangle, so it reaches the pixel exact.
+
   vRange = float(gl_VertexID >= RANGE_1) + float(gl_VertexID >= RANGE_2) + float(gl_VertexID >= RANGE_3);
   vWorld = world.xyz;
   vNormal = normal;
@@ -941,7 +1006,7 @@ void main() {
   vScree = scree;
   vec3 ray = world.xyz - cameraPosition;
   float d = length(ray);
-  // The far side of the ring slides along its view ray to stay inside the far plane (same pixel, nearer depth).
+
   float squeeze = d > farKnee ? (farKnee + farSpan * (1.0 - exp((farKnee - d) / farSpan))) / d : 1.0;
   gl_Position = projectionMatrix * (viewMatrix * vec4(cameraPosition + ray * squeeze, 1.0));
 }`;
@@ -961,17 +1026,17 @@ function blockLattice(name, offset, turn) {
     vec3 id_${name} = vec3(0.5);
     float crack_${name} = 0.0, in_${name} = 0.0;
     if (keep_${name} > 0.0) {
-      // The lattice turned about the vertical (no edges along the world axes), flattened along the bedding and
-      // warped by the 24 to 3.8 m noise, so the joints wander instead of laying a regular masonry grid.
+
+
       vec3 w = vWorld + vec3(${offset});
       vec3 q = vec3(w.x * ${f2(c)} - w.z * ${f2(s)}, w.y, w.x * ${f2(s)} + w.z *
           ${f2(c)}) / vec3(${f2(b.cell)}, ${f2(b.cell * b.flat)}, ${f2(b.cell)});
       q += vec3(detail + fine, mid * 0.6, mid - detail) * ${f2(BK.warp)};
       float e = bBlocks(q, id_${name});
       float ew = fwidth(e) * 1.5;
-      // The facet turns only inside the block, easing to the slope over the border, so it never flips in a pixel.
+
       in_${name} = keep_${name} * smoothstep(0.0, ${f2(BK.crack)} + ew, e);
-      // A dark crack, widened by the footprint but dimmed as much: thin cracks stay, they never alias.
+
       crack_${name} = keep_${name} * (1.0 - smoothstep(${f2(BK.crack * 0.35)}, ${f2(BK.crack)} + ew, e)) *
           ${f2(BK.crack)} / (${f2(BK.crack)} + ew);
     }`;
@@ -1002,7 +1067,7 @@ function ribOctave([width, stretch, relief, weight], o) {
         vec4 rv = bNoise(lat * vec3(rxz.x / ${W}, vWorld.y / ${L}, rxz.y / ${W}) +
             vec3(${f2(3.1 + o * 7.3)}, ${f2(1.7 + o * 4.9)}, ${f2(8.2 - o * 5.1)}));
         float rc = 2.0 * rv.x - 1.0;
-        // A soft sign (never sharper than two pixels): a rib's flanks never flip within one.
+
         float rcw = fwidth(rc) * 1.5 + 0.04;
         vec3 rg = 2.0 * clamp(rc / rcw, -1.0, 1.0) * (rv.yzw * lat) * ${scale};
         ribGrad -= rk * ${f2(relief * width)} *
@@ -1022,6 +1087,7 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 meadowColor;
   uniform vec3 rockColor;
   uniform vec3 rockWarm;
+  uniform highp sampler3D mineral86;
   uniform vec3 snowColor;
   uniform float treeLine;
   uniform float snowLine;
@@ -1047,14 +1113,14 @@ const FRAGMENT = /* glsl */ `
     p += dot(p, p.zyx + 31.32);
     return fract((p.x + p.y) * p.z);
   }
-  // Hash without Sine, David Hoskins (third-party-notices.txt).
+${AL.on ? `` : `  // Hash without Sine, David Hoskins (third-party-notices.txt).
   vec3 bHash3(vec3 p) {
     p = fract(p * vec3(0.1031, 0.103, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.xxy + p.yxx) * p.zyx);
   }
-  // After Inigo Quilez, value noise with analytic derivatives (third-party-notices.txt).
-  // 3D value noise (x, 0..1) with its gradient (yzw). Solid noise: steep faces get no vertical streaks.
+`}  // After Inigo Quilez, value noise with analytic derivatives (third-party-notices.txt).
+
   vec4 bNoise(vec3 x) {
     vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
     float a = bHash(i), b = bHash(i + vec3(1.0, 0.0, 0.0)), c = bHash(i + vec3(0.0, 1.0, 0.0));
@@ -1073,15 +1139,15 @@ const FRAGMENT = /* glsl */ `
     )
     );
   }
-  // Antialiased threshold: 0..1 across edge, at least halfWidth wide and never sharper than about two pixels
-  // of x, so material borders stay soft at any distance instead of stepping pixel by pixel.
+${AL.on ? `` : `  // Antialiased threshold: 0..1 across edge, at least halfWidth wide and never sharper than about two pixels
+
   float bStep(float edge, float halfWidth, float x) {
     float w = halfWidth + fwidth(x);
     return smoothstep(edge - w, edge + w, x);
   }
-  // Fractured rock: a jittered lattice of block seeds (one per cell, near its middle, so the eight cells around q
-  // hold the nearest seeds). Returns the distance (lattice units) to the border with the next block; id: the
-  // nearest block's hashes (facet tilt and tone).
+
+
+
   float bBlocks(vec3 q, out vec3 id) {
     vec3 base = floor(q - 0.5);
     float d1 = 8.0, d2 = 8.0;
@@ -1099,8 +1165,8 @@ const FRAGMENT = /* glsl */ `
     }
     return 0.5 * (d2 - d1);
   }
-  // The bed around stratigraphic height z (beds of thickness B, each boundary wandering by jitter * B): bed index (x),
-  // the fraction up the bed (y) and its thickness (z).
+
+
   vec3 bBed(float z, float B, float jitter) {
     float k = floor(z / B);
     float b0 = (k + jitter * (bHash(vec3(k, 3.3, 1.7)) - 0.5)) * B;
@@ -1116,45 +1182,222 @@ const FRAGMENT = /* glsl */ `
     }
     return vec3(k, (z - b0) / (b1 - b0), b1 - b0);
   }
-  void main() {
+`}  void main() {
     vec3 n = normalize(vNormal);
     vec3 toEye = cameraPosition - vWorld;
     float dist = length(toEye);
     vec3 eye = toEye / max(dist, 1e-3);
     float convex = vTerrain.x, cavity = vTerrain.y, patchy = vTerrain.z, steep = vTerrain.w;
-    // Ground covered by one pixel (m): each detail fades out before it can shimmer.
-    float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld))) + 1e-4;
-    float y = vWorld.y, gully = max(-cavity, 0.0);
-    // The aerial haze: the scene fog, thinner up high (summits stand clear of the hazy bases).
+
+${AL.on ? `    vec3 dx86 = dFdx(vWorld), dy86 = dFdy(vWorld);
+    float pixel = max(length(dx86),length(dy86)) + 1e-4;
+    vec3 plane86 = cross(dx86,dy86);
+` : `    float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld))) + 1e-4;
+`}    float y = vWorld.y, gully = max(-cavity, 0.0);
+
     float haze = 1.0 - exp(-fogDensity * fogDensity * dist * dist * 0.9);
     haze *= 1.0 - 0.4 * smoothstep(20.0, 110.0, y);
+${AL.on ? `#ifdef LOWER_CLOSURE
     haze *= mix(${HAZE_B.near}, 1.0, smoothstep(${HAZE_B.fade[0].toFixed(1)}, ${HAZE_B.fade[1].toFixed(1)}, dist));
-    // The floor fog, higher where the pass opens. All overlapping lower walls share the same per-ray fog at their
-    // common join, so a wall behind another can no longer paint a different colour along the perfectly level floor.
-    // A view-ray cone keeps the higher blend local to the pass and identical on overlapping walls.
+#else
+    haze *= 0.16 + 0.091*vRange + 0.135*smoothstep(300.0,620.0,dist);
+    haze = min(0.68,haze + (0.022*vRange)*(1.0-smoothstep(5.0,72.0,y)));
+#endif
+` : `    haze *= mix(${HAZE_B.near}, 1.0, smoothstep(${HAZE_B.fade[0].toFixed(1)}, ${HAZE_B.fade[1].toFixed(1)}, dist));
+`}    // The floor fog, higher where the pass opens. All overlapping lower walls share the same per-ray fog at their
+
+
     vec2 passView = normalize(-eye.xz + vec2(0.00001, 0.0));
     vec2 passAxis = vec2(sin(${GAPS_B[0][0].toFixed(2)}), cos(${GAPS_B[0][0].toFixed(2)}));
     float passFog = smoothstep(cos(0.67), cos(0.47), dot(passView, passAxis));
     float oldFloor = 1.0 - smoothstep(${SHAPE_B.floor.toFixed(1)}, 0.0, y);
     float raisedFloor = 1.0 - smoothstep(${(SHAPE_B.floor + 5).toFixed(1)}, 5.0, y);
     float floorBlend = mix(oldFloor, raisedFloor, passFog);
-    // The most of the rock that can reach the screen, at the valley mist's thinnest (all the noise below against it).
+
     float shownMost = (1.0 - haze) * (1.0 - floorBlend) *
         (1.0 - 0.94 * (1.0 - smoothstep(seaTop - 8.0, seaTop + ${f2(9 - 18 * NOISE_REACH)} + patchy * 8.0, y)));
   #ifdef LOWER_CLOSURE
-    // The lower closure (SKIRT_B) lies under the floor, where the floor fog at the end covers it whole (floorBlend
-    // 1 below the floor, at least 0.8 where the pass lifts it, after the valley mist's 0.94): it skips the rock.
-    // Owner, 2026-10-31: the garden ran slow on phones; this wall, see-through and two-sided over the whole width
-    // of the cloud sea, shaded the full rock for every layer it stacks, about a third of the ranges' cost.
+
+
+
+
     float detail = 0.0;
     float valleyMist = ${VALLEY_MIST};
     vec3 color = rockColor * 0.3;
   #else
-    // Three octaves of solid detail (24, 9.6, 3.8 m) for material breakup and the bump.
+${AL.on ? `  // Oblique foliation and cross joints: the two rotated solid fields
+
+  const mat3 beds86 = mat3(0.088,-0.066,0.061, -0.055,0.116,0.041, 0.087,0.038,0.093);
+
+  float wisps = smoothstep(0.03,0.06,shownMost);
+  vec4 stratum = vec4(0.5,0.0,0.0,0.0);
+  if (wisps > 0.0) stratum = bNoise(beds86 * vWorld + vec3(2.4,6.2,3.1));
+  float broad = 1.0-smoothstep(1.50,3.95,pixel);
+  float fold = (stratum.x-0.5)*broad;
+  float detail = wisps*fold*0.56;
+  float valleyMist = 1.0-smoothstep(seaTop-8.0,seaTop+9.0+detail*18.0+patchy*8.0,y);
+  float shown = (1.0-haze)*(1.0-valleyMist*0.94)*(1.0-floorBlend);
+  vec3 plain = rockColor*(skyColor+lightColor*max(dot(n,lightDir),0.0));
+  vec3 color = plain;
+  if (shown > 0.03) {
+    float ridge=max(convex,0.0), spur=max(cavity,0.0);
+    float basin=max(-convex,gully);
+    float nearFace=1.0-smoothstep(1.75,4.60,pixel);
+    const mat3 cuts86=mat3(0.847,0.154,-0.325, -0.181,0.261,0.127, 0.310,-0.120,0.858);
+    vec3 seamUv=cuts86*vWorld + vec3(0.42,-0.31,0.26)*stratum.x;
+    vec3 sx=(cuts86*dx86)*(1.0/32.0),sy=(cuts86*dy86)*(1.0/32.0);
+    vec4 veins86=textureGrad(mineral86,seamUv*(1.0/32.0),sx,sy)-0.5;
+    float chip=(veins86.x*0.82+veins86.y*0.38)*nearFace;
+    vec3 flakes=veins86.yzw*vec3(0.68,0.53,0.60)*nearFace;
+    float grit=veins86.z*nearFace;
+    #ifdef RIDGE_ULTRA
+      vec4 schist86=textureGrad(mineral86,seamUv.zxy*(1.82/32.0)+vec3(0.17,0.36,0.11),sx.zxy*1.82,sy.zxy*1.82)-0.5;
+      grit=grit*0.41+schist86.x*0.90;
+      flakes+=schist86.yzw*(nearFace*0.58);
+    #endif
+
+
+    float hinge=fold+0.41*chip+0.13*grit;
+    float split=chip-0.21*fold+0.09*grit;
+    float cleat=clamp(hinge/(0.014+0.066*pixel),-1.0,1.0);
+    float splinter=clamp(split/(0.033+0.142*pixel),-1.0,1.0);
+    float crack=1.0-smoothstep(0.008,0.042+0.080*pixel,abs(hinge));
+    float seam=crack*broad*smoothstep(-0.17,0.102,chip+0.28*grit-0.08*fold)/(1.0+1.30*pixel);
+    float valley=0.62*basin+0.38*gully;
+    float slope=clamp(0.81*(1.0-n.y)+0.19*steep,0.0,1.0);
+    float bench=1.0-smoothstep(0.10,0.29,steep);
+    float wind=spur*(1.0-bench);
+
+
+    float melt=(1.0-frost)*6.0*max(0.0,n.z);
+    float drift=0.30*fold+0.266*chip+0.16*grit+0.14*(0.5-patchy);
+    float line=snowLine+melt+(patchy-0.5)*14.0-1.1*vRange
+      -9.5*valley-1.6*bench+4.6*wind+8.0*fold+7.5*chip+3.0*grit
+      +frost*(8.0-3.5*valley+3.3*wind+10.0*(patchy-0.5));
+    float cold=smoothstep(-3.0,30.0,y-line);
+    float crown=ridge*smoothstep(21.0,74.0,y);
+    float hold=0.143+0.107*frost+0.133*cold+0.194*valley+0.041*bench
+       +0.095*crown-0.080*wind+drift;
+    float blur=0.026+min(0.119,0.065*pixel);
+    float settled=smoothstep(-4.0-pixel,4.5+pixel,y-line)
+        *(1.0-smoothstep(hold-blur,hold+blur,slope))
+        *(1.0-smoothstep(0.59,0.79,slope));
+
+
+
+    float band=22.0+6.0*vRange;
+    float winterTop=smoothstep(band-3.0,band+21.0,y+10.0*ridge+19.0*drift+12.0*valley);
+    float summerTop=smoothstep(50.0,78.0,y+7.0*valley+4.0*ridge+15.0*drift);
+    float rimFrost=mix(0.72*summerTop,winterTop,frost);
+    float exposure=0.608-slope+0.205*ridge+0.37*valley-0.168*wind+1.96*drift-0.13*cleat+0.076*splinter;
+    float flecks=smoothstep(-0.11-blur,0.17+blur,exposure);
+    float powder=rimFrost*(0.032+0.18*crown+(0.93-0.16*crown)*flecks);
+    float thaw=smoothstep(44.0,54.0,snowLine);
+    float snow=max(settled*(0.80+0.20*cold)*(1.0-thaw*(0.55-0.32*valley)),powder);
+
+
+#ifdef BED871_LITE
+    vec3 cut=(stratum.yzw*beds86)*(5.25*cleat*broad)
+       +flakes*(0.84+0.71*abs(splinter));
+#else
+    const float gainB=1.;
+    // Two intersecting joint families, dipping at different angles in
+    // successive ranges. Preserve coarse forms and the existing light rig.
+    float dryB=gainB*nearFace*smoothstep(.032,.34,slope+.16*ridge);
+    vec3 cut=(stratum.yzw*beds86)*(5.25*cleat*broad)
+       +flakes*(.84+.71*abs(splinter));
+    float shadeB=1.;
+    if(dryB>0.){
+      // Sheared, filtered cells supply offsets and erosion, not stone colour.
+      const mat3 planeB=mat3(.278,.063,-.055, -.051,.161,.072, .034,-.088,.255);
+      vec3 slipB=(vRange-1.5)*vec3(.012,-.014,.028);
+      vec3 uvB=planeB*vWorld+slipB*y+vec3(.064,.106,.17)*fold;
+      vec4 fB=textureGrad(mineral86,uvB*(1./32.)+vec3(.49,.19,.77),
+         (planeB*dx86+slipB*dx86.y)*(1./32.),(planeB*dy86+slipB*dy86.y)*(1./32.))-.5;
+      // Each layer breaks into irregular plates. Distances are continuous
+      // across the wrap. The cutoff grows with the projected footprint.
+      // Break up the periodic bedding before the fracture gradient. Coupling
+      // a broad fold to both axes produces dipping beds and scattered joints.
+      vec3 axisA=vec3(.61,.54,-.68)+(vRange-1.5)*vec3(.038,-.073,.066);
+      vec3 axisB=vec3(-.23,1.27,.54)+(vRange-1.5)*vec3(.107,-.061,-.057);
+      vec2 abB=vec2(dot(axisA,uvB),dot(axisB,uvB));
+      abB+=vec2(.78*fold+.76*fB.x-.31*fB.w,.55*fB.y+.27*fB.w-.83*fold)
+           +chip*vec2(.092,.073);
+      vec2 distB=fract(abB)-.5;
+      vec3 duB=planeB*dx86+slipB*dx86.y;
+      vec3 dvB=planeB*dy86+slipB*dy86.y;
+      vec2 spansB=abs(vec2(dot(axisA,duB),dot(axisB,duB)))+
+                  abs(vec2(dot(axisA,dvB),dot(axisB,dvB)));
+      // Smooth edges over the projected footprint (including warped beds)
+      // and turn off the joint detail before it aliases.
+      vec2 wB=clamp(.49*spansB+.033*pixel,vec2(.012),vec2(.47));
+      vec2 bevelB=sqrt(wB*wB+.0054);
+      vec2 fissureB=(1.-smoothstep(.10*bevelB,.037+1.18*bevelB,abs(distB)))*(.102/(bevelB+.033));
+      vec2 steepB=clamp(distB/bevelB,-1.,1.)*max(vec2(0.),1.-2.*abs(distB));
+      vec2 flowB=smoothstep(vec2(-.13,-.13),vec2(.18,.17),fB.zw+vec2(.38,.46)*fB.yx+vec2(.32,-.19)*fold);
+      flowB*=1.-smoothstep(.155,.44,wB);
+      // Intermittent cleavages end on bedding joints, rather than a
+      // regular cross-hatched grid extending across the entire peak.
+      flowB.x*=1.-.64*flowB.y*fissureB.y;
+      float recessB=dot(fissureB*flowB,vec2(.71,.67));
+      vec2 rakeB=steepB*flowB;
+      float ledgeB=.62*rakeB.x+.52*rakeB.y;
+      float exposedB=dryB*(1.-snow*.79);
+      float fractureB=clamp(.45+1.05*fB.z-.71*fB.x,.12,.97);
+      snow=clamp(snow+1.22*snow*(1.-snow)*dryB*ledgeB,0.,1.);
+      vec3 slipNormalB=vec3(.85,.32,-.76)*rakeB.x+vec3(-.23,.95,.17)*rakeB.y;
+      vec3 facetsB=vec3(.74*fB.x,.96*fB.z,-.79*fB.y);
+      cut=mix(cut,cut*(.72-.27*fractureB)+slipNormalB*(.63+.51*fractureB)+facetsB,exposedB);
+      shadeB+=exposedB*clamp(.084+.55*ledgeB-.63*recessB+.42*(fB.x+fB.w)+.15*chip,-.59,.71);
+    }
+#endif
+    cut-=n*dot(n,cut);
+    cut*=inversesqrt(1.0+1.48*dot(cut,cut));
+    vec3 facet=plane86*inversesqrt(max(1e-12,dot(plane86,plane86)));
+    facet*=sign(dot(n,facet));
+    float rock=smoothstep(0.065,0.30,slope+0.12*ridge-0.08*basin);
+    float bare=rock*(1.0-snow*(0.84+0.16*snow));
+    vec3 nb=normalize(mix(n,facet,0.13+0.35*bare*broad)+cut*(0.249+0.888*bare));
+    float shelf86=bare*cold*clamp(4.8*(hold+0.21-slope),0.0,1.0);
+    float grade=clamp(0.193+0.385*fold+0.20*spur+0.39*chip,0.0,1.0);
+    vec3 stone=mix(rockColor,rockWarm,grade);
+    stone*=mix(vec3(0.76,0.87,1.035),vec3(1.21,1.105,0.976),smoothstep(-0.20,0.21,hinge));
+#ifdef BED871_LITE
+    stone*=max(0.40,0.921+0.26*fold+0.52*chip+0.565*grit+0.09*ridge+0.09*vScree+0.155*cleat+0.11*splinter)
+#else
+    stone*=max(0.40,0.921+0.26*fold+0.52*chip+0.565*grit*(1.-.21*dryB)+0.09*ridge+0.09*vScree+0.155*cleat+0.11*splinter)
+         *shadeB
+#endif
+         *(1.0-0.594*seam-0.20*valley)*(1.0-0.29*shelf86);
+    float shrub=(1.0-smoothstep(treeLine-8.0,treeLine+4.0,y))
+        *smoothstep(0.25,0.66,patchy+chip*0.28);
+    vec3 ground=mix(meadowColor,scrubColor,shrub)*(0.92+0.3*chip+0.22*grit);
+    float high=smoothstep(treeLine+5.0,treeLine+28.0,y-6.0*valley);
+    vec3 albedo=mix(ground,stone,max(rock,max(high,0.68*vScree)));
+    albedo=mix(albedo,snowColor*(0.82+0.062*cold+0.21*grit+0.148*chip),snow);
+
+    float lit = smoothstep(shadeLine-12.0,shadeLine+12.0,y+cavity*6.0+detail*10.0);
+    float lambert = max(0.0,dot(n,lightDir));
+    float ndl = max(0.0,dot(nb,lightDir));
+    float direct = max(0.249*lambert,0.15*lambert+0.85*ndl);
+    direct *= lit * (1.0-0.29*valley-0.26*seam*bare);
+    float ao = clamp(0.94-0.35*valley+0.09*ridge-0.22*seam*bare,0.48,1.04);
+    vec3 skylight = skyColor * (0.55+0.46*max(0.0,nb.y)) * ao;
+    skylight *= mix(vec3(0.84,0.96,1.18),vec3(0.72,0.86,1.22),snow);
+    vec3 ambient = skylight + bounceColor*(0.49-0.39*nb.y);
+    color = albedo*(lightColor * direct * (1.08+0.11*snow) + ambient);
+    float rose = snow*alpenglow*lit*min(1.0,ndl*2.3);
+    color *= mix(vec3(1.0),vec3(1.0,0.76,0.85),rose);
+    color += alpenglow*direct*bare*albedo*lightColor*smoothstep(36.0,105.0,y)*0.39;
+    float rim = 1.0-clamp(dot(nb,eye),0.0,1.0);
+    color += glowColor*rim*rim*rim*max(dot(-eye,glowDir),0.0)*(0.077+0.12*snow);
+    color = mix(plain,color,smoothstep(0.03,0.06,shown));
+  }
+` : `    // Three octaves of solid detail (24, 9.6, 3.8 m) for material breakup and the bump.
     vec3 p = vWorld / 24.0;
     float freq = 1.0 / 24.0, amp = 0.5, detail = 0.0, mid = 0.0, broad = 0.0, fine = 0.0;
     vec3 grad = vec3(0.0), crease = vec3(0.0);
-    // Where that is next to nothing the mist's wisps go too, and with them the noise.
+
     float wisps = smoothstep(${f2(HIDDEN_ROCK_B[0])}, ${f2(HIDDEN_ROCK_B[1])}, shownMost);
     for (int o = 0; o < 3 && wisps > 0.0; o++) {
       float keep = 1.0 - smoothstep(${BAND_B.octave[0]}, ${BAND_B.octave[1]}, pixel * freq);
@@ -1162,8 +1405,8 @@ const FRAGMENT = /* glsl */ `
       vec4 v = bNoise(p);
       detail += amp * keep * (v.x - 0.5);
       grad += amp * keep * v.yzw * freq;
-      // Creased (|noise|) gradient flips across each fold. A soft flip (not sign()), never sharper than two
-      // pixels, so a fold never turns the normal over within one (salt-and-pepper speckle).
+
+
       float fold = clamp((v.x - 0.5) / (${RELIEF_SHADE_B.fold} + fwidth(v.x) * 1.5), -1.0, 1.0);
       crease += amp * keep * fold * v.yzw * freq;
       if (o == 0) broad = keep * (v.x - 0.5);
@@ -1174,15 +1417,15 @@ const FRAGMENT = /* glsl */ `
       amp *= 0.5;
     }
     detail *= wisps;
-    // Valley mist off the cloud sea, in wisps.
+
     float valleyMist = ${VALLEY_MIST};
-    // The rock only where it reaches the screen (HIDDEN_ROCK_B): under the valley mist and the floor fog, and in the
-    // haze of the far ranges, a plainly lit face stands in for it.
+
+
     float shown = (1.0 - haze) * (1.0 - valleyMist * 0.94) * (1.0 - floorBlend);
     vec3 plain = rockColor * (skyColor + lightColor * max(dot(n, lightDir), 0.0));
     vec3 color = plain;
     if (shown > ${f2(HIDDEN_ROCK_B[0])}) {
-    // The fourth octave (1.6 m): snow crust and rock grain.
+
     float grainKeep = 1.0 - smoothstep(${BAND_B.grain[0]}, ${BAND_B.grain[1]}, pixel / 1.6);
     float grain = 0.0;
     vec3 grainGrad = vec3(0.0);
@@ -1191,8 +1434,8 @@ const FRAGMENT = /* glsl */ `
       grain = grainKeep * (gv.x - 0.5);
       grainGrad = grainKeep * gv.yzw / 1.6;
     }
-    // The fifth octave (0.65 m), up close only: rough grain on the block faces, so a facet never reads as a smooth
-    // plate of clay; it fades with the footprint like the grain, so it never shimmers.
+
+
     float microKeep = 1.0 - smoothstep(${BAND_B.grain[0]}, ${BAND_B.grain[1]}, pixel / 0.65);
     float micro = 0.0;
     vec3 microGrad = vec3(0.0);
@@ -1202,9 +1445,9 @@ const FRAGMENT = /* glsl */ `
       microGrad = microKeep * mv.yzw / 0.65;
     }
     float slope = 1.0 - n.y;
-    // Ground cover from the terrain (see COVER_B); the 9.6 and 3.8 m octaves only fray the borders.
+
     float edge = mid + fine * 1.4;
-    // Hardness of the tilted beds (each its own, blended over a seam): hard beds hold cliff bands along the strata.
+
     float hardBand = (y +
         dot(vWorld.xz, vec2(${STRATA_B.dip[0]}, ${STRATA_B.dip[1]}))) / ${STRATA_B.bed.toFixed(1)};
     float hard = mix(bHash(vec3(floor(hardBand), 4.3, 0.7)), bHash(vec3(floor(hardBand) + 1.0, 4.3, 0.7)),
@@ -1214,10 +1457,10 @@ const FRAGMENT = /* glsl */ `
     ${COVER_B.map(([name, expr]) => `  float ${name} = ${expr};`).join('\n')}
     float rock = rockCover * (1.0 - density);
     float rubble = screeCover * (1.0 - density);
-    // Frame of the face: horizontal along it, and up it.
+
     vec3 along = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-5, 0.0, 0.0));
     vec3 upface = cross(n, along);
-    // Alpine ribs (ALPINE_B.rib) on the ranges behind the near one.
+
     vec3 ribGrad = vec3(0.0);
     float ribGully = 0.0;
     ${
@@ -1230,18 +1473,18 @@ ${RIB.octaves.map(ribOctave).join('\n')}
   }`
         : ''
     }
-  // Chipped grain (BLOCKS_B): small and tiny facets, each with a crack around it, near the camera only.
+
 ${blockLattice('small', '31.7, 11.3, -7.9', -0.95)}
 ${blockLattice('chip', '-12.3, 4.4, 23.1', 1.7)}
-  // Bedding (BEDS_B): beds of jittered thickness, tilted by the dip and bent over the range. A bed is a ledge
-  // (its foot, tilted up) under a riser (tilted down) whose top is the lip of the bed above; the lip shades the
-  // riser under it by the sun's angle to the face. Layering shows on steep faces, where the noise allows.
+
+
+
   float zs = y + dot(vWorld.xz, vec2(${STRATA_B.dip[0]}, ${STRATA_B.dip[1]})) + ${f2(BED.bend)} * broad + 3.6 * mid + 2.2 * detail;
   vec3 bed = bBed(zs, ${f2(BED.thick)}, ${f2(BED.jitter)});
   float bedW = min(fwidth(zs) / bed.z, 0.2);
   float faces = smoothstep(${f2(BED.faces[0])}, ${f2(BED.faces[1])}, slope);
   float hardness = bHash(vec3(bed.x, 4.3, 0.7));
-  // A bed comes and goes along its strike (value noise of a per-bed hash), and only the hard beds stand out.
+
   float reachU = dot(vWorld.xz, vec2(0.8, -0.6)) / ${f2(BED.reach)};
   float presence = mix(bHash(vec3(bed.x, floor(reachU), 5.5)), bHash(vec3(bed.x, floor(reachU) + 1.0, 5.5)), smoothstep(0.0, 1.0, fract(reachU)));
   float standOut = (0.3 + 0.7 * smoothstep(0.25, 0.7, hardness)) * mix(0.0, 1.0, smoothstep(0.35, 0.7, presence));
@@ -1251,16 +1494,16 @@ ${blockLattice('chip', '-12.3, 4.4, 23.1', 1.7)}
   float riser = smoothstep(${f2(BED.riser - 0.02)} - bedW, ${f2(BED.riser + 0.02)} + bedW, bed.y) * (1.0 - smoothstep(0.965 - bedW, 1.0, bed.y));
   float ledge = layered * (1.0 - riser);
   vec3 strata = vec3(0.0, 1.0, 0.0) * layered * ((1.0 - riser) * ${f2(BED.ledgeUp)} - riser * ${f2(BED.riserDown)}) * standOut * 0.95;
-  // The lip's shadow on the riser under it: as long as the lip protrudes times the tangent of the sun's
-  // elevation across the face (a high sun across the face shades most of the riser, a low one almost none).
+
+
   vec3 faceOut = normalize(vec3(n.x, 0.0, n.z) + vec3(1e-5, 0.0, 0.0));
   float faceSun = dot(lightDir, faceOut);
   float shadowLen = ${f2(BED.lip)} * (0.5 + hardness) * min(lightDir.y / max(faceSun, 0.12), 2.2);
   float lipShade = layered * standOut * riser * step(0.02, faceSun) * (1.0 - smoothstep(shadowLen, shadowLen + 0.1 + pixel, (1.0 - bed.y) * bed.z)) * smoothstep(0.3, 1.0, shadowLen / pixel);
-  // Joints (JOINTS_B): two sets of vertical joint planes, turned a little from bed to bed, cut every bed into
-  // blocks. A block's face nods (mostly up or down): a stepped, quarried look instead of soft lumps.
-  // Two sets that meet at an angle (not a square net); their lines run a couple of cells and break off, so no line
-  // crosses a face; a block's tilt and tint come from solid noise (no cell edge, no square tile).
+
+
+
+
   float jTurn = ${f2(JT.turn)} + (bedTone - 0.5) * 0.8;
   float jTurn2 = jTurn + ${f2(JT.skew[0])} + ${f2(JT.skew[1] - JT.skew[0])} * bHash(vec3(bed.x, 6.2, 1.1));
   float jSpan = mix(${f2(JT.span[0])}, ${f2(JT.span[1])}, bHash(vec3(bed.x, 8.1, 2.9)));
@@ -1284,24 +1527,24 @@ ${blockLattice('chip', '-12.3, 4.4, 23.1', 1.7)}
   vec3 tilt = jTilt + ((id_small - 0.5) * ${f2(2 * BK.small.tilt)} * in_small + (id_chip - 0.5) * ${f2(2 * BK.chip.tilt)} * in_chip);
   tilt -= dot(tilt, n) * n;
   float cracks = max(joint, max(crack_small * 0.5, crack_chip * 0.3));
-  // Snow (SNOW_B): above a wind-broken line that reaches down the couloirs, wherever the fractured rock is
-  // gentle enough to hold it: block tops, ledges, cols, couloirs; blown off steep faces and scoured spurs.
+
+
   float line = snowLine - vAlpine * ${f2(AL.snow.lineDrop)} + broad * 18.0 + mid * 6.0 + (patchy - 0.5) * 10.0 - gully * 16.0 + spur * 3.0;
   float above = bStep(line, 0.8, y + grain * 6.0 + fine * 8.0);
-  // Half the block tilt: snow drifts over the blocks, so it follows them without drawing each one.
-  // Owner, round 5: snow lay in square tiles (each joint block's own tilt decided it) and in thin lines at every
-  // bed's edge. It drifts over the blocks: the slope it sees is the face's own plus the soft, continuous noise
-  // gradient, with neither the block tilts nor the bed steps, and its line is frayed by the 9.6 m noise.
+
+
+
+
   vec3 drift = grad * 4.0;
   float rockSlope = 1.0 - normalize(n - (drift - dot(drift, n) * n)).y;
   float hold = ${SNOW_B.hold} + ${SNOW_B.winter} * frost + ledge * smoothstep(-0.05, 0.1, mid) * ${SNOW_B.ledge} + gully * ${SNOW_B.couloir} - spur * ${SNOW_B.wind} + broad * 0.3 + mid * 0.2 + grain * 0.12;
-  // A soft, wind-ragged edge: snow thins over a band instead of stopping at a block edge.
+
   float snow = above * (1.0 - bStep(hold + (grain - 0.5) * 0.06, 0.09, rockSlope));
 ${
   AL.on
     ? `// Alpine snow (ALPINE_B.snow): from drop metres under the line, on the less steep parts of the upper faces
-      // (more of them higher up) and in the deeper hollows, broken down the fall line into ragged runs. More of it the
-      // farther the range (ALPINE_B.snow.byRange).
+
+
       {
         float aLevel = vRange < 0.5 ? ${f2(AL.snow.byRange[0])} : vRange < 1.5 ? ${f2(AL.snow.byRange[1])} :
             vRange < 2.5 ? ${f2(AL.snow.byRange[2])} : ${f2(AL.snow.byRange[3])};
@@ -1315,7 +1558,7 @@ ${
             ${f2(AL.snow.weight)} * clamp(1.0 + 0.6 * aLevel, 0.3, 1.6);
         float aSnow = max(aFace, aHollow) * bStep(aLine, 3.0, y + fine * 10.0 + grain * 4.0) *
             (1.0 - bStep(0.9, 0.06, slope));
-        // The runs' noise only where snow can lie (most of the ranges cannot): no derivative inside the branch.
+
         if (aSnow > 0.0) {
           float aRuns = bNoise(vec3(vWorld.x * ${ribC} - vWorld.z * ${ribS}, vWorld.y *
               ${f2(AL.snow.runs[0] / AL.snow.runs[1])}, vWorld.x * ${ribS} + vWorld.z *
@@ -1325,21 +1568,21 @@ ${
       }`
     : ''
 }
-  // Scrub keeps a little dark ground through the snow (muted, not black: the snow lies between and on it).
+
   snow *= 1.0 - 0.45 * density;
-  // Rock colour: grey and warm brown by bed and by block, ledges paler, risers darker, darker wet streaks down
-  // the faces, dark joints and cracks.
+
+
   float toneB = mix(bedTone, bedToneUp, smoothstep(0.935 - bedW, 1.0, bed.y));
-  // A bed's tone shows only where the bed is present along its strike: bands come and go, they do not run on.
+
   float bandShow = layered * (0.4 + 0.6 * smoothstep(0.3, 0.7, presence));
   float tone = mix(0.5, toneB, bandShow);
   vec3 stone = mix(rockColor, rockWarm, clamp(0.35 + (toneB - 0.5) * 0.9 * bandShow + mid * 1.4 + detail * 0.8 + (jid.y - 0.5) * 0.3 * jKeep, 0.0, 1.0));
   stone *= 0.78 + 0.38 * tone + 0.35 * grain + 0.3 * micro + 0.16 * (jid.z - 0.5) * jKeep + 0.12 * ((id_small.z - 0.5) * keep_small + (id_chip.z - 0.5) * keep_chip);
   stone *= 1.0 + layered * standOut * ((1.0 - riser) * 0.08 - riser * 0.04);
   stone *= clamp(1.0 + cavity * 0.25, 0.7, 1.25);
-  // Darker, greyer rock (ALPINE_B.rock): snow and rock read apart even in the flat front light.
+
   stone = mix(stone, mix(stone, vec3(dot(stone, vec3(0.3333))), ${f2(AL.rock.grey)}) * ${f2(AL.rock.dark)}, vAlpine);
-  // Dark wet streaks down the faces (STREAKS_B), filtered by the footprint.
+
   float streakKeep = 1.0 - smoothstep(${BAND_B.octave[0]}, ${BAND_B.octave[1]}, pixel / ${STREAKS_B.width.toFixed(1)});
   if (streakKeep > 0.0) {
     float s = bNoise(vWorld / vec3(${STREAKS_B.width.toFixed(1)}, ${STREAKS_B.length.toFixed(1)}, ${STREAKS_B.width.toFixed(1)}) + vec3(5.3, 1.1, 8.7)).x;
@@ -1347,37 +1590,37 @@ ${
   }
   stone *= 1.0 - ${JT.dark} * joint - ${BK.crackDark} * max(crack_small * 0.5, crack_chip * 0.3);
   stone *= 1.0 - ${f2(RIB.groove)} * ribGully;
-  // Talus: pale blocks and gravel below the cliffs.
+
   vec3 talus = rockColor * (1.35 + 0.35 * grain + 0.2 * mid + 0.4 * (id_small.z - 0.5) * keep_small + 0.5 * (id_chip.z - 0.5) * keep_chip);
   vec3 meadow = meadowColor * (0.9 + 0.4 * mid + 0.25 * grain);
-  // Not down in the valley mist, where white ground under its ragged top read as floating snow flakes.
+
   meadow = mix(meadow, snowColor * (0.86 + 0.12 * grain), frost * smoothstep(seaTop + 4.0, seaTop + 16.0, y));
-  // Scrub: muted dark green in soft patches, frosted grey-green in winter.
+
   vec3 scrub = mix(scrubColor * (0.75 + 0.6 * fine + 0.3 * grain), snowColor * 0.5, frost * 0.3);
   vec3 albedo = mix(meadow, scrub, density);
   albedo = mix(albedo, stone, rock);
   albedo = mix(albedo, talus, rubble);
   albedo = mix(albedo, snowColor * (0.93 + 0.12 * grain) * mix(1.0, ${f2(AL.snow.tone)}, vAlpine), snow);
-  // Bump: soft under snow, creased and faceted on rock (planar block faces), a little on talus; the beds'
-  // ledges and risers tilt the light on bare rock.
+
+
   float bare = rock * (1.0 - snow);
   vec3 bg = grad * mix(${(RELIEF_SHADE_B.bump * 0.7).toFixed(1)}, ${f2(AL.on ? AL.snow.bump : 2)}, snow) + crease * ${(RELIEF_SHADE_B.crease * 0.7).toFixed(1)} * bare + grainGrad * (0.12 + 0.4 * bare + 0.25 * snow) + microGrad * (0.22 * bare + 0.3 * snow) + ribGrad * (bare + ${f2(RIB.snow)} * snow);
   vec3 nb = n - (bg - dot(bg, n) * n) + tilt * max(bare * (1.0 - rubble * 0.5), snow * 0.35) + strata * (bare + snow * 0.5);
   nb = normalize(nb + vec3(0.0, 1e-5, 0.0));
-  // Owner, round 5: facets turned past the vertical by the tilts and the bump fell to near black in a shaded gully
-  // (polygonal black blotches). The relief turns the normal by at most about 40 degrees from the surface's own.
+
+
   float turned = 1.0 - dot(nb, n);
   nb = normalize(mix(n, nb, min(1.0, ${f2(1 - Math.cos((40 * Math.PI) / 180))} / max(turned, 1e-4))));
-  // Light: sun (or moon) with a low-sun shadow line and a crisp terminator, sky dome brighter above and toward
-  // the sun, cloud-sea bounce from below; gullies, hollows and cracks see less sky.
-  // Owner, round 5: near the terminator the block and chip tilts and the creased bump flipped facets in and out of
-  // the sun, so shaded gullies broke into black polygons. The sun follows the relief where the face itself is well
-  // lit and fades to the face's own smooth normal toward its shadow line.
+
+
+
+
+
   float ndlFace = dot(n, lightDir);
   float ndl = mix(ndlFace, dot(nb, lightDir), smoothstep(0.05, 0.4, ndlFace));
   float lit = smoothstep(shadeLine - 12.0, shadeLine + 12.0, y + cavity * 6.0 + detail * 10.0);
-  // A facet turned away by the relief keeps at least 40% of its face's sun (rough rock scatters it): the relief
-  // shades, it never cuts black polygons into a sunlit face.
+
+
   float faceSunlit = clamp(ndlFace * ${RELIEF_SHADE_B.terminator[0]} - ${RELIEF_SHADE_B.terminator[1]}, 0.0, 1.0);
   float direct = max(clamp(ndl * ${RELIEF_SHADE_B.terminator[0]} - ${RELIEF_SHADE_B.terminator[1]}, 0.0, 1.0), 0.4 * faceSunlit) * lit;
   float hollowAo = gully * ${RELIEF_SHADE_B.hollowAo[0]} + hollow * ${RELIEF_SHADE_B.hollowAo[1]};
@@ -1387,14 +1630,14 @@ ${
   occ = max(occ - ${f2(RIB.ao)} * ribGully * bare, 0.45);
   vec3 sunSide = normalize(vec3(lightDir.x, 0.0, lightDir.z) + vec3(1e-5, 0.0, 0.0));
   float dome = 0.6 + 0.4 * nb.y + 0.22 * dot(nb, sunSide);
-  // Snow in shade takes the blue of the sky; on the sun side it is bright.
+
   vec3 ambient = skyColor * max(dome, 0.3) * occ * mix(vec3(1.0), ${glslVec(SNOW_B.shade)}, snow) ${AL.on ? `* (1.0 - ${f2(AL.light.deep)} * bare) * mix(vec3(1.0), vec3(0.78, 0.96, 1.42), ${f2(AL.light.cool)} * bare)` : ''} + bounceColor * (0.5 - 0.5 * nb.y);
   color = albedo * (lightColor * direct * (1.0 + 0.1 * snow) + ambient);
-  // Backlit crests: a thin rim where the surface turns away from the eye toward the sun.
+
   float rim = 1.0 - clamp(dot(nb, eye), 0.0, 1.0);
   rim *= rim * rim;
   color += glowColor * rim * max(dot(-eye, glowDir), 0.0) * (0.25 + 0.3 * snow) * 0.35;
-  // Alpenglow: sun-facing snow at sunset glows beyond plain diffuse light.
+
   color += snow * alpenglow * lightColor * max(ndl, 0.0) * lit * mix(0.35, ${f2(AL.snow.glow)}, vAlpine);
 ${
   AL.on
@@ -1412,29 +1655,36 @@ ${
 }
   color = mix(plain, color, smoothstep(${f2(HIDDEN_ROCK_B[0])}, ${f2(HIDDEN_ROCK_B[1])}, shown));
   }
-#endif
-  // Highlights roll off toward 1 instead of clipping: sunlit snow keeps its grain and stops glowing like gloss.
+`}#endif
+
   float shine = dot(color, vec3(0.2126, 0.7152, 0.0722));
   if (shine > 0.75) color *= (0.75 + 0.25 * (1.0 - exp(-4.0 * (shine - 0.75)))) / shine;
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  // Aerial perspective: the haze, lit toward the sun by forward scattering.
+
   float toward = max(dot(-eye, glowDir), 0.0);
   vec3 hazeColor = fogColor + glowColor * toward * toward * toward * 0.5;
+#ifdef BED871_LITE
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, haze);
-  // The valley mist: the feet dissolve instead of ending at a line.
+#else
+  // Thin the veil above the cloud deck; keep it in the valleys and on
+  // distant silhouettes. A shaded joint should still read against the sky.
+  float airB=1.-.34*smoothstep(seaTop+5.,seaTop+46.,y)*(1.-smoothstep(.13,.38,haze));
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor,haze*airB);
+#endif
+
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.12 + vec3(0.045, 0.035, 0.05), valleyMist * 0.94);
-  // Morning: a paler mist fills the valleys higher up, thicker in the couloirs, ragged at its top.
+
   if (mist > 0.001) {
     float morning = 1.0 - smoothstep(seaTop + 2.0, seaTop + ${MIST_B.rise.toFixed(1)} + detail * 16.0 + patchy * 10.0, y);
     morning *= 0.55 + 0.45 * gully;
-    // Ragged low shelves follow existing valley detail; the ridge faces stay cool.
+
     float shelves = 0.55 + 0.45 * sin((y - seaTop) * 0.16 + patchy * 4.0 + detail * 2.0);
     float sunlit = 0.25 + 0.75 * toward * toward;
     vec3 rose = mix(mistTint, vec3(1.0, 0.32, 0.40), 0.25 + 0.25 * mist);
     vec3 valleyColor = mix(fogColor, rose, sunlit * 0.75);
-    // Dawn-only forward scattering preserves the rose base outside the sun sector.
+
     float mistForward = mistDawn * toward * toward * toward * toward;
     vec3 warmMist = mix(rose, mistSunTint, 0.65);
     warmMist *= min(1.0, 0.76 / max(dot(warmMist, vec3(0.2126, 0.7152, 0.0722)), 0.0001));
@@ -1443,11 +1693,11 @@ ${
     valleyColor = linearToOutputTexel(vec4(valleyColor, 1.0)).rgb;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, valleyColor, morning * shelves * mist * ${MIST_B.amount.toFixed(2)});
   }
-  // The floor fog. The sky and upper slopes are unchanged; toward is constant along each viewing ray.
+
   vec3 floorFog = mix(fogColor * 1.12 + vec3(0.045, 0.035, 0.05), mistTint,
                       0.18 * mist * (0.25 + 0.75 * toward * toward));
   // floor-dawn:start
-  // Only uniform inputs and the common view ray: overlapping walls share this colour.
+
   float floorForward = mistDawn * toward * toward * toward * toward;
   vec3 floorSun = mix(mistTint, mistSunTint, 0.65);
   floorSun *= min(1.0, 0.76 / max(dot(floorSun, vec3(0.2126, 0.7152, 0.0722)), 0.0001));
@@ -1456,6 +1706,8 @@ ${
   // floor-dawn:end
   gl_FragColor.rgb = mix(gl_FragColor.rgb, floorFog, floorBlend);
 }`;
+return {VERTEX,FRAGMENT};
+})();
 
 // The top of every column of every range (x, y, z): the skyline the ranges cut. Built once, from the grid.
 export function rangeTops(ranges) {
@@ -1484,10 +1736,18 @@ export function rangeTops(ranges) {
 // `spread` radians of its bearing. Owner, 2026-10-31: a sun behind a ridge still showed its rays (backdrop.mjs).
 export function skylineElevation(tops, eye, direction, spread = 0.04) {
   const bearing = Math.atan2(direction.x, direction.z);
+  // The direction is shared by the entire ridge. Reject distant bearings by
+  // cross product, leaving the original test for the narrow cone and its edge.
+  const sx = Math.sin(bearing), sz = Math.cos(bearing);
+  const slope = spread >= 0 && spread < Math.PI / 2 ? Math.tan(spread) : Infinity;
   let best = -Math.PI / 2;
   for (let i = 0; i < tops.length; i += 3) {
     const dx = tops[i] - eye.x,
       dz = tops[i + 2] - eye.z;
+    if (slope !== Infinity) {
+      const forward = dx * sx + dz * sz;
+      if (forward < -1e-8 || Math.abs(dx * sz - dz * sx) > Math.max(0, forward) * slope + 1e-8) continue;
+    }
     if (Math.abs(wrapAngle(Math.atan2(dx, dz) - bearing)) > spread) continue;
     best = Math.max(best, Math.atan2(tops[i + 1] - eye.y, Math.hypot(dx, dz)));
   }
@@ -1497,6 +1757,26 @@ export function skylineElevation(tops, eye, direction, spread = 0.04) {
 // The ranges never depend on the projects: built once per page and reused by every garden rebuild (sorting and
 // filters rebuild the garden; round 4: the rebuild froze the screen for seconds).
 let rangesCache = null;
+let mountainJob=null;
+export function prepareMountainsWorker() {
+  if (rangesCache || mountainJob || typeof Worker === 'undefined' || typeof location === 'undefined') return;
+  if (/[?&]mountains=(a|old)(&|$)/.test(location.search)) return;
+  try {
+    if (typeof window !== 'undefined' && window.gardenRanges) {
+      mountainJob = window.gardenRanges.then(data => { if (!rangesCache) rangesCache = currentRange86(data); });
+      delete window.gardenRanges;
+      return;
+    }
+    const worker=new Worker(new URL('src/mountains-worker.mjs', location.href), {type:'module'});
+    mountainJob=new Promise(resolve=>{
+      const finish=()=>{worker.terminate();resolve();};
+      worker.onmessage=e=>{if(!rangesCache)rangesCache=currentRange86(e.data);finish();};
+      worker.onerror=finish;
+      setTimeout(()=>{if(!rangesCache)finish();},2500);
+    });
+  } catch {}
+}
+
 // The ring is drawn in sectors, each with its own bounding sphere, so the camera's frustum leaves out the arcs it
 // cannot see. Owner, 2026-10-31: the garden ran slow on phones; the ring was one mesh of about 220k triangles, so
 // every frame processed all of it although a phone's narrow view (about 23 degrees across) sees one arc.
@@ -1546,28 +1826,37 @@ export function sectorIndex(index, positions, sectors = SECTORS_B.sectors, margi
         Math.hypot(positions[v] - center[0], positions[v + 1] - center[1], positions[v + 2] - center[2])
       );
     }
-    return { start: starts[s], count: count * 3, sphere: [...center, radius + margin] };
+    return { start: starts[s], count: count * 3, sphere: [...center, radius + margin], lo: lo[s], hi: hi[s] };
   });
   return { index: out, parts: parts.filter(p => p.count > 0) };
 }
 // The ring's meshes, one per sector, all on the same vertex buffers (uploaded once) and the same material.
-function sectorMeshes(THREE, own, attributes, sectored, material, name) {
-  const index = new THREE.BufferAttribute(sectored.index, 1),
-    group = new THREE.Group();
+// Allocate objects in the original order. During boot the camera cannot see
+// them until the world finishes, so the worker may fill their buffers later.
+function sectorMeshes(THREE, own, material, name) {
+  const group = new THREE.Group();
   group.name = name;
-  for (const part of sectored.parts) {
-    const geometry = own(new THREE.BufferGeometry());
-    for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute);
-    geometry.setIndex(index);
-    geometry.setDrawRange(part.start, part.count);
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...part.sphere.slice(0, 3)), part.sphere[3]);
-    const mesh = new THREE.Mesh(geometry, material);
-    // Kept out of the static merge (it would de-index the grid).
+  for (let i = 0; i < SECTORS_B.sectors; i++) {
+    const mesh = new THREE.Mesh(own(new THREE.BufferGeometry()), material);
     mesh.userData.dynamic = true;
     mesh.name = name + '-sector';
     group.add(mesh);
   }
   return group;
+}
+function fillSectors(THREE, group, attributes, sectored) {
+  // A sector with no triangles produces no mesh in the normal generator.
+  while (group.children.length > sectored.parts.length) group.remove(group.children.at(-1));
+  const index = new THREE.BufferAttribute(sectored.index, 1);
+  for (let i = 0; i < sectored.parts.length; i++) {
+    const part = sectored.parts[i], mesh = group.children[i], geometry = mesh.geometry;
+    for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute);
+    geometry.setIndex(index);
+    geometry.setDrawRange(part.start, part.count);
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...part.sphere.slice(0, 3)), part.sphere[3]);
+    mesh.userData.mountainBox = new THREE.Box3(new THREE.Vector3(...part.lo), new THREE.Vector3(...part.hi));
+  }
+  return { index, parts: sectored.parts };
 }
 // The first vertex of ranges 1..3 (the alpine snow's level by range).
 export function rangeSpans() {
@@ -1583,9 +1872,23 @@ export function alpineSpan() {
     LAYERS_B.slice(0, to).reduce((sum, l) => sum + l.columns * (l.frontRows + l.backRows + 1), 0);
   return { ALPINE_FROM: at(ALPINE_B.ranges[0]), ALPINE_TO: at(ALPINE_B.ranges[1]) };
 }
-export function createMountainsB(THREE, { scene, own, sunSide }) {
-  rangesCache ??= buildRangesB();
-  const ranges = rangesCache;
+function mineralCells86(THREE){
+ const side=32,bytes=new Uint8Array(side**3*4);
+ let seed=813555;
+ for(let i=0;i<bytes.length;i+=4) {
+   seed=(Math.imul(seed,1664525)+1013904223)|0;
+   let v=seed^(seed>>>16);
+   v=Math.imul(v,0x7feb352d)^(v>>>13);
+   bytes[i]=v;bytes[i+1]=v>>>8;bytes[i+2]=v>>>16;bytes[i+3]=v>>>24;
+ }
+ const t=new THREE.Data3DTexture(bytes,side,side,side);
+ t.format=THREE.RGBAFormat;
+ t.wrapS=t.wrapT=t.wrapR=THREE.RepeatWrapping;
+ t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;
+ t.needsUpdate=true;return t;
+}
+export function createMountainsB(THREE, { scene, own, sunSide, finishLater }) {
+  let ranges, skirt, full;
   const uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
     {
@@ -1614,29 +1917,42 @@ export function createMountainsB(THREE, { scene, own, sunSide }) {
       farSpan: { value: FAR_B.span }
     }
   ]);
+  uniforms.mineral86 = {value: own(mineralCells86(THREE))};
   const material = own(
     new THREE.ShaderMaterial({
       uniforms,
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
+      vertexShader: mountainShaders862.VERTEX,
+      fragmentShader: mountainShaders862.FRAGMENT,
       fog: true,
       defines: { ...alpineSpan(), ...rangeSpans() }
     })
   );
+  function beddingDetail871(material,light){
+  const d=material.defines;
+  if(!!d.BED871_LITE===!!light)return;
+  if(light)d.BED871_LITE=1;
+  else delete d.BED871_LITE;
+  material.needsUpdate=true;
+}
+  function setUltraRidge86(enabled) {
+  if (!ALPINE_B.on || !!material.defines.RIDGE_ULTRA === !!enabled) return;
+  if (enabled) material.defines.RIDGE_ULTRA = 1;
+  else delete material.defines.RIDGE_ULTRA;
+  material.needsUpdate = true;
+}
   const attributesOf = source => ({
     position: new THREE.BufferAttribute(source.positions, 3),
     normal: new THREE.BufferAttribute(source.normals, 3),
     terrain: new THREE.BufferAttribute(source.terrain, 4),
     scree: new THREE.BufferAttribute(source.scree, 1)
   });
-  ranges.sectored ??= sectorIndex(ranges.index, ranges.positions);
-  const mesh = sectorMeshes(THREE, own, attributesOf(ranges), ranges.sectored, material, 'mountains-b');
+  const mesh = sectorMeshes(THREE, own, material, 'mountains-b');
   scene.add(mesh);
-  // The full and the lite ring (rangeIndexLiteB) on the same sector meshes; the lite one is built when first asked.
-  const full = { index: mesh.children[0].geometry.index, parts: ranges.sectored.parts };
   let lite = null,
     liteShown = false;
   function setDetail(light) {
+    finish();
+    if(ALPINE_B.on)beddingDetail871(material,light);
     if (light && !lite) {
       ranges.liteSectored ??= sectorIndex(rangeIndexLiteB(), ranges.positions);
       const parts = ranges.liteSectored.parts;
@@ -1653,16 +1969,16 @@ export function createMountainsB(THREE, { scene, own, sunSide }) {
       geometry.setDrawRange(parts[i].start, parts[i].count);
       geometry.boundingSphere.center.set(x, y, z);
       geometry.boundingSphere.radius = r;
+      child.userData.mountainBox.min.fromArray(parts[i].lo);
+      child.userData.mountainBox.max.fromArray(parts[i].hi);
     });
   }
   // Only the lower closure is transparent; the mountain remains its original opaque draw.
-  const skirt = buildRangeSkirtsB(ranges);
-  skirt.sectored = sectorIndex(skirt.index, skirt.positions);
   const skirtMaterial = own(
     new THREE.ShaderMaterial({
       uniforms,
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT.replace(
+      vertexShader: mountainShaders862.VERTEX,
+      fragmentShader: mountainShaders862.FRAGMENT.replace(
         /\n}$/,
         '\n  gl_FragColor.a *= smoothstep(' +
           SKIRT_B.fadeOut.toFixed(1) +
@@ -1678,15 +1994,21 @@ export function createMountainsB(THREE, { scene, own, sunSide }) {
       defines: { LOWER_CLOSURE: 1 }
     })
   );
-  const skirtMesh = sectorMeshes(
-    THREE,
-    own,
-    attributesOf(skirt),
-    skirt.sectored,
-    skirtMaterial,
-    'mountains-b-lower-closure'
-  );
+  const skirtMesh = sectorMeshes(THREE, own, skirtMaterial, 'mountains-b-lower-closure');
   scene.add(skirtMesh);
+  const finish = () => {
+    if (full) return;
+    ranges = rangesCache ??= currentRange86(takeMountains()) ?? buildRangesB();
+    ranges.sectored ??= sectorIndex(ranges.index, ranges.positions);
+    full = fillSectors(THREE, mesh, attributesOf(ranges), ranges.sectored);
+    skirt = ranges.skirt ??= buildRangeSkirtsB(ranges);
+    skirt.sectored ??= sectorIndex(skirt.index, skirt.positions);
+    fillSectors(THREE, skirtMesh, attributesOf(skirt), skirt.sectored);
+  };
+  // Do useful island work while the ranges are in flight. Never wait for a
+  // worker on the critical path. The normal generator is always available.
+  if (!rangesCache && mountainJob && finishLater) finishLater(finish);
+  else finish();
 
   let season = SEASONS_B.summer,
     snowLevel = 0,
@@ -1757,11 +2079,13 @@ export function createMountainsB(THREE, { scene, own, sunSide }) {
       applySeason();
     },
     skyline(eye, direction) {
+      finish();
       tops ??= rangeTops(ranges);
       return skylineElevation(tops, eye, direction);
     },
     // Medium and low graphics: the lite ring (rangeIndexLiteB).
     setDetail,
+    setUltra: setUltraRidge86,
     update() {},
     audit: () => ({
       variant: 'b',
@@ -1776,3 +2100,106 @@ export function createMountainsB(THREE, { scene, own, sunSide }) {
     })
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 986 The lower closure (buildRangeSkirtsB) shares this shader without the spans: no alpine vertex there.
+// GLSL 998 The ranges with the alpine look (ALPINE_B.ranges): buildRangesB lays the ranges out near to far.
+// GLSL 1000 Which range (0 near .. 3 far): the same for every vertex of a triangle, so it reaches the pixel exact.
+// GLSL 1008 The far side of the ring slides along its view ray to stay inside the far plane (same pixel, nearer depth).
+// GLSL 1028 The lattice turned about the vertical (no edges along the world axes), flattened along the bedding and
+// GLSL 1029 warped by the 24 to 3.8 m noise, so the joints wander instead of laying a regular masonry grid.
+// GLSL 1036 The facet turns only inside the block, easing to the slope over the border, so it never flips in a pixel.
+// GLSL 1038 A dark crack, widened by the footprint but dimmed as much: thin cracks stay, they never alias.
+// GLSL 1069 A soft sign (never sharper than two pixels): a rib's flanks never flip within one.
+// GLSL 1122 3D value noise (x, 0..1) with its gradient (yzw). Solid noise: steep faces get no vertical streaks.
+// GLSL 1142 of x, so material borders stay soft at any distance instead of stepping pixel by pixel.
+// GLSL 1147 Fractured rock: a jittered lattice of block seeds (one per cell, near its middle, so the eight cells around q
+// GLSL 1148 hold the nearest seeds). Returns the distance (lattice units) to the border with the next block; id: the
+// GLSL 1149 nearest block's hashes (facet tilt and tone).
+// GLSL 1167 The bed around stratigraphic height z (beds of thickness B, each boundary wandering by jitter * B): bed index (x),
+// GLSL 1168 the fraction up the bed (y) and its thickness (z).
+// GLSL 1190 Ground covered by one pixel (m): each detail fades out before it can shimmer.
+// GLSL 1196 The aerial haze: the scene fog, thinner up high (summits stand clear of the hazy bases).
+// GLSL 1207 common join, so a wall behind another can no longer paint a different colour along the perfectly level floor.
+// GLSL 1208 A view-ray cone keeps the higher blend local to the pass and identical on overlapping walls.
+// GLSL 1215 The most of the rock that can reach the screen, at the valley mist's thinnest (all the noise below against it).
+// GLSL 1219 The lower closure (SKIRT_B) lies under the floor, where the floor fog at the end covers it whole (floorBlend
+// GLSL 1220 1 below the floor, at least 0.8 where the pass lifts it, after the valley mist's 0.94): it skips the rock.
+// GLSL 1221 Owner, 2026-10-31: the garden ran slow on phones; this wall, see-through and two-sided over the whole width
+// GLSL 1222 of the cloud sea, shaded the full rock for every layer it stacks, about a third of the ranges' cost.
+// GLSL 1228 serve both the lithology and the snow mask. No per-pixel loops.
+// GLSL 1257 Tapered joints break at the boundary of the next rock slab. Reuse
+// GLSL 1258 their analytic slopes for chisel light and the cold, occluded seam.
+// GLSL 1269 Frost and the existing season drive the snow line. Rock faces break
+// GLSL 1270 through wind-scoured slopes, leeward chutes and peak caps collect ice.
+// GLSL 1284 Windblown rime can cling above the angle where thick snow slides off.
+// GLSL 1285 A geographic (not view-dependent) cap and the same two fracture fields
+// GLSL 1286 break up accumulation on arêtes. Summer retains only high ice flecks.
+// GLSL 1296 Project the bump into the tangent plane. Facets blend continuously
+// GLSL 1297 with the smooth mesh and fade towards distant, thin triangles.
+// GLSL 1319 Retain luminous blue fill in shade and warm, lit cornices at dusk.
+// GLSL 1341 Where that is next to nothing the mist's wisps go too, and with them the noise.
+// GLSL 1349 Creased (|noise|) gradient flips across each fold. A soft flip (not sign()), never sharper than two
+// GLSL 1350 pixels, so a fold never turns the normal over within one (salt-and-pepper speckle).
+// GLSL 1361 Valley mist off the cloud sea, in wisps.
+// GLSL 1363 The rock only where it reaches the screen (HIDDEN_ROCK_B): under the valley mist and the floor fog, and in the
+// GLSL 1364 haze of the far ranges, a plainly lit face stands in for it.
+// GLSL 1369 The fourth octave (1.6 m): snow crust and rock grain.
+// GLSL 1378 The fifth octave (0.65 m), up close only: rough grain on the block faces, so a facet never reads as a smooth
+// GLSL 1379 plate of clay; it fades with the footprint like the grain, so it never shimmers.
+// GLSL 1389 Ground cover from the terrain (see COVER_B); the 9.6 and 3.8 m octaves only fray the borders.
+// GLSL 1391 Hardness of the tilted beds (each its own, blended over a seam): hard beds hold cliff bands along the strata.
+// GLSL 1401 Frame of the face: horizontal along it, and up it.
+// GLSL 1404 Alpine ribs (ALPINE_B.rib) on the ranges behind the near one.
+// GLSL 1417 Chipped grain (BLOCKS_B): small and tiny facets, each with a crack around it, near the camera only.
+// GLSL 1420 Bedding (BEDS_B): beds of jittered thickness, tilted by the dip and bent over the range. A bed is a ledge
+// GLSL 1421 (its foot, tilted up) under a riser (tilted down) whose top is the lip of the bed above; the lip shades the
+// GLSL 1422 riser under it by the sun's angle to the face. Layering shows on steep faces, where the noise allows.
+// GLSL 1428 A bed comes and goes along its strike (value noise of a per-bed hash), and only the hard beds stand out.
+// GLSL 1438 The lip's shadow on the riser under it: as long as the lip protrudes times the tangent of the sun's
+// GLSL 1439 elevation across the face (a high sun across the face shades most of the riser, a low one almost none).
+// GLSL 1444 Joints (JOINTS_B): two sets of vertical joint planes, turned a little from bed to bed, cut every bed into
+// GLSL 1445 blocks. A block's face nods (mostly up or down): a stepped, quarried look instead of soft lumps.
+// GLSL 1446 Two sets that meet at an angle (not a square net); their lines run a couple of cells and break off, so no line
+// GLSL 1447 crosses a face; a block's tilt and tint come from solid noise (no cell edge, no square tile).
+// GLSL 1471 Snow (SNOW_B): above a wind-broken line that reaches down the couloirs, wherever the fractured rock is
+// GLSL 1472 gentle enough to hold it: block tops, ledges, cols, couloirs; blown off steep faces and scoured spurs.
+// GLSL 1475 Half the block tilt: snow drifts over the blocks, so it follows them without drawing each one.
+// GLSL 1476 Owner, round 5: snow lay in square tiles (each joint block's own tilt decided it) and in thin lines at every
+// GLSL 1477 bed's edge. It drifts over the blocks: the slope it sees is the face's own plus the soft, continuous noise
+// GLSL 1478 gradient, with neither the block tilts nor the bed steps, and its line is frayed by the 9.6 m noise.
+// GLSL 1482 A soft, wind-ragged edge: snow thins over a band instead of stopping at a block edge.
+// GLSL 1487 (more of them higher up) and in the deeper hollows, broken down the fall line into ragged runs. More of it the
+// GLSL 1488 farther the range (ALPINE_B.snow.byRange).
+// GLSL 1502 The runs' noise only where snow can lie (most of the ranges cannot): no derivative inside the branch.
+// GLSL 1512 Scrub keeps a little dark ground through the snow (muted, not black: the snow lies between and on it).
+// GLSL 1514 Rock colour: grey and warm brown by bed and by block, ledges paler, risers darker, darker wet streaks down
+// GLSL 1515 the faces, dark joints and cracks.
+// GLSL 1517 A bed's tone shows only where the bed is present along its strike: bands come and go, they do not run on.
+// GLSL 1524 Darker, greyer rock (ALPINE_B.rock): snow and rock read apart even in the flat front light.
+// GLSL 1526 Dark wet streaks down the faces (STREAKS_B), filtered by the footprint.
+// GLSL 1534 Talus: pale blocks and gravel below the cliffs.
+// GLSL 1537 Not down in the valley mist, where white ground under its ragged top read as floating snow flakes.
+// GLSL 1539 Scrub: muted dark green in soft patches, frosted grey-green in winter.
+// GLSL 1545 Bump: soft under snow, creased and faceted on rock (planar block faces), a little on talus; the beds'
+// GLSL 1546 ledges and risers tilt the light on bare rock.
+// GLSL 1551 Owner, round 5: facets turned past the vertical by the tilts and the bump fell to near black in a shaded gully
+// GLSL 1552 (polygonal black blotches). The relief turns the normal by at most about 40 degrees from the surface's own.
+// GLSL 1555 Light: sun (or moon) with a low-sun shadow line and a crisp terminator, sky dome brighter above and toward
+// GLSL 1556 the sun, cloud-sea bounce from below; gullies, hollows and cracks see less sky.
+// GLSL 1557 Owner, round 5: near the terminator the block and chip tilts and the creased bump flipped facets in and out of
+// GLSL 1558 the sun, so shaded gullies broke into black polygons. The sun follows the relief where the face itself is well
+// GLSL 1559 lit and fades to the face's own smooth normal toward its shadow line.
+// GLSL 1563 A facet turned away by the relief keeps at least 40% of its face's sun (rough rock scatters it): the relief
+// GLSL 1564 shades, it never cuts black polygons into a sunlit face.
+// GLSL 1574 Snow in shade takes the blue of the sky; on the sun side it is bright.
+// GLSL 1577 Backlit crests: a thin rim where the surface turns away from the eye toward the sun.
+// GLSL 1581 Alpenglow: sun-facing snow at sunset glows beyond plain diffuse light.
+// GLSL 1600 Highlights roll off toward 1 instead of clipping: sunlit snow keeps its grain and stops glowing like gloss.
+// GLSL 1606 Aerial perspective: the haze, lit toward the sun by forward scattering.
+// GLSL 1610 The valley mist: the feet dissolve instead of ending at a line.
+// GLSL 1612 Morning: a paler mist fills the valleys higher up, thicker in the couloirs, ragged at its top.
+// GLSL 1616 Ragged low shelves follow existing valley detail; the ridge faces stay cool.
+// GLSL 1621 Dawn-only forward scattering preserves the rose base outside the sun sector.
+// GLSL 1630 The floor fog. The sky and upper slopes are unchanged; toward is constant along each viewing ray.
+// GLSL 1634 Only uniform inputs and the common view ray: overlapping walls share this colour.
