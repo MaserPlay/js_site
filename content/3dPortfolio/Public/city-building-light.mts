@@ -50,6 +50,7 @@ export function brightenProjectFacades(roots: readonly Object3D[]): void {
         if (!material.emissiveMap && material.emissive.r === 0 && material.emissive.g === 0 && material.emissive.b === 0) {
             lit.emissive.copy(material.color).lerp(skyTint, .1);
             lit.emissiveIntensity = .32;
+            lit.userData.cityFacadeNightFill = true;
             lit.emissiveMap = material.map;
         }
         copies.set(material, lit);

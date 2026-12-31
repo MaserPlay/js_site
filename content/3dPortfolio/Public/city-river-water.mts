@@ -37,12 +37,15 @@ void main() {
 export const fragmentShader = `
 #include <fog_pars_fragment>
 #define main shadeRiver
+uniform float cityDaylight;
 ${riverWaterFragment}
 #undef main
 #define gl_FragColor riverColor
 
 void main() {
     shadeRiver();
+    // Keep the authored ripples/shore patterns; daylight changes reflected sky tone only.
+    if (cityDaylight > 0.0) riverColor.rgb = mix(riverColor.rgb, riverColor.rgb * 2.45 + vec3(0.035, 0.085, 0.135), cityDaylight);
     #include <colorspace_fragment>
     #include <fog_fragment>
 }
@@ -51,6 +54,11 @@ void main() {
 const riverSurfaceName = /(?:^|\/\s*)river_water$/i;
 
 const riverEconomy = new WeakMap<THREE.Object3D, (enabled:boolean)=>void>();
+const riverDaylight=new WeakMap<THREE.Object3D,number>();
+const riverDaylightUpdates=new WeakMap<THREE.Object3D,(value:number)=>void>();
+export function setCityRiverDaylight(city:THREE.Object3D,value:number):void {
+    const daylight=THREE.MathUtils.clamp(value,0,1);riverDaylight.set(city,daylight);riverDaylightUpdates.get(city)?.(daylight);
+}
 export function setCityRiverEconomy(city:THREE.Object3D,enabled:boolean):void { riverEconomy.get(city)?.(enabled); }
 
 const riverUpdates = new WeakMap<THREE.Object3D, (camera: THREE.Camera, seconds?: number, trafficSeconds?: number, skipOffscreen?: boolean) => void>();
@@ -82,9 +90,15 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
     const boatsToShow: {node:THREE.Object3D;visible:boolean}[] = [];
     city.traverse(node => {if(authoredBoatReach(node.name))boatsToShow.push({node,visible:node.visible});});
     const flats=new Map<THREE.Side,THREE.MeshBasicMaterial>();
+    const nightWater=new THREE.Color(0x233b57),dayWater=new THREE.Color(0x538dab);
+    const daylight={value:riverDaylight.get(city)??0};
+    riverDaylightUpdates.set(city,value=>{
+        daylight.value=value;
+        for(const material of flats.values())material.color.lerpColors(nightWater,dayWater,value);
+    });
     const flat=(side:THREE.Side)=>{
         if(!flats.has(side))flats.set(side,new THREE.MeshBasicMaterial({
-            name:'City river economy water',color:0x233b57,side,fog:true,toneMapped:false,
+            name:'City river economy water',color:nightWater.clone().lerp(dayWater,daylight.value),side,fog:true,toneMapped:false,
         }));
         return flats.get(side)!;
     };
@@ -138,7 +152,7 @@ export function applyCityRiverWater(city: THREE.Object3D, lift = riverVertexLift
                 glslVersion: THREE.GLSL3,
                 defines: tessellated ? { RIVER_VERTICAL_WAVES: 1 } : {},
                 uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), cityFogEyeToCenter:{value:cityFogEyeToCenter},riverTime: time,
-                    riverAcrossX: { value: riverAcrossX } },
+                    riverAcrossX: { value: riverAcrossX }, cityDaylight:daylight },
                 vertexShader, fragmentShader,
                 side, fog: true, toneMapped: false,
             });

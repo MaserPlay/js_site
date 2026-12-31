@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { cityFullFogDistance, installCityFog } from './city-fog.mjs';
 import { CityShadowMap } from './city-shadows.mjs';
 import { defaultCityGraphics, cityNightLightLevels, observeCityGraphics } from './city-quality.mjs';
+import { advanceCityDaylight, browserCityTheme, cityAtmosphereLevels, cityDayAtmosphere, cityNightAtmosphere, CityDaylightMaterials, type CityThemeSource } from './city-daylight.mjs';
+import { setCityRiverDaylight } from './city-river-water.mjs';
 import type { ProjectBuilding } from './buildings.mjs';
 
 type Fixture = {
@@ -72,10 +74,19 @@ export class NightLighting {
     private readonly streetLights: THREE.SpotLight[] = [];
     private readonly roomLights: THREE.PointLight[] = [];
     private readonly streetFixtures: Fixture[];
+    private readonly streetAssigned:Fixture[]=[];
+    private readonly ambient:THREE.HemisphereLight;
+    private readonly moon:THREE.DirectionalLight;
+    private readonly materialLighting=new CityDaylightMaterials();
+    private daylight=0;
+    private targetDaylight=0;
+    private lastAtmosphereTime=performance.now();
+    private themeStop:()=>void=()=>{};
+    private readonly pageHide=(event:PageTransitionEvent)=>{if(!event.persisted)this.dispose();};
     private rooms: Room[] = [];
     private readonly lastFocus = new THREE.Vector3(Infinity, Infinity, Infinity);
 
-    constructor(scene: THREE.Scene, city: THREE.Object3D, private readonly buildings: readonly ProjectBuilding[]) {
+    constructor(private readonly scene: THREE.Scene, private readonly city: THREE.Object3D, private readonly buildings: readonly ProjectBuilding[], themeSource:CityThemeSource=browserCityTheme()) {
         const night = new THREE.Color(0x101a2d);
         scene.background = night;
         this.usesHorizontalFog = installCityFog();
@@ -83,9 +94,9 @@ export class NightLighting {
         scene.fog = new THREE.Fog(night, 84, cityFullFogDistance);
 
         const ambient = new THREE.HemisphereLight(0xb4cdfd, 0x746e9b, cityNightLightLevels(defaultCityGraphics).ambient);
-        ambient.name = 'Night ambient';
+        this.ambient=ambient;ambient.name = 'Night ambient';
         const moon = new THREE.DirectionalLight(0xa6c0ff, cityNightLightLevels(defaultCityGraphics).moon);
-        moon.name = 'Moon fill';
+        this.moon=moon;moon.name = 'Moon fill';
         scene.add(ambient, moon);
         this.shadows = new CityShadowMap(scene, moon);
 
@@ -114,11 +125,45 @@ export class NightLighting {
                 light.visible = i < (settings.streetLightLimit ?? outdoorLightBudget);
             for (const [i, light] of this.roomLights.entries())
                 light.visible = i < (settings.roomLightLimit ?? indoorLightBudget);
-            const levels=cityNightLightLevels(settings);
-            ambient.intensity = levels.ambient;
-            moon.intensity = levels.moon;
+            this.applyAtmosphere();
             this.shadows.setQuality(settings);
         });
+        this.installDaylight(themeSource);
+    }
+
+    private installDaylight(source:CityThemeSource):void {
+        this.materialLighting.watch(this.city);
+        for(const building of this.buildings)if(building.exteriorRoot)this.materialLighting.watch(building.exteriorRoot);
+        // Optional scene-level scenery is mounted separately from the city root.
+        this.materialLighting.watch(this.scene,false);
+        this.daylight=this.targetDaylight=source.current()?1:0;
+        this.applyAtmosphere();
+        this.themeStop=source.subscribe(light=>{
+            this.targetDaylight=light?1:0;
+            if(source.reducedMotion){this.daylight=this.targetDaylight;this.applyAtmosphere();}
+            if(!light)this.lastFocus.setScalar(Infinity);
+        });
+        if(typeof window!=='undefined')window.addEventListener('pagehide',this.pageHide);
+        if(typeof location!=='undefined'&&new URLSearchParams(location.search).get('city-perf-profile')==='1')
+            this.scene.userData.cityDaylightProfile=()=>({daylight:this.daylight,target:this.targetDaylight,streetLights:this.streetLights.length,roomLights:this.roomLights.length});
+    }
+
+    dispose():void {
+        this.themeStop();this.themeStop=()=>{};this.materialLighting.dispose();
+        if(typeof window!=='undefined')window.removeEventListener('pagehide',this.pageHide);
+    }
+
+    private applyAtmosphere():void {
+        const t=this.daylight*this.daylight*(3-2*this.daylight);
+        const levels=cityAtmosphereLevels(this.graphics,t);
+        if(this.scene.background instanceof THREE.Color)this.scene.background.lerpColors(cityNightAtmosphere.sky,cityDayAtmosphere.sky,t);
+        if(this.scene.fog instanceof THREE.Fog)this.scene.fog.color.lerpColors(cityNightAtmosphere.sky,cityDayAtmosphere.sky,t);
+        this.ambient.color.lerpColors(cityNightAtmosphere.hemisphere,cityDayAtmosphere.hemisphere,t);
+        this.ambient.groundColor.lerpColors(cityNightAtmosphere.ground,cityDayAtmosphere.ground,t);
+        this.moon.color.lerpColors(cityNightAtmosphere.sun,cityDayAtmosphere.sun,t);
+        this.ambient.intensity=levels.ambient;this.moon.intensity=levels.sun;
+        this.materialLighting.setDaylight(t);setCityRiverDaylight(this.city,t);
+        for(let i=0;i<this.streetLights.length;i++)this.streetLights[i].intensity=(this.streetAssigned[i]?.intensity??0)*this.graphics.street*(1-t);
     }
 
     refreshRoomLocations(): void {
@@ -138,9 +183,12 @@ export class NightLighting {
         });
     }
 
-    update(focus: THREE.Vector3, inOverview: boolean, activeRoom?: { id: string; strength: number }): void {
+    update(focus: THREE.Vector3, inOverview: boolean, activeRoom?: { id: string; strength: number }, now=performance.now()): void {
+        const next=advanceCityDaylight(this.daylight,this.targetDaylight,(now-this.lastAtmosphereTime)*.001);
+        this.lastAtmosphereTime=now;
+        if(next!==this.daylight){this.daylight=next;this.applyAtmosphere();}
         this.shadows.update(focus);
-        if (this.lastFocus.distanceToSquared(focus) > 4) {
+        if (this.daylight<1 && this.lastFocus.distanceToSquared(focus) > 4) {
             this.lastFocus.copy(focus);
             const distanceXZ = (p: THREE.Vector3) => (p.x - focus.x) ** 2 + (p.z - focus.z) ** 2;
             const nearest = this.streetFixtures.map(fixture => ({ fixture, score: distanceXZ(fixture.position) }))
@@ -148,7 +196,9 @@ export class NightLighting {
             for (let i = 0; i < this.streetLights.length; i++) {
                 const light = this.streetLights[i];
                 const { fixture } = nearest[i];
-                this.configureLight(light, fixture, this.graphics.street);
+                this.streetAssigned[i]=fixture;
+                const t=this.daylight*this.daylight*(3-2*this.daylight);
+                this.configureLight(light, fixture, this.graphics.street*(1-t));
                 light.target.position.copy(fixture.position);
                 light.target.position.y -= 1;
             }
