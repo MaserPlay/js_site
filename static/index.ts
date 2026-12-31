@@ -171,22 +171,93 @@ function escapeHtml(str:string) {
         .replace(/'/g, '&#39;')
         .replace(/`/g, '&#x60;');
 }
+type ThemeMode = 'auto' | 'light' | 'dark';
+type Theme = Exclude<ThemeMode, 'auto'>;
+type ThemeState = Readonly<{ mode: ThemeMode; effective: Theme }>;
+type ThemeListener = (state: ThemeState) => void;
+
+// Only these three public browser bindings remain global; implementation details stay in the closure.
+var { theme, setTheme, onThemeChanged } = (() => {
+    const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+    const themeListeners = new Set<ThemeListener>();
+
+    function readThemeMode(): ThemeMode {
+        const value = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith('theme='))?.slice(6);
+        return value === 'light' || value === 'dark' ? value : 'auto';
+    }
+
+    function resolveTheme(mode: ThemeMode): ThemeState {
+        return Object.freeze({ mode, effective: mode === 'auto' ? (themeMedia.matches ? 'dark' : 'light') : mode });
+    }
+
+    let currentTheme = resolveTheme(readThemeMode());
+
+    /** Selected preference and the actual theme together. */
+    function theme(): ThemeState {
+        return currentTheme;
+    }
+
+    function updateTheme(mode: ThemeMode): void {
+        const previous = currentTheme;
+        const next = resolveTheme(mode);
+        currentTheme = next;
+        document.documentElement.setAttribute('data-bs-theme', next.effective);
+
+        const icon = document.getElementById('theme-change');
+        icon?.classList.remove('bi-patch-question-fill', 'bi-display', 'bi-sun-fill', 'bi-moon-fill');
+        icon?.classList.add(next.mode === 'auto' ? 'bi-display' : next.mode === 'light' ? 'bi-sun-fill' : 'bi-moon-fill');
+        for (const option of document.querySelectorAll<HTMLElement>('.scChngThm')) {
+            const active = option.getAttribute('val') === next.mode;
+            option.classList.toggle('active', active);
+            if (active) option.setAttribute('aria-current', 'true');
+            else option.removeAttribute('aria-current');
+        }
+
+        if (previous.mode !== next.mode || previous.effective !== next.effective) {
+            for (const listener of [...themeListeners]) {
+                if (!themeListeners.has(listener)) continue;
+                try { listener(next); }
+                catch (error) { console.error('Theme change listener failed:', error); }
+            }
+        }
+    }
+
+    /** Changes preference and Bootstrap appearance immediately, without reloading. */
+    function setTheme(mode: ThemeMode): void {
+        if (mode !== 'auto' && mode !== 'light' && mode !== 'dark') return;
+        document.cookie = mode === 'auto'
+            ? 'theme=; Max-Age=0; path=/; SameSite=Lax'
+            : `theme=${mode}; path=/; SameSite=Lax`;
+        updateTheme(mode);
+    }
+
+    /** Subscribes to actual preference/effective changes; returns an unsubscribe function. */
+    function onThemeChanged(listener: ThemeListener, emitCurrent = false): () => void {
+        const added = !themeListeners.has(listener);
+        themeListeners.add(listener);
+        if (emitCurrent && added) listener(theme());
+        return () => { themeListeners.delete(listener); };
+    }
+
+    updateTheme(theme().mode);
+    themeMedia.addEventListener('change', () => {
+        if (theme().mode === 'auto') updateTheme('auto');
+    });
+
+    return { theme, setTheme, onThemeChanged };
+})();
+
 (() => {
 
-    $('.scChngThm').on('click', function () {
-        const theme = $(this).attr("val")
-
-        document.cookie = theme === "auto" 
-        ? `theme=; Max-Age=0; path=/` 
-        : `theme=${theme};path=/`;
-        
-        document.location.reload();
+    $('.scChngThm').off('click.siteTheme').on('click.siteTheme', function () {
+        const mode = $(this).attr('val');
+        if (mode === 'auto' || mode === 'light' || mode === 'dark') setTheme(mode);
         return false;
     });
 
     $('.scChngLang').on('click', function () {
         const lang = $(this).attr("val")
-        
+
         document.cookie = lang === "auto_locale"
             ? "lang=; Max-Age=0; path=/"
             : `lang=${lang}; path=/`;
@@ -194,56 +265,6 @@ function escapeHtml(str:string) {
         document.location.reload();
         return false;
     });
-
-    function getCookie(name: string): string | null {
-        const cookie = document.cookie
-            .split('; ')
-            .find(row => row.startsWith(name + '='));
-
-        return cookie ? cookie.split('=')[1] : null;
-    }
-
-    function getTheme(): string {
-        return getCookie("theme") ?? "auto_theme";
-    }
-
-    $('#theme-change')
-        .removeClass("bi-patch-question-fill");
-
-    switch (getTheme()) {
-        case 'light':
-            $('#theme-change').addClass("bi-sun-fill");
-            break;
-
-        case 'dark':
-            $('#theme-change').addClass("bi-moon-fill");
-            break;
-
-        case "auto_theme":{
-            const media = window.matchMedia('(prefers-color-scheme: dark)');
-
-            function setAutoTheme(darkMode:boolean) {
-                document.documentElement.setAttribute(
-                    'data-bs-theme',
-                    darkMode ? 'dark' : 'light'
-                );
-            }
-
-            setAutoTheme(media.matches)
-            
-            media.addEventListener('change', e => {
-                setAutoTheme(e.matches)
-            });
-            
-            $('#theme-change').addClass("bi-display");
-            break;
-        }
-
-        default:
-            console.error(`cannot find ${getTheme()} in this`);
-            $('#theme-change').addClass("bi-patch-question-fill");
-            break;
-    }
 
     for (const popover of document.getElementsByClassName("popovers_cls")) {
         new bootstrap.Popover(popover as Element);
