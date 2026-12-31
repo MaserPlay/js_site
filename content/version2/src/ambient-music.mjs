@@ -399,8 +399,16 @@ export function mountAmbientMusic(button, options = {}) {
     return null;
   }
   // Mouse presses, touch releases and keys are the gestures browsers accept for starting audio.
-  const gestures = ['pointerdown', 'pointerup', 'keydown'];
+  const gestures = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
   const { keys } = SOUND;
+  const volumeInput = fireworkOptions.input;
+  let festive = !!fireworkOptions.active, fireworkBus = null, level = 1;
+  const volumeKey = 'garden-sound-firework-volume';
+  try {
+    const saved = storage?.getItem(volumeKey);
+    if (saved != null && /^([0-9]{1,2}|100)$/.test(saved)) level = +saved / 100;
+  } catch {}
+  if (volumeInput) volumeInput.value = String(Math.round(level * 100));
   let enabled = readMusicPreference(storage, keys.sound),
     musicOn = readMusicPreference(storage, keys.music),
     natureOn = readMusicPreference(storage, keys.nature),
@@ -430,6 +438,10 @@ export function mountAmbientMusic(button, options = {}) {
     button.dataset.audio = ctx ? ctx.state : 'idle';
     if (musicInput) musicInput.checked = musicOn;
     if (natureInput) natureInput.checked = natureOn;
+    if (disposed) return;
+    const notice = !level ? 'muted' : !enabled || !natureOn ? 'off' : !festive ? 'idle'
+      : paused || doc.hidden ? 'paused' : !running() ? 'waiting' : effects?.state || 'loading';
+    fireworkOptions.report?.(notice, Math.round(level * 100));
   };
   // Linear master fade from the level that is playing now.
   const fadeMaster = (value, seconds) => {
@@ -440,8 +452,43 @@ export function mountAmbientMusic(button, options = {}) {
     master.gain.linearRampToValueAtTime(value, now + seconds);
     ramp = { from, to: value, start: now, end: now + seconds };
   };
+  const silenceFireworks = () => {
+    if (effects?.state === 'loading') {
+      effects.dispose();
+      effects = null;
+    } else effects?.stop();
+  };
+  const prepareFireworks = (retry = false) => {
+    if (!festive || !level || !natureOn || !audible() || !running()) return;
+    if (retry && effects?.state === 'error') {
+      effects.dispose();
+      effects = null;
+    }
+    if (effects) return;
+    if (!fireworkBus) {
+      fireworkBus = ctx.createGain();
+      fireworkBus.gain.value = level;
+      fireworkBus.connect(master);
+    }
+    const voices = effects = createFireworkVoices(ctx, fireworkBus, random, fireworkOptions);
+    voices.ready.then(() => { if (!disposed && voices === effects) render(); });
+  };
+  const changeVolume = () => {
+    const n = Number(volumeInput.value);
+    if (!Number.isFinite(n)) return;
+    level = Math.min(1, Math.max(0, n / 100));
+    try { storage?.setItem(volumeKey, String(Math.round(level * 100))); } catch {}
+    if (fireworkBus) {
+      const g = fireworkBus.gain;
+      g.cancelScheduledValues(ctx.currentTime);
+      g.setTargetAtTime(level, ctx.currentTime, 0.015);
+    }
+    if (!level) silenceFireworks();
+    else prepareFireworks(true);
+    render();
+  };
   const ensureNature = () => {
-    effects ??= createFireworkVoices(ctx, master, random, fireworkOptions);
+    prepareFireworks();
     if (nature) return;
     nature = createNatureVoices(ctx, master, random);
     naturePlan = createNaturePlan(random);
@@ -455,7 +502,7 @@ export function mountAmbientMusic(button, options = {}) {
   };
   const syncNature = (want, seconds) => {
     if (!want) {
-      effects?.stop();
+      silenceFireworks();
       portalEffects?.stop();
     }
     if (want === natureLive) return;
@@ -506,7 +553,10 @@ export function mountAmbientMusic(button, options = {}) {
     win.clearTimeout(suspendTimer);
     suspendTimer = 0;
     // Without a gesture the browser may keep the context waiting; the next gesture tries again.
-    if (running()) unlisten();
+    if (running()) {
+      unlisten();
+      prepareFireworks();
+    }
     else {
       quietly(ctx.resume());
       listen();
@@ -516,7 +566,7 @@ export function mountAmbientMusic(button, options = {}) {
     startTicking();
   };
   const fadeOut = seconds => {
-    effects?.stop();
+    silenceFireworks();
     portalEffects?.stop();
     stopTicking();
     if (!ctx) return;
@@ -546,16 +596,25 @@ export function mountAmbientMusic(button, options = {}) {
         console.warn('Garden sound unavailable', error);
         ctx = null;
         button.hidden = true;
+        if (volumeInput) volumeInput.disabled = true;
+        fireworkOptions.report?.('unsupported', Math.round(level * 100));
         for (const input of inputs) input.disabled = true;
         unlisten();
         return;
       }
       ctx.addEventListener('statechange', () => {
-        render();
+        if (disposed) return;
         if (running()) {
           unlisten();
+          prepareFireworks();
           startTicking();
+        } else if (audible() && ctx.state !== 'closed') {
+          // A phone may suspend or interrupt audio on returning to Safari.
+          stopTicking();
+          silenceFireworks();
+          listen();
         }
+        render();
       });
     }
     fadeIn();
@@ -597,9 +656,21 @@ export function mountAmbientMusic(button, options = {}) {
   const onMusicInput = () => setLayer('music', musicInput.checked);
   const onNatureInput = () => setLayer('nature', natureInput.checked);
   const onVisibility = () => {
-    if (!ctx) return;
+    if (!ctx || disposed) return;
     if (doc.hidden) fadeOut(MUSIC.hiddenFade);
     else if (audible()) fadeIn();
+    render();
+  };
+  const restoreAudio = () => {
+    if (disposed || !ctx || !audible()) return;
+    // Safari can restore the page with a suspended or interrupted context.
+    // Keep the next real gesture available, without synthesising a click.
+    if (!running()) listen();
+    else {
+      prepareFireworks();
+      startTicking();
+    }
+    render();
   };
   // A pause keeps the preferences and the button state; only the sound waits.
   const setPaused = on => {
@@ -608,11 +679,14 @@ export function mountAmbientMusic(button, options = {}) {
     if (!ctx) return;
     if (paused) fadeOut(MUSIC.fadeOut);
     else if (audible()) fadeIn();
+    render();
   };
   button.addEventListener('click', onClick);
   musicInput?.addEventListener('change', onMusicInput);
   natureInput?.addEventListener('change', onNatureInput);
+  volumeInput?.addEventListener('input', changeVolume);
   doc.addEventListener('visibilitychange', onVisibility);
+  win.addEventListener('pageshow', restoreAudio);
   listen();
   render();
   return {
@@ -637,6 +711,9 @@ export function mountAmbientMusic(button, options = {}) {
     get layers() {
       return { music: musicLive, nature: natureLive };
     },
+    get fireworkLoading() {
+      return effects?.state === 'loading';
+    },
     get fireworkReady() {
       return effects?.ready ?? Promise.resolve(false);
     },
@@ -647,10 +724,19 @@ export function mountAmbientMusic(button, options = {}) {
       return nature;
     },
     // Visual events are transient: never create/unlock audio or replay a queue for a missed event.
+    setCelebration(on) {
+      festive = Boolean(on);
+      if (!festive) silenceFireworks();
+      else effects?.stop();
+      prepareFireworks(true);
+      render();
+    },
+    stopFireworks() {
+      silenceFireworks();
+    },
     playFirework(event) {
-      if (!audible() || !natureOn || !running()) return false;
-      effects ??= createFireworkVoices(ctx, master, random, fireworkOptions);
-      return effects.play(event);
+      if (!festive || !level || !audible() || !natureOn || !running()) return false;
+      return effects?.play(event) || false;
     },
     // plan: { duration, cut } of the crossing (seconds, share) so its layers follow the visual; none = a shimmer.
     playPortal(plan) {
@@ -669,6 +755,7 @@ export function mountAmbientMusic(button, options = {}) {
     dispose() {
       disposed = true;
       effects?.dispose();
+      fireworkBus?.disconnect();
       portalEffects?.dispose();
       nature?.dispose();
       playlist?.dispose();
@@ -678,7 +765,9 @@ export function mountAmbientMusic(button, options = {}) {
       button.removeEventListener('click', onClick);
       musicInput?.removeEventListener('change', onMusicInput);
       natureInput?.removeEventListener('change', onNatureInput);
+      volumeInput?.removeEventListener('input', changeVolume);
       doc.removeEventListener('visibilitychange', onVisibility);
+      win.removeEventListener('pageshow', restoreAudio);
       if (ctx) quietly(ctx.close());
     }
   };

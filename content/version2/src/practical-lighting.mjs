@@ -1,3 +1,20 @@
+// A back-facing direct light multiplies every term by zero on these
+// materials. Skip only its BRDF. An additional clearcoat normal can face
+// that same light, so the original path stays in use for clearcoat. Keep
+// all shadow sampling and screen-space derivatives outside the branch.
+export function installLightFacing(THREE) {
+  const marker = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );';
+  const guarded = marker + '\n#ifndef USE_CLEARCOAT\n if(dotNL<=0.)return;\n#endif\n';
+  const shaders = ['physical', 'phong', 'lambert'];
+  for (const family of shaders) {
+    const key = 'lights_' + family + '_pars_fragment';
+    const value = THREE.ShaderChunk[key];
+    if (value && !value.includes(guarded) && value.split(marker).length === 2) {
+      THREE.ShaderChunk[key] = value.replace(marker, guarded);
+    }
+  }
+}
+
 // Stationary diffuse spill carries the visible pool at every viewing distance.
 // The existing real-light slots now add only a small close specular/shape detail.
 export const REAL_LIGHT_SHARE = 0.18;

@@ -62,10 +62,10 @@ const GLSL_COMMON = /* glsl */ `
   varying vec2 vBarkUv;
   uniform vec3 barkTone;
   uniform vec4 barkShape;
-  // furrow darkness, bump metres, plates per tile, moss
+
   uniform float barkBirch;
   uniform vec4 barkUpper;
-  // upper tone, start metres (0 = none)
+
   ${PINE_GLSL}
   // Hash without Sine, David Hoskins (third-party-notices.txt).
   float barkHash(vec2 p){
@@ -73,7 +73,7 @@ const GLSL_COMMON = /* glsl */ `
     q+=dot(q,q.yzx+33.33);
     return fract((q.x+q.y)*q.z);
   }
-  // Value noise that repeats every 'period' cells along x (period is a whole number).
+
   float barkNoise(vec2 p,float period){
     vec2 i=floor(p),f=fract(p);
     f=f*f*(3.-2.*f);
@@ -81,8 +81,8 @@ const GLSL_COMMON = /* glsl */ `
     return mix(mix(barkHash(vec2(x0,i.y)),barkHash(vec2(x1,i.y)),f.x),
     mix(barkHash(vec2(x0,i.y+1.)),barkHash(vec2(x1,i.y+1.)),f.x),f.y);
   }
-  // Relief, 0 in a furrow .. 1 on a plate top. Slow sideways wander, then elongated cells: their mid-value
-  // isolines are the interlaced vertical furrows, finer cracks split the plates. fw widens cracks far away.
+
+
   float barkFurrows(vec2 q,float plates,float fw){
     float wander=barkNoise(vec2(q.x*2.,q.y*.55),2.)-.5;
     vec2 g=vec2(q.x*plates+wander*2.8,q.y*1.1);
@@ -91,7 +91,7 @@ const GLSL_COMMON = /* glsl */ `
     crack=max(crack,.35*(1.-smoothstep(.02,.14+fw,abs(n2*2.-1.))));
     return (1.-crack)*(.7+.3*n2);
   }
-  // Birch: smooth with short horizontal lenticel dashes; the foot (rough 1) is fissured like other bark.
+
   float barkRelief(vec2 q,float plates,float fw,float rough){
     float h=barkFurrows(q,plates,fw);
     if(barkBirch<.5)return h;
@@ -104,7 +104,7 @@ const GLSL_COMMON = /* glsl */ `
 // derivatives. (dFdx of the thresholded relief itself steps per 2×2 pixel block and showed as pixel mosaic.)
 const GLSL_COLOUR = `
   vec2 barkSlope=vec2(0.);
-  // Pine wood: mirrored around-coordinate (pineWoodUV).
+
   float barkPine=1.-step(0.,vBarkUv.x);
   vec2 barkQ=vec2(abs(vBarkUv.x),vBarkUv.y);
   vec4 barkForm=mix(barkShape,PINE_SHAPE,barkPine);
@@ -124,18 +124,18 @@ const GLSL_COLOUR = `
     vec4 upperBark=barkPine>.5?PINE_UPPER:barkUpper;
     float shade=mix(1.-barkForm.x,1.,h);
     if(barkBirch>.5){
-      // Sparse black scars on the white bark; the fissured foot is dark grey-brown.
+
       float scar=smoothstep(.72,.8,barkNoise(vec2(q.x*2.,q.y*2.4)+vec2(0.,1.7),2.));
       shade=mix(min(shade,1.-.8*scar),shade*.55,rough);
       tone=mix(tone,vec3(.36,.33,.3),rough);
     }
     if(upperBark.w>0.){
-      // Thin flaking upper bark: little furrow shade, papery patches a touch lighter.
+
       float up=smoothstep(upperBark.w,upperBark.w+${UPPER_BLEND.toFixed(2)},along);
       tone=mix(tone,upperBark.rgb*(.9+.2*blotch),up);
       shade=mix(shade,mix(.84,1.,h),up);
     }
-    // Lichen-grey blotches up the trunk; darker, mossy green at the foot.
+
     tone*=.86+.28*blotch;
     vec3 moss=vec3(.32,.36,.2)*(.7+.3*h);
     tone=mix(tone,moss,foot*barkForm.w*smoothstep(.35,.75,blotch+.25*h));
@@ -156,10 +156,10 @@ const GLSL_BUMP = `
     float barkHx=dot(barkSlope,barkUx),barkHy=dot(barkSlope,barkUy);
     vec3 barkR1=cross(barkDy,normal),barkR2=cross(normal,barkDx);
     float barkDet=dot(barkDx,barkR1);
-    // Relief changes per pixel times the depth in metres: the surface gradient of the bumped height.
+
     vec3 barkGrad=sign(barkDet)*(barkHx*barkR1+barkHy*barkR2)*barkForm.y*barkDetail;
     vec3 barkN=abs(barkDet)*normal-barkGrad;
-    // Degenerate derivatives (edge-on pixels) keep the unbumped normal instead of normalising zero.
+
     if(dot(barkN,barkN)>1e-24)normal=normalize(barkN);
   }`;
 
@@ -204,3 +204,17 @@ export function createBarkMaterial(
   material.customProgramCacheKey = () => 'garden-bark-v1';
   return material;
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 65 furrow darkness, bump metres, plates per tile, moss
+// GLSL 68 upper tone, start metres (0 = none)
+// GLSL 76 Value noise that repeats every 'period' cells along x (period is a whole number).
+// GLSL 84 Relief, 0 in a furrow .. 1 on a plate top. Slow sideways wander, then elongated cells: their mid-value
+// GLSL 85 isolines are the interlaced vertical furrows, finer cracks split the plates. fw widens cracks far away.
+// GLSL 94 Birch: smooth with short horizontal lenticel dashes; the foot (rough 1) is fissured like other bark.
+// GLSL 107 Pine wood: mirrored around-coordinate (pineWoodUV).
+// GLSL 127 Sparse black scars on the white bark; the fissured foot is dark grey-brown.
+// GLSL 133 Thin flaking upper bark: little furrow shade, papery patches a touch lighter.
+// GLSL 138 Lichen-grey blotches up the trunk; darker, mossy green at the foot.
+// GLSL 159 Relief changes per pixel times the depth in metres: the surface gradient of the bumped height.
+// GLSL 162 Degenerate derivatives (edge-on pixels) keep the unbumped normal instead of normalising zero.

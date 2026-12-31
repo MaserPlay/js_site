@@ -17,12 +17,19 @@ uniform sampler2D tDiffuse;
 uniform vec2 sun;
 uniform float aspect, threshold, reach;
 varying vec2 vUv;
-void main() {
-  vec3 c = texture2D(tDiffuse, vUv).rgb;
+vec3 shaftMask86(vec2 at) {
+  vec3 c = texture2D(tDiffuse, at).rgb;
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return min(c, vec3(4.0)) * smoothstep(threshold, threshold + 0.3, lum);
+}
+void main() {
+  vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
+  vec2 ex = vec2(px.x, -px.y);
+  vec3 c = (shaftMask86(vUv - px) + shaftMask86(vUv + px)
+          + shaftMask86(vUv - ex) + shaftMask86(vUv + ex)) * 0.25;
   vec2 d = (vUv - sun) * vec2(aspect, 1.0);
   float near = 1.0 - smoothstep(0.0, reach, length(d));
-  gl_FragColor = vec4(min(c, vec3(4.0)) * smoothstep(threshold, threshold + 0.3, lum) * near * near, 1.0);
+  gl_FragColor = vec4(c * near * near, 1.0);
 }`;
 
 // Light marched toward the sun: each sample a step closer, fading with distance (decay).

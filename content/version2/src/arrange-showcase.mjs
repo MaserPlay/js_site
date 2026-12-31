@@ -88,6 +88,8 @@ export function createShowcase(THREE, { container, caption, labels }) {
     }
   }
   const api = {
+    get running() { return !!run; },
+    get travelling() { return !!run && orb.visible; },
     get active() {
       return !!run || staticOrder;
     },
@@ -171,7 +173,10 @@ export function createShowcase(THREE, { container, caption, labels }) {
         orb.position.set(point.x, point.y, point.z);
         const pulse = 1 + 0.18 * Math.sin(t * 0.02);
         orb.scale.setScalar(pulse);
-        if (fx && t < length)
+        // Same two-mote batches up to 60 Hz. Never catch up after a pause.
+        const due = run.nextBurst ?? t;
+        if (fx && t < length && t + 0.5 >= due) {
+          run.nextBurst = (t - due >= 1000/60 ? t : due) + 1000/60;
           fx.burst?.(point.x, point.y, point.z, 2, {
             radius: 0.35,
             speed: 0.8,
@@ -179,6 +184,7 @@ export function createShowcase(THREE, { container, caption, labels }) {
             size: [0.06, 0.14],
             life: [0.4, 0.8]
           });
+        }
         if (t >= length) {
           orbMaterial.opacity = Math.max(0, 0.95 - (t - length) / 400);
           if (t > length + 400) {

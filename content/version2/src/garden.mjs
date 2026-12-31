@@ -1,7 +1,14 @@
+import { receiveArt872, retryArt872 } from './project-mark.mjs';
+import { entryTrace871 } from './bench-entry.mjs';
+import { refreshProjectScreens } from './media-screen.mjs';
+import { beginMapLevels, cancelMapLevels } from './map-levels.mjs';
+import {prepareComponentCache,cacheState,flushComponentSaves} from './component-cache.mjs';
+import {prepareBakes, precomputeStats,finishTilePainting} from './precompute.mjs';
+import { prepareMountainsWorker } from './mountains-b.mjs';
 import { visiblePickHits } from './visible-pick.mjs';
 import { gardenFile } from './garden-paths.mjs';
 import { SOLAR_CITIES, solarState } from './solar-clock.mjs';
-import { enhanceCityPicker } from './city-picker.mjs';
+import { enhanceCityPicker } from './city-card.mjs';
 import {
   ORBIT,
   createOrbit,
@@ -29,7 +36,7 @@ import {
   useDisplayDetailPose,
   mountDisplayComparison
 } from './display-prototypes.mjs';
-import { installLightReach, resolveLightStyle } from './practical-lighting.mjs';
+import { installLightFacing, installLightReach, resolveLightStyle } from './practical-lighting.mjs';
 import {
   cameraDelta,
   tweenProgress,
@@ -41,7 +48,7 @@ import {
   aimQuaternion,
   orientLook
 } from './camera-progress.mjs';
-import { mountAnnouncements } from './announcements.mjs';
+import { mountAnnouncements, keepModalFocus } from './announcements.mjs';
 import { bindSegmentedChoice } from './segmented-choice.mjs';
 import {
   bindEntryDive,
@@ -59,6 +66,8 @@ import {
   parseFilterState,
   filterSearch,
   fetchProjects,
+  fetchNotices,
+  CATALOG_HOST,
   fetchLinks,
   fetchLanguages
 } from './api-catalog.mjs';
@@ -115,8 +124,10 @@ import { createCelebrationStage } from './celebration-stage.mjs';
 import { NEAR_PLANE, nearPlane, outsideGarden, inFrontOfCamera } from './near-plane.mjs';
 import { videoEmbed } from './video-embed.mjs';
 import { createUltraEffects } from './ultra-effects.mjs';
+import { projectIcon, projectPhoto, keepMark872, resetMarks872 } from './project-mark.mjs';
 import { shaderSnapshot } from './shader-snapshot.mjs';
 
+const qaStep=claimSeries(), qaLevel=qaStep?.quality || null;
 const data = JSON.parse(document.querySelector('#garden-data').textContent);
 // A copy on another site (js.maserplay.ru) names the server that keeps comments (data.api) and, instead of setting a
 // language on the server, the page of each language (data.localePages).
@@ -124,7 +135,7 @@ const API = typeof data.api === 'string' ? data.api : '';
 const { labels } = data;
 // The visible garden follows the API order for the current filters; the world is rebuilt per list.
 let projects = data.projects;
-let filters = parseFilterState(location.search),
+let filters = parseFilterState(qaLevel?'':location.search),
   appliedFilters = filters,
   worldFilters = filters;
 let relayout = null,
@@ -165,7 +176,18 @@ let renderer,
 // temporary settings picker or ?celebrate=<key> preview). Nothing is persisted outside the URL.
 // A day that is only some project's birthday is the 'project' occasion (project-birthdays.mjs). The day's
 // composition over the central island is celebrationStage (celebration-stage.mjs).
-let occasion = celebrationFor(new Date(), location.search, projects),
+let previewSerial = 0;
+// A birthday chosen by stable id must not jump to the first visible island
+// if filtering removes the recipient. Keep the URL so it can return.
+function calendarInView() {
+  if (qaLevel) return null;
+  const raw = new URLSearchParams(location.search).get('celebrate') || '';
+  const picked = /^project:(.+)$/i.exec(raw)?.[1];
+  if (picked && !/^\d+$/.test(picked) && !projects.some(p =>
+    p.id.toLowerCase() === picked.toLowerCase() || p.name.toLowerCase() === picked.toLowerCase())) return null;
+  return celebrationFor(new Date(), location.search, projects);
+}
+let occasion = calendarInView(),
   celebrationStage = null;
 // The greeting says why there are fireworks: up at once, over the loading screen, before the world exists.
 let greeting = occasion
@@ -206,10 +228,10 @@ const readSeason = () => {
   return seasonNames.includes(value) ? value : 'auto';
 };
 const seasonButton = name => $(name === 'auto' ? 'season-auto' : name);
-let seasonMode = readSeason(),
+let seasonMode = qaLevel ? 'winter' : readSeason(),
   season = seasonMode === 'auto' ? calendarSeason() : seasonMode,
   winter = season === 'winter',
-  timeMode = new URLSearchParams(location.search).get('time') || 'auto';
+  timeMode = qaLevel ? 'night' : new URLSearchParams(location.search).get('time') || 'auto';
 // Morning is listed before its lighting preset lands; presetMode() shows day until world.mjs has it.
 const TIME_MODES = ['auto', 'morning', 'day', 'sunset', 'night'];
 const presetMode = mode => (mode === 'auto' || lightingModes.includes(mode) ? mode : 'day');
@@ -231,7 +253,7 @@ let contextLost = false,
   pageSuspended = false;
 const auditEnabled = new URLSearchParams(location.search).get('audit') === '1';
 // ?perf=1 shows a frame-rate meter for checking a real phone (perf-hud.mjs).
-const perfHud = perfEnabled(location.search) ? createPerfHud(document) : null;
+let perfHud = !qaLevel && perfEnabled(location.search) ? createPerfHud(document) : null;
 // The built-in benchmark (garden-bench.mjs): the run in progress (it drives the camera), its UI once opened,
 // what it changed (restored afterwards), and when the first frame was drawn (ms since navigation).
 let bench = null,
@@ -245,7 +267,7 @@ let bench = null,
 // idleTick: this frame waits for the idle water tick, so its lateness is the loop's own doing.
 const adaptiveParam = new URLSearchParams(location.search).get('adaptive');
 const adaptive =
-  adaptiveParam === '0' || (auditEnabled && adaptiveParam !== '1') ? null : createAdaptiveResolution();
+  qaLevel || adaptiveParam === '0' || (auditEnabled && adaptiveParam !== '1') ? null : createAdaptiveResolution();
 let autoQuality = true,
   adaptiveScale = 1,
   adaptivePending = null,
@@ -303,6 +325,7 @@ let journeyArrival = null,
   announcements = null;
 // A lift or zipline ride in progress: drags, wheel, keys and clicks in the scene do not cut it short.
 let ride = null;
+let lens872 = null;
 let animation = null,
   frame = 0,
   lastFrame = 0,
@@ -339,6 +362,7 @@ let lookYaw = 0,
   lookBase = 0,
   // Audit review poses keep their exact camera (resize must not move it).
   pinnedPose = null;
+let imageFolding = null, pendingPhotoFocus = false;
 let lastExhibitRect = null,
   freeLook = false;
 // A project is viewed from inside its glass hall; phones stop at the open doors (pavilion-hall.mjs).
@@ -350,10 +374,17 @@ const lateralReach = (offset, station) =>
   offset > 0 ? HALL.entryMetres / world.route.metersPerStation(station) : 0.24;
 const zones = ['main', 'gallery', 'description', 'comments'];
 const commentsCache = new Map();
+let commentAbort = null;
 const camera = new THREE.PerspectiveCamera(48, viewport.width / viewport.height, NEAR_PLANE.close, 680);
 const alive = { disposed: false };
 const vec = p => new THREE.Vector3(p.x, p.y, p.z);
 function safePreference(key) {
+  if (qaLevel) {
+    if (key==='graphics') return qaLevel;
+    if (key==='auto-quality') return 'true';
+    if (key==='light-style') return 'natural';
+    if (key==='full-ultra') return 'false';
+  }
   try {
     return localStorage.getItem('garden-' + key);
   } catch {
@@ -394,36 +425,57 @@ function canvasMsaa() {
 // Whether a level draws with the canvas's 4× MSAA: ultra, and high on a computer. The others smooth edges with FXAA
 // (garden-bloom.mjs), which costs a phone's GPU far less: owner's Realme 11 Pro+, medium 35 fps with MSAA and 55
 // with FXAA (2026-10-31); high at ×1.3, 31 and 39 (2026-11-01).
+const ultraParam = qaLevel?'on':new URLSearchParams(location.search).get('mobileUltra');
+const mobileScreen = handheld || appleTouch;
+let fullUltra = mobileScreen && (ultraParam === null ? safePreference('full-ultra') === 'true' : ultraParam === 'off');
+let mobileUltraTuning = mobileScreen && !fullUltra;
+if (fullUltra && graphics === 'ultra') autoQuality = false;
 function levelMsaa(level) {
-  return level === 'ultra' || (level === 'high' && !handheld);
+  return (level === 'ultra' && !mobileUltraTuning) || (level === 'high' && !handheld);
 }
 // A phone or tablet is recommended medium, a computer high; a device that reports 2 GB of memory or less, low.
 function recommendGraphics() {
   if (navigator.deviceMemory && navigator.deviceMemory <= 2) return 'low';
+  if ((navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) return 'medium';
   return handheld ? 'medium' : 'high';
 }
 
+let restoreDeadline = 0;
 function fallback(error) {
-  console.error('Garden unavailable', error);
-  $('fallback').hidden = false;
-  $('loader').hidden = true;
-  $('hero').hidden = true;
-  document.querySelector('.journey-bar').hidden = true;
-  if (world) world.dispose();
-  if (renderer) {
-    renderer.gardenFrameProbe?.dispose();
-    renderer.dispose();
+  if (alive.disposed) return;
+  console.warn('Garden unavailable', error);
+  optionalWarmup.cancel();
+  stopCatalog();
+  commentAbort?.abort();
+  alive.disposed = true;
+  cancelMapLevels();
+  clearTimeout(restoreDeadline);
+  clearTimeout(clockTimer);
+  clearInterval(auditTimer);
+  cancelRenderWork();
+  perfHud?.dispose();
+  window.gardenFallback?.();
+  // Keep the static navigation usable even if a lost driver cannot release a resource.
+  for (const resource of [world, renderer?.gardenFrameProbe, ultraEffects, bloom, renderer]) {
+    try { resource?.dispose?.(); } catch {}
   }
 }
 // Load stages as performance marks (garden:*), read by the load measurement (owner, round 17: about 7 s to load).
 const loadMark = name => performance.mark('garden:' + name);
 async function boot() {
-  loadMark('boot');
   try {
+    loadMark('boot');
+    beginMapLevels(() => !economy, fallback);
+    prepareMountainsWorker();
+    prepareBakes(gardenFile(''));
+    const componentReady = prepareComponentCache();
     await loadLinkedFilters();
     worldFilters = appliedFilters;
-    await prepareProjects(projects);
+    await prepareProjects(projects,true);
     loadMark('identity');
+    await nextBootTask();
+    if (alive.disposed) return;
     createRenderer();
     const { pineAsset, treeError } = await loadTreeTrial();
     if (alive.disposed) {
@@ -434,20 +486,215 @@ async function boot() {
       return;
     }
     trialAssets = { pineAsset };
+    await componentReady;
+    await nextBootTask();
+    if (alive.disposed) return;
     loadMark('renderer');
-    world = createWorld(projects);
+    shadersPending = true;
+    world = await createWorld(projects, { prepareAtlas });
+    finishTilePainting();
     loadMark('world');
     mountTreeComparison(treeTrial, data.locale, treeError);
     mountDisplayComparison(displayPrototype, data.locale);
     chooseReviewPose();
+    await nextBootTask();
+    if (alive.disposed) return;
     initialize();
+    await nextBootTask();
+    if (!alive.disposed) compileBootShaders();
   } catch (error) {
     fallback(error);
+  } finally {
+    window.gardenTiles?.stop();
+    window.gardenStopRanges?.();
+    delete window.gardenTiles;
+    delete window.gardenRanges;
+    delete window.gardenEarlyPictures;
   }
 }
-// A shared or reloaded filtered link opens directly on its own list; if that list cannot load, the default
-// garden opens with a notice.
+// A public snapshot is available before any remote response. Keep live
+// requests independent of Three.js, with separate lifetimes for both feeds.
+let pendingCatalog = null, noticeAbort = null, listSource = 'pending', bannerSource = 'pending';
+const remoteCatalog = API === CATALOG_HOST;
+function describeCatalog() {
+  const hint = $('catalog-state'), retry = $('catalog-retry');
+  if (!hint || !retry || !remoteCatalog) return;
+  const ru = data.locale === 'ru';
+  const status = {
+    pending: ru ? 'Проверяем каталог…' : 'Checking the catalog…',
+    live: ru ? 'Список с сайта' : 'Live catalog',
+    saved: ru ? 'Последний доступный список' : 'Last available catalog'
+  };
+  hint.textContent = status[listSource] + (bannerSource === 'saved'
+    ? (ru ? ' · сохранённые объявления' : ' · saved notices') : '');
+  retry.hidden = listSource === 'pending' || bannerSource === 'pending';
+}
+function snapshotFor(state) {
+  // Never persist API responses that might include hidden entries.
+  const list = data.projects.filter(p => !p.hidden &&
+    (!state.onlyGithub || /^https:\/\/github\.com\//i.test(p.repository || '')));
+  const direction = state.descend ? -1 : 1;
+  if (state.sortBy === 'name')
+    list.sort((a,b) => direction * a.name.localeCompare(b.name, data.locale));
+  else {
+    const stamp = p => Date.parse(state.sortBy === 'last_update' ? p.updatedAt || p.createdAt : p.createdAt);
+    list.sort((a,b) => direction * (stamp(a) - stamp(b)));
+  }
+  return list;
+}
+// Public media can begin arriving just after the two initial JSON requests
+// time out. Try each expired feed at most once, only on a visible, ready
+// page with evidence of connectivity. A manual choice supersedes the ticket.
+let lateFeed = null;
+function cancelLateFeed() {
+  if (!lateFeed) return;
+  clearTimeout(lateFeed.timer);
+  lateFeed = null;
+}
+function timedOutFeed(name) {
+  if (!remoteCatalog || alive.disposed || pageSuspended ||
+      navigator.connection?.saveData || navigator.onLine === false) return;
+  const ticket = lateFeed ??= {token: listToken, timer: 0, attempts: 0};
+  ticket[name] = true;
+  if (ticket.timer) return;
+  const check = () => {
+    if (lateFeed !== ticket) return;
+    if (ticket.token !== listToken || alive.disposed || pageSuspended ||
+        navigator.connection?.saveData || navigator.onLine === false ||
+        listBusy || filterTimer || relayout || pendingList) return cancelLateFeed();
+    const online = listSource === 'live' || bannerSource === 'live' ||
+      $('route-dots')?.querySelector('img[data-garden-mark="icon"]') ||
+      world?.mediaStatus.some(item => item.state === 'loaded');
+    if (!online || document.hidden || app.dataset.ready !== 'true' || listAbort || noticeAbort || pendingCatalog) {
+      const delay = [2800, 4900, 8700][ticket.attempts++];
+      if (delay) ticket.timer = setTimeout(check, delay);
+      else cancelLateFeed();
+      return;
+    }
+    cancelLateFeed();
+    if (ticket.projects && listSource === 'saved') {
+      retryVisiblePictures();
+      requestProjects(true);
+    }
+    if (ticket.notices && bannerSource === 'saved') refreshNotices();
+  };
+  ticket.timer = setTimeout(check, 1600);
+}
+function refreshNotices(initial = false) {
+  if (!remoteCatalog || alive.disposed || pageSuspended) return;
+  noticeAbort?.abort();
+  const job = noticeAbort = new AbortController();
+  const timer = setTimeout(() => {
+    if (initial && job === noticeAbort) timedOutFeed('notices');
+    job.abort();
+  }, 9500);
+  bannerSource = 'pending';
+  fetchNotices({ api: API, locale: data.locale, signal: job.signal })
+    .then(next => {
+      if (job !== noticeAbort || alive.disposed || pageSuspended) return;
+      if (job.signal.aborted) throw new Error('Expired announcement list');
+      data.banners = next;
+      announcements?.update(next);
+      bannerSource = 'live';
+    }).catch(() => {
+      if (job === noticeAbort) bannerSource = 'saved';
+    }).finally(() => {
+      clearTimeout(timer);
+      if (job === noticeAbort) { noticeAbort = null; describeCatalog(); }
+    });
+}
+function catalogShape(list) {
+  // Canvas images, sampled colours and runtime geometry never enter the key.
+  return JSON.stringify(list.map(p => [p.id,p.name,p.description,p.href,p.createdAt,p.updatedAt,
+    p.archived,p.repository,p.ico,p.image,p.images,p.videos,p.hidden,p.distributions]));
+}
+function stopCatalog() {
+  stopFooterLinks();
+  if (!remoteCatalog) return;
+  cancelLateFeed();
+  ++listToken;
+  clearTimeout(filterTimer);
+  filterTimer = 0;
+  listAbort?.abort();
+  noticeAbort?.abort();
+  listAbort = noticeAbort = pendingCatalog = null;
+  entryTrace871().cancel();
+  listBusy = false;
+}
+async function acceptCatalog({list, state, token, background}) {
+  if (token !== listToken || alive.disposed || pageSuspended) return;
+  if (!background || catalogShape(list) !== catalogShape(projects) ||
+      $('route-dots').querySelector('[data-garden-mark="fallback"]')) {
+    await prepareProjects(list);
+    if (token !== listToken || alive.disposed || pageSuspended) return;
+    list.filters = state;
+    appliedFilters = state;
+    listBusy = false;
+    if (background && new URLSearchParams(location.hash.slice(1)).has('project')) historyPending = true;
+    applyList(list);
+  } else {
+    appliedFilters = state;
+    settleHistory();
+  }
+  listSource = 'live';
+  entryTrace871().accepted(list);
+  if(!pendingList&&!queuedList&&!relayout&&!deferredBenchList)selectable871(list);
+  describeCatalog();
+}
+function retryVisiblePictures() {
+  if (!world || relayout || pendingList) return;
+  resetMarks872();
+  retryArt872();
+  retryProjectMarks();
+  if(mode==='journey'&&projects[selected]&&$('project-icon').dataset.gardenMark==='fallback')singleMark872('project-icon',projects[selected]);
+  if(mode==='portal'&&!portalToOverview&&projects[portalSelection])singleMark872('portal-preview-image',projects[portalSelection],true);
+  if(mode==='journey'&&projects.length&&zone==='gallery'&&$('gallery-dots').querySelector('img[data-garden-mark="fallback"]'))
+    renderGalleryDots(galleryItems());
+  const failed = new Set(world.mediaStatus.filter(s => s.state === 'fallback' || s.state === 'fallbackIcon').map(s => s.id));
+  if (failed.size) for (const project of projects)
+    if (failed.has(project.id)) refreshIdentityScreens(project, true);
+  let repair = false;
+  for (const image of [$('gallery-image'), $('image-full')]) {
+    if (image?.dataset.photoState !== 'fallback') continue;
+    delete image.dataset.photoState;
+    repair = true;
+  }
+  if (repair && projects.length && mode === 'journey') updateSection();
+}
+function reloadCatalog() {
+  if (!remoteCatalog || alive.disposed || pageSuspended || !world || listBusy || filterTimer ||
+      listAbort || noticeAbort || pendingCatalog || relayout || pendingList) return;
+  cancelLateFeed();
+  retryVisiblePictures();
+  requestProjects(true);
+  refreshNotices();
+}
+function resumeCatalog() {
+  if (data.localePages) void refreshStaticFooter();
+  if (!remoteCatalog || alive.disposed || pageSuspended || !world || listBusy || filterTimer) return;
+  if ((listSource !== 'live' || $('route-dots').querySelector('[data-garden-mark="fallback"]')) &&
+      !listAbort && !pendingCatalog) requestProjects(true);
+  if ((bannerSource !== 'live' || $('banner-list').querySelector('[data-garden-mark="fallback"]') ||
+      $('overview-announcement').querySelector('[data-garden-mark="fallback"]')) && !noticeAbort) refreshNotices();
+}
 async function loadLinkedFilters() {
+  if (qaLevel) {
+    // Use the same public stations for all QA flights. Never change the
+    // user's saved list or the live catalogue on either ordinary visit.
+    mediaSelections=data.mediaSelections || {};
+    projects=snapshotFor(filters);
+    appliedFilters=filters;
+    return;
+  }
+  if (remoteCatalog) {
+    mediaSelections = data.mediaSelections || {};
+    projects = snapshotFor(filters);
+    reconcileCalendar();
+    appliedFilters = filters;
+    requestProjects(true, true);
+    refreshNotices(true);
+    return;
+  }
   if (filterSearch(filters)) {
     try {
       projects = await loadProjects(filters);
@@ -463,13 +710,14 @@ async function loadLinkedFilters() {
 // The page's renderer (its settings are fixed for the page's life) and the glow chain, if it starts.
 function createRenderer() {
   installLightReach(THREE);
+  installLightFacing(THREE);
   renderer = new THREE.WebGLRenderer({
     canvas,
     // The canvas's 4× MSAA where the level wants it (levelMsaa). It is fixed for the page's life: a level that
     // wants the other kind says so and takes it after a reload.
     antialias: levelMsaa(graphics),
     alpha: false,
-    powerPreference: 'low-power',
+    powerPreference: handheld || economy ? 'low-power' : 'high-performance',
     // Reversed depth (owner, round 5: surfaces flickered seen from afar): with the float depth of the glow
     // pass's target (garden-bloom.mjs) depth keeps the same relative precision at every distance, so layers a
     // few millimetres apart stay apart across the whole garden. Without EXT_clip_control three.js keeps the
@@ -477,10 +725,21 @@ function createRenderer() {
     reversedDepthBuffer: true
   });
   if (auditEnabled) renderer.gardenFrameProbe = createFrameProbe(renderer);
+  // Virtual desktops may expose software WebGL, not a physical GPU. On an unconfigured visit
+  // choose the existing low preset instead of freezing on the high preset's first draw.
+  // An explicit graphics preference always wins.
+  const gl = renderer.getContext();
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpuName = String(debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  if (!GRAPHICS.includes(safePreference('graphics')) && /swiftshader|llvmpipe|software rasterizer/i.test(gpuName)) {
+    graphics = 'low';
+    economy = true;
+  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
   try {
+    if (!gl.getExtension('EXT_color_buffer_float')) throw Error('HDR framebuffer not supported');
     bloom = createBloom(renderer, { samples: canvasMsaa() ? 4 : 0 });
   } catch (error) {
     console.warn('Glow unavailable; rendering without it', error);
@@ -493,9 +752,12 @@ async function loadTreeTrial() {
     treeError = '';
   if (treeTrial === 'mundo' || treeTrial === 'mundo-full' || treeTrial === 'lolipop') {
     try {
+      entryTrace871().trialStart();
       pineAsset = await (treeTrial === 'lolipop' ? loadLolipopFirs() : loadMundoPine());
+      entryTrace871().trialEnd(true);
       if (treeTrial === 'mundo-full') pineAsset.variant = 'mundo-full';
     } catch (error) {
+      entryTrace871().trialEnd(false);
       treeError = String(error);
       console.warn('Imported tree trial: original tree retained', error);
     }
@@ -619,7 +881,8 @@ function chooseReviewPose() {
   const treePose = treeReviewPose(treeTrial, location.search, mobile(), readHash());
   if (treePose) data.reviewPose = treePose;
 }
-boot();
+window.gardenBootStarted = true;
+Promise.resolve().then(boot);
 
 const nightLevel = l =>
   l ? (l.weights?.night ?? (l.from === 'night' ? 1 - l.mix : 0) + (l.to === 'night' ? l.mix : 0)) : 0;
@@ -647,11 +910,30 @@ function readNatureView() {
     natureView.morning = Math.max(natureView.morning, 1 - Math.abs(l.localHour - 7) / 3);
   return natureView;
 }
-function createWorld(list, options = {}) {
+async function createWorld(list, options = {}) {
   const steps = worldSteps(list, options);
-  for (;;) {
-    const step = steps.next();
-    if (step.done) return adoptWorld(step.value);
+  // One channel per construction, never one per batch. Each posted message
+  // resumes a single slice, allowing input, painters and the loader to run.
+  const channel = new MessageChannel();
+  let resume;
+  channel.port1.onmessage = () => { const resolve = resume; resume = null; resolve?.(); };
+  const pause = resolve => { resume = resolve; channel.port2.postMessage(null); };
+  let slice = performance.now();
+  try {
+    for (;;) {
+      const step = steps.next();
+      if (step.done) {
+        if (performance.now() - slice > 8) await new Promise(pause);
+        return adoptWorld(step.value);
+      }
+      if (performance.now() - slice >= 12) {
+        await new Promise(pause);
+        slice = performance.now();
+      }
+    }
+  } finally {
+    channel.port1.close();
+    channel.port2.close();
   }
 }
 // The world's own build, step by step (world.mjs); it touches nothing of the garden on screen until adoptWorld.
@@ -666,6 +948,7 @@ function worldSteps(list, options = {}) {
     // ?greenhouse=all|none|smallest|2,3 previews the greenhouse gallery on other islands (greenhouse.mjs).
     {
       recordIslandSeeds: seedLog,
+      winter,
       greenhouse: new URLSearchParams(location.search).get('greenhouse'),
       prepare: prepareShaders,
       // The screen in focus is painted and sent to the GPU as the trip starts. A phone shows it at most about 1000 px
@@ -686,11 +969,12 @@ function adoptWorld(built) {
     station: built.skyIsland?.launch || null
   });
   attachCelebration(built);
+  entryTrace871().use(built.scene,camera);
   return built;
 }
 // On the first world of a festive day the fireworks show starts (with the age or the year spelled in sparks)
 // and the greeting's countdown begins; the fireworks live on across rebuilds.
-function attachCelebration(built) {
+function attachCelebration(built, startNow = true) {
   if (!occasion && !fireworks) return;
   if (!fireworks) {
     fireworks = createFireworks(THREE, {
@@ -700,15 +984,37 @@ function attachCelebration(built) {
       figure: greeting?.copy.sky,
       onWake: requestRender,
       onSound: event => soundController?.playFirework(event),
-      stillOn: () => celebrationFor(new Date(), location.search, projects) === occasion
+      stillOn: () => calendarInView() === occasion
     });
-    fireworks.start();
+    if (startNow) fireworks.start();
     greeting?.arm();
   }
   fireworks.attach(built.scene, built.route);
   partyFor(built);
   stageFor(built);
 }
+function reconcileCalendar() {
+  const next = calendarInView();
+  if (next === occasion) return;
+  ++previewSerial;
+  occasion = next;
+  soundController?.setCelebration(!!next);
+  if (!next) {
+    greeting?.hide();
+    fireworks?.stop();
+    return;
+  }
+  const party = birthdaysNow();
+  if (greeting) greeting.setOccasion(next, party);
+  else greeting = mountGreeting(document, { occasion: next, labels, locale: data.locale, party });
+  greeting?.show();
+  if (fireworks) {
+    fireworks.setOccasion(next, greeting?.copy.sky);
+    greeting?.arm();
+    fireworks.start();
+  }
+}
+let stageOccasion = null;
 // The composition follows the occasion and moves into each rebuilt scene, anchored over its portal.
 function stageFor(built) {
   const fresh = !celebrationStage;
@@ -719,7 +1025,10 @@ function stageFor(built) {
     onWake: requestRender
   });
   celebrationStage.attach(built.scene, built, fireworks);
-  if (fresh) celebrationStage.setOccasion(occasion, birthdaysNow());
+  if (fresh || occasion === 'project' || stageOccasion !== occasion) {
+    stageOccasion = occasion;
+    celebrationStage.setOccasion(occasion, occasion ? birthdaysNow() : []);
+  }
 }
 // Today's project birthdays, or the ?celebrate=project[:n|:name] preview.
 // Each with its project's own line (projectPitch) for the greeting.
@@ -740,7 +1049,45 @@ function partyFor(built) {
   pavilionParty.attach(built, occasion ? birthdaysNow() : [], fireworks);
 }
 // Route dots and the portal chooser always mirror the islands that exist.
+// Retain a decoded remote image across a reorder or partial refresh. Match
+// both URL and project, so a renamed/replaced icon can never reuse a stale one.
+/* media retention 872 */
+function singleMark872(id,p,preview=false){
+  const node=$(id);
+  if(!keepMark872(node,p,preview))node.replaceWith(Object.assign(projectIcon(p,preview),{id}));
+}
+function thumb872(p,src) {
+  return {id:p.id,createdAt:p.createdAt,updatedAt:p.updatedAt,ico:src};
+}
+function readyProjectIcon(project, prior, useIdentity) {
+  const url = project.ico || project.image;
+  if (!url) return null;
+  let resolved;
+  try { resolved = new URL(url, document.baseURI).href; } catch { return null; }
+  const usable = img => img && !img.isConnected && img.complete &&
+      img.naturalWidth > 1 && img.naturalHeight > 1 && img.src === resolved;
+  const image = usable(prior)&&(prior===project.iconImage||keepMark872(prior,project)) ? prior : useIdentity && usable(project.iconImage) ? project.iconImage : null;
+  if (image) {
+    image.alt = '';
+    image.dataset.owner = project.id;
+    image.dataset.gardenMark = 'icon';
+  }
+  return image;
+}
+function retryProjectMarks() {
+  for (const container of ['route-dots', 'portal-projects']) {
+    const host = $(container);
+    for (const old of host.querySelectorAll('img[data-garden-mark="fallback"]')) {
+      const project = projects.find(p => p.id === old.dataset.owner);
+      if (project) old.replaceWith(readyProjectIcon(project, null, container === 'route-dots') || projectIcon(project));
+    }
+  }
+}
 function renderProjectLists() {
+  const keep = container => new Map(
+    Array.from($(container).querySelectorAll('img[data-garden-mark="icon"]'), n => [n.dataset.owner, n])
+  );
+  const keepDock = keep('route-dots'), keepDial = keep('portal-projects');
   $('route-dots').replaceChildren();
   // Rune dial: slot 0 is the whole garden (a sprig sigil), then one sigil per project.
   const home = document.createElement('button');
@@ -755,7 +1102,7 @@ function renderProjectLists() {
   $('portal-projects').replaceChildren(home);
   projects.forEach((project, index) => {
     const dot = document.createElement('button');
-    dot.append(projectIcon(project));
+    dot.append(readyProjectIcon(project, keepDock.get(project.id), true) || dock871(project));
     dot.title = project.name;
     dot.setAttribute('aria-label', project.name);
     dot.dataset.index = index;
@@ -770,11 +1117,26 @@ function renderProjectLists() {
     if (project.accent) button.dataset.accent = project.accent;
     button.style.setProperty('--sigil-accent', project.accent || '#b9a2ff');
     button.setAttribute('aria-label', project.name);
-    button.append(projectIcon(project));
+    button.append(readyProjectIcon(project, keepDial.get(project.id), false) || projectIcon(project));
     $('portal-projects').append(button);
   });
   portalStrip?.layout();
   portalStrip?.sync(true);
+}
+function bindFlowerIntent() {
+  for (const name of seasonNames) {
+    if (name === 'winter') continue;
+    const prepare = () => {
+      if (winter && (name !== 'auto' || calendarSeason() !== 'winter')) world?.prepareFlowers?.();
+    };
+    const button = seasonButton(name);
+    button?.addEventListener('pointerdown', event => {
+      if (event.button === 0 && event.isPrimary !== false) prepare();
+    });
+    button?.addEventListener('keydown', event => {
+      if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) prepare();
+    });
+  }
 }
 function initialize() {
   const hash = readHash();
@@ -788,7 +1150,6 @@ function initialize() {
   camera.position.copy(pose.position);
   look.copy(pose.look);
   camera.lookAt(look);
-  compileBootShaders();
   renderProjectLists();
   // A filtered link loads its own list after the picker was first filled.
   renderHolidayProjects();
@@ -796,6 +1157,7 @@ function initialize() {
   bindFilters();
   bindCommentForm();
   enhancePicker('language');
+  placeProjectLanguage872=setupProjectLanguage872();
   enhanceTime();
   bindSolarCity();
   if ($('solar-city'))
@@ -805,17 +1167,21 @@ function initialize() {
       locale: data.locale,
       labels
     });
+  bindFlowerIntent();
   bindSegmentedChoice(document.querySelector('.season-switch'), {
     getSelected: () => seasonNames.indexOf(seasonMode),
     onSelect: i => setSeason(seasonNames[i])
   });
-  preview(0);
-  updateProject(0);
+  const closedOverview86 = new URLSearchParams(location.search).get('bootLayout') !== 'off' &&
+    hash.kind === 'overview' && mode === 'overview' && !data.reviewPose && !document.hidden &&
+    !dialog.open && $('project-card').hidden === true && typeof ResizeObserver === 'function';
+  preview(0, closedOverview86);
+  updateProject(0, closedOverview86);
   updateMode();
-  prewarmPortalPaint();
-  loadSiteLinks();
+  if(new URLSearchParams(location.search).get('progressive')==='off') prewarmPortalPaint();
+  if (!data.localePages) loadSiteLinks();
   loadLanguages();
-  setTimeout(() => (window.requestIdleCallback || setTimeout)(prewarmMagic), 4000);
+  if (new URLSearchParams(location.search).get('progressive') === 'off') optionalWarmup.start(true);
   if (data.fixture?.label) {
     for (const id of ['fixture-note', 'filter-source']) {
       $(id).textContent = data.fixture.label;
@@ -828,8 +1194,11 @@ function initialize() {
   bindCameraDirectionChoice();
   buildBanners();
   bindBench();
-  openLinkedPlace(hash);
-  announcements?.handlePopstate();
+  loadMark('controls');
+  if (!qaLevel) {
+    openLinkedPlace(hash);
+    announcements?.handlePopstate();
+  }
   if (auditEnabled && data.reviewPose) applyReviewPose(data.reviewPose);
   requestRender();
   installAuditHooks();
@@ -896,6 +1265,11 @@ function applyReviewPose(pose) {
 // read-only DOM diagnostics for the local preview and browser tooling. Called once from initialize.
 function installAuditHooks() {
   window.__gardenDebug = {
+    readOpening: observedEntry,
+    get precompute(){return precomputeStats();},
+    get componentCache(){return cacheState();},
+    get thermal(){return {motionRate:followDisplay?'display':'default',rateOpen:rateWasOpen&&runtimeAvailable()&&releaseFrameLimit(performance.now(),"raf"),idle:thermalIdle,rest:restPace.read(),idleFrames:thermalIdleFrames,activeFrames:thermalActiveFrames,reflection:ultraEffects.reflectionStats(),shadows:ultraEffects.shadowStats(),lowTarget:fastLowHz};},
+    get cpuWork(){return {level:cpuWorkLevel,average:cpuWorkAverage,samples:cpuWorkSamples};},
     celebration: () => fireworks?.audit() ?? null,
     party: () => pavilionParty?.audit() ?? null,
     stage: () => celebrationStage?.audit() ?? null,
@@ -946,6 +1320,7 @@ function installAuditHooks() {
         moving,
         position: camera.position.toArray(),
         gaze: camera.quaternion.toArray(),
+        projection872: [camera.fov,camera.view?.enabled?camera.view.offsetX/camera.view.fullWidth:0,camera.view?.enabled?camera.view.offsetY/camera.view.fullHeight:0,!!lens872],
         lastFlightClearance: flightClearance(lastFlightClearance)
       };
     },
@@ -988,6 +1363,7 @@ function installAuditHooks() {
     get metrics() {
       const scene = bloom?.sceneInfo || renderer.info.render;
       return {
+        culling: world.visibility ? { ...world.visibility.stats, depth: { ...world.visibility.stats.depth } } : null,
         drawCalls: scene.calls,
         triangles: scene.triangles,
         glow: !!bloom?.enabled,
@@ -1310,7 +1686,8 @@ function focusOverview(x, y) {
   if (!point) return false;
   orbitRange(orbitView, home);
   if (!orbitFocus(orbitView, point, distance, home)) return false;
-  app.classList.add('is-exploring');
+  lastCamera871 = performance.now();
+  beginExploration873();
   cameraUserMotion = true;
   stirCamera();
   if (reduced) {
@@ -1403,12 +1780,7 @@ function settleTerrace(dt) {
   if (!view) return false;
   const moving = terraceStep(state, reduced ? Infinity : dt);
   terracePose(view, state, camera.position, look);
-  // The overview lens for this screen, narrowed like a telescope; leaving the terrace restores it (updateMode).
-  updateCameraProjection();
-  if (state.zoom !== 1) {
-    camera.fov *= state.zoom;
-    camera.updateProjectionMatrix();
-  }
+  updateCameraProjection(true);
   return moving;
 }
 // Telescope mode: on the terrace every island wears its numbered name tag; clicking one flies there. The order
@@ -1438,6 +1810,7 @@ function orbit(dx = 0, dy = 0, zoom = 0, lens = null, at = null, time = 0) {
   if (ride === 'sky-tour' && animation?.pose && !animation.remoteTransit)
     return void world.skyIsland.tourLook(dx / viewport.width, dy / viewport.height);
   if (relayout || ride) return;
+  if (dx || dy || zoom || (lens !== null && lens !== 1)) lastCamera871 = performance.now();
   if (scenicFocus?.remoteDock || scenicFocus?.remoteHold) {
     const view = new THREE.Spherical().setFromVector3(look.clone().sub(camera.position));
     view.theta -= dx * 0.0055;
@@ -1458,7 +1831,7 @@ function orbit(dx = 0, dy = 0, zoom = 0, lens = null, at = null, time = 0) {
   }
   if (mode !== 'overview') return;
   if (dx || dy || zoom || lens) {
-    app.classList.add('is-exploring');
+    beginExploration873();
     cameraUserMotion = true;
     stirCamera();
   }
@@ -1524,6 +1897,9 @@ function portalPose() {
   };
 }
 function resetTransit() {
+  if (freeLook || travelLook.yaw || travelLook.pitch) look.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()),8);
+  travelLook.holding=false;
+  travelCarry=0;
   soundController?.stopPortal();
   ride = null;
   journeyArrival = null;
@@ -1556,7 +1932,13 @@ function cancelRenderWork() {
   lastFrame = 0;
 }
 function suspendRuntime() {
+  optionalWarmup.cancel();
   runtimeGeneration++;
+  perfHud?.reset();
+  lastCamera871=-Infinity;
+  rateWasOpen=false;
+  resetLowTarget();
+  resetAdaptiveWindow();
   cancelRenderWork();
   clearTimeout(clockTimer);
   clearInterval(auditTimer);
@@ -1598,6 +1980,7 @@ function startAuditTimer() {
 }
 function resumeRuntime() {
   if (!runtimeAvailable()) return;
+  optionalWarmup.resume();
   lastFrame = 0;
   world.visitor.suspend();
   if (timeMode === 'auto') setLighting();
@@ -1608,23 +1991,33 @@ function resumeRuntime() {
 }
 function handlePageHide(event) {
   pageSuspended = true;
+  stopCatalog();
+  commentAbort?.abort();
+  ++previewSerial;
+  soundController?.stopFireworks();
   const dispose = !event.persisted && !alive.disposed;
-  if (dispose) alive.disposed = true;
-  suspendRuntime();
   if (dispose) {
-    world.dispose();
-    renderer.gardenFrameProbe?.dispose();
-    renderer.dispose();
+    soundController?.dispose();
+    alive.disposed = true;
+    cancelMapLevels();
   }
+  suspendRuntime();
+  // A non-persisted page is being destroyed by the browser. Releasing thousands of
+  // individual GL objects synchronously in pagehide stalls reload, especially on software GPUs.
+  // Let document/context teardown release that memory. Relayout still disposes old worlds normally.
+
 }
 function handlePageShow(event) {
   if (event.persisted) {
     pageSuspended = false;
+    restoreIcons871();
+    restoreChoice872();
     resumeRuntime();
+    resumeCatalog();
   }
 }
 function requestRender() {
-  if (frame || !runtimeAvailable()) return;
+  if (!world || frame || !runtimeAvailable()) return;
   const requestedAt = performance.now(),
     generation = frameGeneration;
   // A break in the drawing (DRAW_BREAK) cut short does nothing: the request waits for its end.
@@ -1660,6 +2053,96 @@ function requestRender() {
   );
 }
 let firstFrame = false;
+// Only prime already decoded textures while the driver links programs.
+// This does not extend the boot barrier or issue any extra image requests.
+// A slow or a synchronous compiler just falls back to normal first use.
+// The two atlas images are already being decoded for the scene. Send the
+// same complete texture to WebGL in its own task, before the first pass.
+// Never upload a temporary level or block the first draw on a late image.
+function prepareAtlas(texture, image) {
+  if (!shadersPending || alive.disposed || !renderer || document.hidden || navigator.connection?.saveData) return;
+  const queuedRenderer = renderer;
+  const enqueue = () => {
+    if (!shadersPending || alive.disposed) return;
+    nextBootTask().then(() => {
+      const bitmap871=typeof ImageBitmap==='function'&&image instanceof ImageBitmap;
+      if (!shadersPending || alive.disposed || document.hidden || queuedRenderer !== renderer ||
+          texture.image !== image || (bitmap871 ? image.width<512 : !image.complete || !image.naturalWidth || image.naturalWidth < 512)) return;
+      try {
+        if (!renderer.getContext().isContextLost()) renderer.initTexture(texture);
+      } catch { /* Ordinary first use will take over. */ }
+    });
+  };
+  try {
+    if (typeof image.decode === "function") { const trace=entryTrace871(); trace.texture(texture,'decodeStartMs');
+      image.decode().then(()=>{trace.texture(texture,'decodeEndMs');enqueue()}, () => {}); }
+    else enqueue();
+  } catch {}
+}
+function startTextureUploads() {
+  if ((graphics !== 'ultra' && graphics !== 'high') || !renderer?.extensions.has('KHR_parallel_shader_compile')) return;
+  // This overlap only helped on a cold, fast entry. A cached script, a
+  // constrained transfer, or a busy main thread is best left to first use.
+  const script = performance.getEntriesByType?.('resource')?.find(e => e.name.includes('/garden.bundle.min.js'));
+  const stamp = key => performance.getEntriesByName?.('garden:' + key, 'mark')?.[0]?.startTime;
+  if (!(script?.transferSize > 1000 && script.responseEnd - script.startTime <= 650 &&
+        stamp('world') - stamp('renderer') < 1200) || navigator.connection?.saveData) return;
+  const target = world;
+  let queue;
+  function tick() {
+    if (!shadersPending || alive.disposed || target !== world || document.hidden) return;
+    if (renderer.getContext().isContextLost()) return;
+    try {
+      const until = performance.now() + 5;
+      if (!queue) {
+        const images = new Set();
+        camera.updateMatrixWorld();
+        const frustum = new THREE.Frustum().setFromProjectionMatrix(
+          new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+          camera.coordinateSystem, camera.reversedDepth
+        );
+        const normal = new THREE.Vector3(), eye = new THREE.Vector3(), matrix = new THREE.Matrix3();
+        const material = (m, o) => {
+          if (!m || m.visible === false) return;
+          for (const name of ['map', 'normalMap', 'alphaMap', 'bumpMap', 'emissiveMap']) {
+            const t = m[name], img = t?.image;
+            if (!t?.isTexture || t.userData?.unpainted || t.isRenderTargetTexture || t.isVideoTexture || !t.version ||
+                !(img?.width && img.width * img.height >= 262144) || img.complete === false) continue;
+            if (!(img instanceof HTMLCanvasElement || img instanceof HTMLImageElement)) continue;
+            if (images.has(t)) continue;
+            if (img.width !== img.height) {
+              if (!o.isMesh || !o.geometry || !frustum.intersectsObject(o)) continue;
+              // A sign facing away will be culled before the first draw.
+              // Never upload it speculatively. Normal rendering still has
+              // complete control of the texture if the camera moves.
+              if (o.geometry.type === 'PlaneGeometry' && m.side === THREE.FrontSide) {
+                normal.set(0, 0, 1).applyNormalMatrix(matrix.getNormalMatrix(o.matrixWorld));
+                eye.setFromMatrixPosition(o.matrixWorld).sub(camera.position);
+                if (normal.dot(eye) >= -.025) continue;
+              }
+            }
+            images.add(t);
+          }
+        };
+        target.scene.traverseVisible(o => {
+          if (Array.isArray(o.material)) o.material.forEach(m=>material(m,o));
+          else material(o.material, o);
+        });
+        const priority = t => t.image.width * t.image.height * (t.image instanceof HTMLImageElement ? 10 : 1);
+        queue = Array.from(images).sort((a,b) => priority(a) - priority(b));
+      }
+      while (queue.length && performance.now() < until) {
+        const t = queue.pop();
+        if (t.image?.width && t.image?.height && t.image?.complete !== false) renderer.initTexture(t);
+      }
+      if (queue.length) requestAnimationFrame(tick);
+    } catch {
+      // The renderer can always initialize the remaining images normally.
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
 // Owner, round 17: the garden took about 7 s to load. Its controls were bound after 2 s, but the first frame then
 // compiled every shader one after another (some 7 s on this PC, the page frozen and the loader stuck). The shaders
 // now compile in parallel off the main thread (KHR_parallel_shader_compile via compileAsync, as for a rearranged
@@ -1667,18 +2150,204 @@ let firstFrame = false;
 // BOOT_SHADER_WAIT only falls back to compiling in the first frame, as before.
 const BOOT_SHADER_WAIT = 20000;
 let shadersPending = false;
+// The engine builds a shader variant per material and per geometry feature
+// that affects its defines. Keep the real scene as the light/environment source.
+// Only remove repeated, adjacent uses of the SAME variant of a shared material.
+// A-B-A stays A-B-A because Three tracks the last program on each material.
+function submitBootGroups86(target,queue,valid) {
+  const scene=target.scene,rows=[],list=bootDrawList(scene);
+  const opts={level:graphics,revision:target.shadowRevision,children:scene.children.length};
+  list.traverse(o=>rows.push(o));
+  const report=auditEnabled ? {submitted:0,parts:[],fallback:false} : null;
+  if(report)target.bootSubmit86=report;
+  let at=0,slots=6;
+  function submit(){
+    if(!valid()||!shadersPending||firstFrame)return;
+    // Re-establish all programs for the current state if resize, a season
+    // selection, shadow settings or a late attachment crossed a yield.
+    if(document.hidden||graphics!==opts.level||target.shadowRevision!==opts.revision||
+       target.scene!==scene||scene.children.length!==opts.children){
+      if(report)report.fallback=true;
+      queue(compileScene(bootDrawList(target.scene),target.scene));
+      return;
+    }
+    const first=at, min=at+Math.ceil((rows.length-at)/slots--);
+    const t=performance.now();
+    let visited=false;
+    const part={
+      traverseVisible(){}, // Same contract as bootDrawList: lights from the target.
+      traverse(visit){
+        if(visited)throw Error('Unexpected repeated boot traversal');
+        visited=true;
+        while(at<rows.length) {
+          // Never split a multi-material object or either side of a material.
+          visit(rows[at++]);
+          if(at>=min && performance.now()-t>=16)break;
+        }
+      }
+    };
+    queue(compileScene(part,scene));
+    if(!visited) {
+      if(report)report.fallback=true;
+      queue(compileScene(bootDrawList(scene),scene));
+      return;
+    }
+    if(report){
+      report.submitted=at;
+      report.parts.push({n:at-first,ms:performance.now()-t});
+    }
+    if(at<rows.length)return nextBootTask().then(submit);
+  }
+  return submit();
+}
+function bootDrawList(scene) {
+  return {
+    traverseVisible() {}, // compile already collects the lights from targetScene
+    traverse(visit) {
+      const last = new Map();
+      scene.traverse(object => {
+        if (!object.isMesh && !object.isLine && !object.isPoints && !object.isSprite) return;
+        const material = object.material;
+        if (!material) return;
+        if (Array.isArray(material)) {
+          for (const part of material) last.delete(part);
+          return visit(object);
+        }
+        const geometry = object.geometry;
+        const morph = geometry?.morphAttributes;
+        if (!geometry || object.isBatchedMesh || object.isSkinnedMesh || object.morphTexture ||
+            !morph || morph.position || morph.normal || morph.color ||
+            (material.transparent && material.side === THREE.DoubleSide && !material.forceSinglePass)) {
+          last.delete(material);
+          return visit(object);
+        }
+        const a = geometry.attributes;
+        const signature =
+          (object.isInstancedMesh ? 1 : 0) | (object.instanceColor ? 2 : 0) |
+          (a.position ? 4 : 0) | (a.normal ? 8 : 0) | (a.tangent ? 16 : 0) |
+          (a.color?.itemSize === 4 ? 32 : 0) | (a.uv ? 64 : 0) |
+          (object.isPoints ? 128 : object.isLine ? 256 : object.isSprite ? 512 : 0);
+        if (last.get(material) === signature) return;
+        visit(object);
+        last.set(material, signature);
+      });
+    }
+  };
+}
+
+// Leave the main thread between construction, binding controls and compilation.
+// There is no per-frame scheduler and no delay timer on the normal path.
+function nextBootTask() {
+  return new Promise(resolve => {
+    const turn = new MessageChannel();
+    turn.port1.onmessage = () => {
+      turn.port1.close();
+      turn.port2.close();
+      resolve();
+    };
+    turn.port2.postMessage(null);
+  });
+}
+// Share shader preparation time with the browser, without waiting on additional shaders.
+function observeLinkedJob86(job, gate) {
+  // Pending driver promises retain only a detached gate after stop().
+  job.then(() => gate.done?.(), () => gate.stop?.());
+}
+function warmLinkedMetadata(start, target, active, jobs, gate) {
+  const valid = () => active() && !alive.disposed && shadersPending && !firstFrame &&
+    renderer === start && world === target && !contextLost && !document.hidden;
+  if (!valid() || !jobs.length || !start.info?.programs?.length ||
+      !start.extensions.has('KHR_parallel_shader_compile')) return;
+  const todo = Array.from(new Set(start.info.programs)), deferred = [];
+  let index = 0, remaining = jobs.length, scheduled = false, closed = false;
+  function stop() {
+    if (closed) return;
+    closed = true;
+    todo.length = deferred.length = 0;
+    gate.stop = gate.done = null;
+    start.domElement?.removeEventListener?.('webglcontextlost', stop);
+  }
+  function schedule() {
+    if (closed || scheduled) return;
+    if (!valid() || !remaining) return stop();
+    if (index === todo.length) return;
+    scheduled = true;
+    try { nextBootTask().then(run, stop); } catch { stop(); }
+  }
+  function run() {
+    scheduled = false;
+    if (closed || !valid()) return stop();
+    try {
+      if (start.getContext().isContextLost()) return stop();
+      const until = performance.now() + 5;
+      do {
+        if (closed || !valid()) return stop();
+        const p = todo[index++];
+        if (!(p?.usedTimes > 0) || typeof p.getUniforms !== 'function' || typeof p.isReady !== 'function') continue;
+        if (!p.isReady()) deferred.push(p);
+        else if (!closed && valid() && p.usedTimes > 0) p.getUniforms();
+      } while (index < todo.length && performance.now() < until);
+      if (index < todo.length) schedule();
+      else if (!deferred.length) stop();
+    } catch { stop(); } // ordinary first use remains the fallback
+  }
+  gate.stop = stop;
+  gate.done = () => {
+    if (closed || --remaining === 0 || !valid()) return stop();
+    // One more chance only for misses that predate a real job completion.
+    // Coalesce simultaneous completions. Unvisited entries stay in order.
+    if (!deferred.length) return;
+    if (index === todo.length) { todo.length = 0; index = 0; }
+    for (const p of deferred) todo.push(p);
+    deferred.length = 0;
+    schedule();
+  };
+  start.domElement?.addEventListener?.('webglcontextlost', stop, { once: true });
+  for (const job of jobs) observeLinkedJob86(job, gate);
+  // An already-resolved group must not queue a turn after the last job.
+  Promise.resolve().then(schedule);
+}
+async function bootProgramTasks(linked = {}) {
+  const params = new URLSearchParams(location.search), jobs = [];
+  const start = renderer, target = world;
+  const valid = () => !alive.disposed && renderer === start && world === target && !contextLost;
+  const split = params.get('bootTasks') !== 'off' && start.extensions.has('KHR_parallel_shader_compile');
+  const queue = job => {
+    const promise = Promise.resolve(job);
+    // Observe rejections now as tasks can reject while yielding to the browser.
+    promise.catch(() => {});
+    jobs.push(promise);
+  };
+  if (params.get('warmPasses') !== 'off') {
+    queue(ultraEffects.compileReflection());
+    if (split && graphics === 'ultra') await nextBootTask();
+    if (!valid()) return;
+    queue(bloom?.compileEffects());
+    if (split && graphics !== 'low') await nextBootTask();
+  }
+  if (!valid()) return;
+  if (split && THREE.REVISION === '186' && !document.hidden && params.get('bootSubmit') !== 'off') {
+    const remaining = submitBootGroups86(target, queue, valid);
+    if (remaining) await remaining;
+    if (!valid() || !shadersPending || firstFrame) return;
+  } else queue(compileScene(bootDrawList(target.scene), target.scene));
+  if (params.get('progressive') === 'off') queue(bloom?.compileLens());
+  let waiting = true;
+  try {
+    const all = Promise.all(jobs);
+    startTextureUploads();
+    if (split && params.get('bootMetadata') !== 'off') warmLinkedMetadata(start, target, () => waiting, jobs, linked);
+    await all;
+  } finally { waiting = false; }
+}
 function compileBootShaders() {
   shadersPending = true;
-  let compiling;
-  try {
-    // The portal crossing's lens too: first drawn mid-crossing, it was compiled at the jump (round 22).
-    compiling = Promise.all([compileScene(world.scene), bloom?.compileLens()]);
-  } catch (error) {
-    compiling = Promise.reject(error);
-  }
+  const linked = {};
+  const compiling = bootProgramTasks(linked);
   Promise.race([compiling, new Promise(ok => setTimeout(ok, BOOT_SHADER_WAIT))])
     .catch(error => console.warn('Shaders could not be prepared ahead', error))
     .finally(() => {
+      linked.stop?.();
       if (alive.disposed) return;
       shadersPending = false;
       loadMark('shaders');
@@ -1728,19 +2397,122 @@ function prewarmPortalPaint() {
   portalStrip.sync();
   requestAnimationFrame(step);
 }
+// Warm optional crossing-only work after the finished scene and a chance to interact.
+function createOptionalWarmup() {
+  let stage = -1, timer = null, ticket = null, generation = 0, misses = 0;
+  function cancel() {
+    ++generation;
+    if (timer !== null) clearTimeout(timer);
+    if (ticket !== null) window.cancelIdleCallback(ticket);
+    ticket = timer = null;
+  }
+  function eligible() {
+    return stage >= 0 && stage < 2 && runtimeAvailable() && !bench;
+  }
+  function queue(delay) {
+    if (!eligible() || timer !== null || ticket !== null) return;
+    const id = generation;
+    timer = setTimeout(() => {
+      if (generation !== id) return;
+      timer = null;
+      if (!eligible()) return;
+      if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function')
+        ticket = window.requestIdleCallback(deadline => perform(id, deadline), { timeout: 1500 });
+      else perform(id, null);
+    }, delay);
+  }
+  function perform(id, deadline) {
+    if (id !== generation) return;
+    ticket = null;
+    if (!eligible()) return;
+    if (!world || !firstFrame || moving || animation || portalTransit || relayout ||
+        cameraEasing871() || travelLook.holding || performance.now() - lastGardenInput < 300 ||
+        (deadline && (deadline.didTimeout || deadline.timeRemaining() < 4))) {
+      // No unbounded polling. Demand rendering remains authoritative.
+      if (++misses < 4) queue(300 * misses);
+      else stage = 2;
+      return;
+    }
+    misses = 0;
+    const step = stage++;
+    function failed(error) {
+      console.warn(step === 0 ? 'Garden lens warmup failed' : 'Garden portal warmup failed', error);
+    }
+    // Compilation can throw now or reject later. The next optional job
+    // receives its own idle callback even when the first finishes immediately.
+    let job;
+    try { job = step === 0 ? bloom?.compileLens() : prewarmMagic(); }
+    catch (error) { failed(error); }
+    Promise.resolve(job).catch(failed).then(() => {
+      if (id === generation) queue(0);
+    });
+  }
+  return {
+    start(magicOnly = false) {
+      if (stage !== -1) return;
+      stage = magicOnly ? 1 : 0;
+      queue(magicOnly ? 4000 : 1800);
+    },
+    cancel,
+    resume() { queue(0); }
+  };
+}
+const optionalWarmup = createOptionalWarmup();
+// A background tab may expose the controls before the browser permits a
+// first draw. Do not consume the one-shot comparison at that early point.
+function selectable871(list) {
+  const dock=$('route-dots'),dial=$('portal-projects');
+  const usable=firstFrame&&app.dataset.ready==='true'&&$('loader').hidden&&dock.isConnected&&dial.isConnected&&
+    runtimeAvailable()&&!remoteDockTransitionLocked()&&!relayout&&!filteredOut&&!bench;
+  entryTrace871().choose(projects.length,Math.min(dock.childElementCount,dial.childElementCount-1),usable,list);
+}
+function completeOpening() {
+  if (!firstFrame || alive.disposed || opening()) return;
+  selectable871();
+  rememberOpening({graphics, autoQuality, ratio: renderer.getPixelRatio(), width: canvas.width, height: canvas.height,
+    season: seasonMode, time: timeMode, lighting: lightStyle, projects: projects.length});
+  if (showSeries) {
+    showSeries=false;
+    requestAnimationFrame(() => { if (!alive.disposed && !contextLost) openBench(null,false,true); });
+  } else if (showOpeningPair) {
+    showOpeningPair=false;
+    requestAnimationFrame(() => { if (!alive.disposed && !contextLost) openBench(null,true); });
+  }
+}
 function revealGarden() {
-  if (alive.disposed || app.dataset.ready === 'true') return;
+  if (alive.disposed) return;
+  if (app.dataset.ready === 'true') {
+    completeOpening();
+    return;
+  }
   $('loader').hidden = true;
   app.dataset.ready = 'true';
   loadMark('ready');
-  adaptiveFrom = performance.now() + 2500;
+  if (data.localePages) void refreshStaticFooter();
+  completeOpening();
+  if (pendingCatalog) {
+    const ticket = pendingCatalog;
+    pendingCatalog = null;
+    requestAnimationFrame(() => {
+      acceptCatalog(ticket).catch(() => {
+        if (ticket.token === listToken && !alive.disposed) {
+          listSource = 'saved';
+          entryTrace871().cancel();
+          describeCatalog();
+        }
+      });
+    });
+  }
+  flushComponentSaves();
+  adaptiveFrom = performance.now() + 2500;lastGardenInput=performance.now();
+  if (new URLSearchParams(location.search).get('progressive') !== 'off') optionalWarmup.start();
 }
 function adaptiveActive() {
-  return !!adaptive && autoQuality && !bench && !relayout && performance.now() >= adaptiveFrom;
+  return !!adaptive && autoQuality && !bench && !relayout && !(economy && (fastLowEnabled||followDisplay)) && performance.now() >= adaptiveFrom;
 }
 // The highest pixel ratio the chosen graphics level draws at (drawRatio below says why these).
 function levelRatioCap() {
-  if (graphics === 'ultra') return handheld ? 2 : 2.5;
+  if (graphics === 'ultra') return (handheld || appleTouch) ? (mobileUltraTuning && autoQuality ? 1.65 : 2) : 2.5;
   if (graphics === 'high') return handheld ? 1.3 : 1.65;
   return 0.9;
 }
@@ -1756,6 +2528,10 @@ function drawRatio() {
   return adaptiveScale < 1 ? Math.min(base, Math.max(ADAPTIVE_RESOLUTION.floor, base * adaptiveScale)) : base;
 }
 // A new share is applied just before a frame is drawn: a resized canvas is blank until it is drawn again.
+function resetAdaptiveWindow() {
+  const back = adaptive?.reset();
+  if (back != null) adaptivePending = back === adaptiveScale ? null : back;
+}
 function applyAdaptiveScale() {
   if (adaptivePending === null) return;
   adaptiveScale = adaptivePending;
@@ -1766,21 +2542,82 @@ function applyAdaptiveScale() {
   if (adaptiveLog.length > 24) adaptiveLog.shift();
   updateQuality();
 }
+
+// Opt-in only. Sample callbacks during a real interaction, not the screen's
+// advertised refresh rate. The target follows sustained cadence in both
+// directions, with a second window required before dropping down.
+let fastLowHz = 30, fastLowLast = 0, fastLowSum = 0, fastLowN = 0, fastLowBad = 0;
+const lowParam = new URLSearchParams(location.search).get('lowFps');
+let fastLowEnabled = lowParam === null ? safePreference('low-fps') === 'high' : lowParam === 'high';
+const motionChoice=new URLSearchParams(location.search).get('motionRate')??safePreference('motion-rate');
+let followDisplay=!qaLevel && motionChoice==='display';
+// Legacy Low-only tickets keep their original ceiling. A choice made in the
+// new controls supersedes that narrower preference on subsequent navigations.
+if(motionChoice==='display'||motionChoice==='default'||qaLevel)fastLowEnabled=false;
+let rateWasOpen=false, lastCamera871=-Infinity;
+// Only an orbit that can actually step, or a glance returning on release, needs frames.
+function cameraEasing871() {
+  if(lens872)return true;
+  if (!travelLook.holding && (travelLook.yaw || travelLook.pitch)) return true;
+  if (mode !== "overview" || ride || relayout || scenicFocus?.remoteDock || scenicFocus?.remoteHold) return false;
+  if (scenicFocus?.terrace) return !!scenicFocus.terrace.moving;
+  return !!(orbitView.active || orbitView.rig.moving || overviewBlend);
+}
+function releaseFrameLimit(now,source){
+  if(!followDisplay||reduced||thermalIdle||bench||source!=='raf'||document.hidden)return false;
+  return !!(now-lastCamera871<900||moving||animation||portalTransit||cameraEasing871()||ride||showcase?.travelling);
+}
+function resetLowTarget() {
+  fastLowLast = fastLowSum = fastLowN = fastLowBad = 0;
+  return fastLowHz = 30;
+}
+function lowFrameTarget(now, source) {
+  const active = now - lastCamera871 < 1000 || moving || animation || portalTransit || cameraEasing871();
+  if (!active || !fastLowEnabled || reduced || bench || document.hidden || source !== 'raf') return resetLowTarget();
+  const gap = fastLowLast ? now - fastLowLast : 0;
+  if (gap >= 100 || gap < 0) resetLowTarget();
+  fastLowLast = now;
+  if (gap < 2 || gap >= 100) return fastLowHz;
+  fastLowSum += gap;
+  if (++fastLowN >= 12) {
+    const mean = fastLowSum / fastLowN;
+    const next = mean <= 9.7 ? 120 : mean <= 12.5 ? 90 : mean <= 19.5 ? 60 : 30;
+    if (next >= fastLowHz || ++fastLowBad >= 2) {
+      fastLowHz = next;
+      fastLowBad = 0;
+    }
+    fastLowN = fastLowSum = 0;
+  }
+  return fastLowHz;
+}
+
 function render(now, source = 'raf') {
   if (!runtimeAvailable()) return;
+  try {
+    renderFrame(now, source);
+  } catch (error) {
+    if (!contextLost && !renderer?.getContext().isContextLost()) fallback(error);
+  }
+}
+function renderFrame(now, source) {
   // Until the boot shaders are ready nothing is drawn; the frame request is let go, so the next one can run.
   if (shadersPending) {
     frame = 0;
     return;
   }
-  const cpuStart = auditEnabled || perfHud || bench || adaptive ? performance.now() : 0;
+  const cpuStart = auditEnabled || perfHud || bench || adaptive || cpuAdaptiveOn || (restOn && thermalIdle) ? performance.now() : 0;
   if (auditEnabled) noteFrameStart(now, source, cpuStart);
   frame = 0;
   // A benchmark run renders every display frame (no 60/30 fps cap) to measure what the device can do.
   // At rest the portal, water, balloons and birds still move: at 30 fps they stepped visibly, smoothing out only
   // under a hover or a drag (round 4). Phones rest at 60 too: owner, 2026-10-31, the Realme's water and balloons
   // looked choppy next to a desktop because they ran at 30 between touches. Economy keeps 30 for the battery.
-  const interval = bench ? 0 : economy ? 1000 / 30 : 1000 / 60;
+  const idleNow=idleThermalBudget(now);if(idleNow!==thermalIdle){restPace.clear();thermalIdle=idleNow;paceDebt=0;paceTick=lastFrame||now;resetAdaptiveWindow();}
+  // One draw per actual animation callback while the camera moves. Never
+  // accelerate timers or infer Hz from the device model. Rest has priority.
+  const openRate=releaseFrameLimit(now,source);
+  if(openRate!==rateWasOpen){paceDebt=0;paceTick=lastFrame||now;rateWasOpen=openRate}
+  const interval=bench||openRate?0:economy?1000/lowFrameTarget(now,source):thermalIdle?1000/restPace.hz:1000/60;
   // The cap keeps an average rather than a gap per frame: the time of every display tick adds to paceDebt, a render
   // is due once the debt reaches FRAME_PACE of the interval, and the remainder carries over (at most half an
   // interval, so a stall is not paid back with a burst). 60 Hz screens render every tick, 120 Hz every second, 90 Hz
@@ -1797,12 +2634,11 @@ function render(now, source = 'raf') {
     paceDebt = Math.min(paceDebt - interval, interval / 2);
   }
   paceTick = now;
-  renderCount++;
+  renderCount++;if(thermalIdle)thermalIdleFrames++;else thermalActiveFrames++;
   const dt = cameraDelta(now, lastFrame),
     sinceLast = lastFrame ? now - lastFrame : 0;
   lastFrame = now;
   applyAdaptiveScale();
-  firstFrameAt ||= performance.now();
   if (auditEnabled && lookTiming.pendingAt) {
     lookTiming.frames.push(performance.now() - lookTiming.pendingAt);
     if (lookTiming.frames.length > 128) lookTiming.frames.shift();
@@ -1816,13 +2652,16 @@ function render(now, source = 'raf') {
     }
   } else if (pendingList) maybeStartDeferred();
   updateCamera(now, dt);
+  if(lens872)lensStep872(now);
   const hallsMoving = drawScene(now, dt);
+  noteCpuWork(now,drawStart-cpuStart);
   // How late this frame came and how long the main thread spent on its updates before the draw: a slow CPU (round
   // 22: a phone at a quarter speed) is not helped by fewer pixels (adaptive-resolution.mjs). The draw is left out:
   // handing it over waits for a GPU that is behind, which fewer pixels do help (owner's Realme 11 Pro+, 2026-11-01:
   // 10 ms a frame at medium, 13 at high at ×1.3, 17 at ×1.65 with MSAA).
-  if (adaptiveActive() && !idleTick) {
-    const next = adaptive.frame(now, sinceLast, interval, drawStart - cpuStart);
+  if (adaptiveActive() && !idleTick && !thermalIdle) {
+    // Unlocked motion does not request a lower render ratio to chase 144 Hz.
+    const next = adaptive.frame(now, sinceLast, interval||1000/60, drawStart - cpuStart);
     if (next !== null) adaptivePending = next;
   }
   idleTick = false;
@@ -1832,7 +2671,8 @@ function render(now, source = 'raf') {
     performance.now() - cpuStart,
     bloom?.sceneInfo || renderer.info.render,
     renderer.getPixelRatio(),
-    !!bloom?.enabled
+    !!bloom?.enabled,
+    renderCount
   );
   if (relayout) {
     try {
@@ -1844,7 +2684,14 @@ function render(now, source = 'raf') {
   if (auditEnabled) noteFrameEnd(source, cpuStart);
   writeDomAudit();
   if (wantsNextFrame(hallsMoving)) requestRender();
-  else if (!reduced && !economy) scheduleIdleFrame();
+  else if (!reduced && !economy) {
+    if (restOn && thermalIdle && cpuStart && !frame) restPace.sample(now,performance.now()-cpuStart);
+    scheduleIdleFrame();
+  }
+  else {
+    resetAdaptiveWindow();
+    if (adaptivePending !== null) requestRender();
+  }
 }
 // Audit: when this frame's callback came, how long after it was asked for, and by what (raf or the timer).
 function noteFrameStart(now, source, cpuStart) {
@@ -1888,16 +2735,12 @@ function wantsNextFrame(hallsMoving) {
     animation ||
     portalTransit ||
     lightFade ||
-    orbitView.active ||
-    overviewBlend ||
-    travelLook.yaw ||
-    travelLook.pitch ||
+    cameraEasing871() ||
     hallsMoving ||
-    perfHud ||
     bench ||
     relayout ||
     magicFx?.active() ||
-    showcase?.active ||
+    showcase?.running ||
     (pendingList &&
       !(scenicFocus?.remoteDock || scenicFocus?.remoteHold) &&
       !ride &&
@@ -1914,7 +2757,46 @@ function wantsNextFrame(hallsMoving) {
 // the slow things in the air stand still for a dozen frames, against twice the frames the rest of the time.
 const DRAW_BREAK = { every: 17000, ms: 220 };
 // A touch or a key does not wait for it: the break ends there, lost for this round.
-for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => (drawBreakUntil = 0), true);
+// A thermal-friendly idle budget: coarse-pointer devices reduce redraws only after 3 seconds
+// without input or camera movement. All touches, scroll and active transitions wake full cadence.
+function restingBudget(){
+ let ms=0,samples=0,last=0,hz=30;
+ function clear(){ms=samples=last=0;hz=30;}
+ function sample(t,cost){
+   if(!Number.isFinite(cost)||!Number.isFinite(t)||cost<=0||t-last>430||t<last){clear();if(!(cost>0&&Number.isFinite(cost)&&Number.isFinite(t)))return}
+   last=t;
+   const n=Math.min(85,cost);
+   ms+= (n-ms)*(samples===0?1:.14);
+   if(++samples<12)return;
+   // Hysteresis avoids switching on single spikes. Absorb one slow upload.
+   if(ms>33)hz=15;
+   else if(ms<16)hz=30;
+   else if(hz===30&&ms>22||hz===15&&ms<26)hz=20;
+ }
+ return {sample,clear,get hz(){return hz},read(){return {ms,samples,hz}}};
+}
+const restPace=restingBudget(), restOn=new URLSearchParams(location.search).get("idleLoad")!=="off";
+const thermalIdleOn=new URLSearchParams(location.search).get('thermalIdle')!=='off';
+let lastGardenInput=0,thermalIdle=false,thermalIdleFrames=0,thermalActiveFrames=0;
+function wakeGardenInput(event) {
+  if (event?.type === 'pointermove' && event.pointerType === 'mouse' && !event.buttons && economy) return;
+  lastGardenInput = performance.now();
+  if (thermalIdle) {
+    restPace.clear();
+    thermalIdle = false;
+    paceDebt = paceTick = 0;
+    resetAdaptiveWindow();
+  }
+  drawBreakUntil = 0;
+  if (world) requestRender();
+}
+for(const type of ['pointerdown','pointermove','wheel','touchstart','touchmove','keydown'])addEventListener(type,wakeGardenInput,{capture:true,passive:true});
+const forceThermal=new URLSearchParams(location.search).get('thermalIdle')==='force';
+function idleThermalBudget(now) {
+  return thermalIdleOn && autoQuality && (mobileScreen || forceThermal) && !bench && !economy &&
+    !reduced && !relayout && !moving && !animation && !portalTransit && !cameraEasing871() && !lightFade &&
+    !ride && !showcase?.running && !magicFx?.active() && !document.hidden && now - lastGardenInput > 3000;
+}
 function scheduleIdleFrame() {
   clearTimeout(waterTimer);
   if (appleTouch && performance.now() - drawBreakAt >= DRAW_BREAK.every) {
@@ -2076,27 +2958,40 @@ function stepLightFade(now) {
 }
 // One frame's scene: effects, lights, water, sky, visitors and halls brought up to `now`, then drawn (through the
 // glow chain when it is on). Returns whether a hall door is still moving.
+// Bounded CPU adaptation, independent of the existing GPU/pixel-ratio governor.
+// Only distant visual actors and imperceptibly slow solar ticks use lower CPU frequency.
+const cpuAdaptiveOn=new URLSearchParams(location.search).get('cpuAdaptive')!=='off';
+let cpuWorkAverage=0,cpuWorkSamples=0,cpuWorkLevel=0,cpuRecover=0;
+let cpuWorkAt=0;
+function noteCpuWork(now,spent){if(!cpuAdaptiveOn||!autoQuality||bench||economy||reduced||relayout){cpuWorkLevel=0;cpuWorkAverage=0;cpuWorkSamples=0;cpuRecover=0;return;}if(!Number.isFinite(spent)||spent>1000)return;cpuWorkAverage=cpuWorkSamples?cpuWorkAverage*.94+spent*.06:spent;cpuWorkSamples++;if(cpuWorkSamples<12)return;if(cpuWorkAverage>15&&cpuWorkLevel<2&&now>=cpuWorkAt){cpuWorkLevel=2;cpuWorkAt=now+2000;cpuRecover=0;}else if(cpuWorkAverage>9&&cpuWorkLevel===0&&now>=cpuWorkAt){cpuWorkLevel=1;cpuWorkAt=now+2000;cpuRecover=0;}else if(cpuWorkAverage<6){cpuRecover+=1;if(cpuWorkLevel>0&&cpuRecover>=90&&now>=cpuWorkAt){cpuWorkLevel--;cpuWorkAt=now+2000;cpuRecover=0;}}else cpuRecover=0;}
+
+let nextAutoLightUpdate = 0;
 function drawScene(now, dt) {
   // Outside the check so the class also goes when the tags do; the terrace tags keep the scenic hints.
   const showing = !!showcase?.active && !skyTags;
   if (app.classList.contains('is-showcase') !== showing) app.classList.toggle('is-showcase', showing);
   streamTripMagic(dt);
   if (magicFx) magicFx.tick(now, camera, canvas.height, viewport.width / viewport.height);
-  if (timeMode === 'auto' && !lightFade && !economy && !reduced)
+  // Real solar time changes imperceptibly between 250 ms ticks; keep animated light fades and
+  // all visual effects on the normal render loop. Avoid repeated palette/astronomy allocations.
+  if (timeMode === 'auto' && !lightFade && !economy && !reduced && now >= nextAutoLightUpdate) {
+    nextAutoLightUpdate = now + (cpuWorkLevel===2?1000:cpuWorkLevel===1?500:250);
     lastLighting = lighting(world, 'auto', new Date(), lightStyle, solarCity);
+  }
   world.visitor.observe?.(camera, { mode, focus: mode === 'journey' ? selected : -1 });
   // The gate brightens under the cursor and, more softly, while the visitor stands at it.
   const atPortal = mode === 'portal' && !portalTransit ? 0.45 : 0;
   world.setPortalHover?.(portalHovered ? 1 : atPortal);
-  world.updateWater(now, !reduced && !economy);
-  world.snowfall?.update(now, camera, canvas.height, !reduced);
+  const breezeOn87 = !document.hidden, dusk87 = nightLevel(lastLighting);
+  const breeze87 = world.updateWater(now, !reduced && !economy, cpuWorkLevel, breezeOn87);
+  world.snowfall?.update(now, camera, canvas.height, !reduced, breezeOn87 ? breeze87 : null, graphics, dusk87);
   world.skyTransit?.update(now);
   if (!animation?.magicJump) closeStrayGates();
-  world.skyIsland?.update(now, camera.position, nightLevel(lastLighting));
-  skyLife?.setLight({ night: nightLevel(lastLighting) });
+  world.skyIsland?.update(now, camera.position, dusk87, breeze87);
+  skyLife?.setLight({ night: dusk87 });
   bloom?.setThreshold(glowThreshold(lastLighting));
   bloom?.setStrength((winter ? 0.3 : 0.55) + (lightStyle === 'neon' ? 0.3 * nightLevel(lastLighting) : 0));
-  skyLife?.update(now, !reduced);
+  skyLife?.update(now, !reduced, breeze87);
   // Keeps itself awake while sparks are in the air (onWake) and sleeps on a timer until the next shell.
   fireworks?.update(now, camera, canvas.height, daylight(lastLighting));
   pavilionParty?.update(now, reduced ? 0 : 1, daylight(lastLighting));
@@ -2109,18 +3004,30 @@ function drawScene(now, dt) {
   world.updateTrees?.(camera);
   world.syncMaterials();
   fitNearPlane();
-  ultraEffects.updateReflection();
-  ultraEffects.updateShafts();
-  renderer.gardenFrameProbe?.begin();
   drawStart = performance.now();
-  if (bloom) bloom.render(world.scene, camera);
-  else renderer.render(world.scene, camera);
+  renderer.gardenFrameProbe?.begin();
+  const rigPass88 = world.visitor.rigPass88;
+  try {
+    ultraEffects.updateReflection(thermalIdle,now,mobileUltraTuning && autoQuality && !bench && !animation && !relayout && !portalTransit);
+    ultraEffects.updateShafts();
+    ultraEffects.updateShadows(now, mobileUltraTuning && autoQuality && !bench, !!relayout);
+    if (rigPass88) rigPass88.open = true;
+    world.visibility?.begin(camera);
+    if (bloom) bloom.render(world.scene, camera);
+    else renderer.render(world.scene, camera);
+  } finally {
+    if (rigPass88) rigPass88.open = false;
+    world.visibility?.finish();
+    ultraEffects.finishShadows();
+    renderer.gardenFrameProbe?.end();
+  }
   if (!firstFrame) {
     firstFrame = true;
+    firstFrameAt=performance.now();
+    entryTrace871().firstFrame(firstFrameAt);
     loadMark('first-frame');
     revealGarden();
   }
-  renderer.gardenFrameProbe?.end();
   return hallsMoving;
 }
 function fly(pose, duration, done, approach = null) {
@@ -2178,38 +3085,48 @@ function fitNearPlane() {
   camera.near = near;
   camera.updateProjectionMatrix();
 }
-function updateCameraProjection() {
-  // A phone looks wider; the overview is narrower than every closer view.
-  const [overviewFov, closeFov] = mobile() ? [58, 76] : [48, 66];
-  camera.fov = mode === 'overview' ? overviewFov : closeFov;
-  // Frame the stand above the portrait card without changing route positions or gaze.
-  // Opt-in display studies retain their ordinary projection.
-  if (
-    mobile() &&
-    viewport.height > viewport.width &&
-    mode === 'journey' &&
-    (!displayPrototype || ['workbench', 'relay'].includes(displayPrototype))
-  )
-    camera.setViewOffset(
-      viewport.width,
-      viewport.height,
-      0,
-      viewport.height * 0.1,
-      viewport.width,
-      viewport.height
-    );
-  // The portal chooser covers the right side on smaller desktops: keep the ring in the free left part.
-  else if (!mobile() && mode === 'portal' && dialog.open && viewport.width <= 1500)
-    camera.setViewOffset(
-      viewport.width,
-      viewport.height,
-      viewport.width * 0.17,
-      0,
-      viewport.width,
-      viewport.height
-    );
-  else camera.clearViewOffset();
-  camera.updateProjectionMatrix();
+function lensWrite872(fov, x, y) {
+  camera.fov=fov;
+  const w=viewport.width,h=viewport.height;
+  if(x||y)camera.setViewOffset(w,h,x*w,y*h,w,h);
+  else if(camera.view?.enabled)camera.clearViewOffset();
+  else camera.updateProjectionMatrix();
+}
+function updateCameraProjection(instant=false) {
+  const small=mobile(),tall=small&&viewport.height>viewport.width;
+  const x=!small&&mode==='portal'&&dialog.open&&viewport.width<=1500 ? .17 : 0;
+  const y=tall&&mode==='journey'&&(!displayPrototype||['workbench','relay'].includes(displayPrototype)) ? .10 : 0;
+  let fov=mode==='overview'?(small?58:48):(small?76:66);
+  if(animation?.tourLens872) fov*=world.skyIsland.tourLens(camera.aspect);
+  else if(scenicFocus?.terrace&&!ride&&!animation) fov*=scenicFocus.terrace.zoom;
+  const v=camera.view,ax=v?.enabled?v.offsetX/v.fullWidth:0,ay=v?.enabled?v.offsetY/v.fullHeight:0;
+  if(instant||!firstFrame||reduced||bench||relayout||
+     (Math.abs(camera.fov-fov)<1e-7&&Math.abs(ax-x)+Math.abs(ay-y)<1e-8)) {
+    lens872=null;
+    lensWrite872(fov,x,y);
+    return;
+  }
+  // Update aspect and view dimensions now, without changing the current image centre.
+  lensWrite872(camera.fov,ax,ay);
+  if(lens872&&lens872.fov===fov&&lens872.x===x&&lens872.y===y)return;
+  const k=Math.PI/360,a=Math.log(Math.tan(camera.fov*k)),b=Math.log(Math.tan(fov*k));
+  lens872={start:performance.now(),duration:Math.min(1060,470+Math.abs(b-a)*380),a,b,ax,ay,fov,x,y};
+  requestRender();
+}
+function lensStep872(now) {
+  const l=lens872;
+  if(!l)return;
+  if(reduced||bench||relayout)return updateCameraProjection(true);
+  const t=tweenProgress(l,now);
+  if(t===1){
+    lens872=null;
+    lensWrite872(l.fov,l.x,l.y);
+    return;
+  }
+  if(!t)return;
+  const u=smooth(t);
+  lensWrite872(Math.atan(Math.exp(l.a+(l.b-l.a)*u))*360/Math.PI,
+    l.ax+(l.x-l.ax)*u,l.ay+(l.y-l.ay)*u);
 }
 // Dock ride buttons carry the signposts' pictograms (the sky-transit.mjs inlays, redrawn in SVG) instead of
 // drawn arrows. The label is rebuilt only when it changes.
@@ -2235,9 +3152,40 @@ function rideLabel(button, glyph, text) {
   name.textContent = text;
   button.replaceChildren(icon, name);
 }
+let placeProjectLanguage872;
+function setupProjectLanguage872(){
+  const compact=matchMedia('(max-width:740px), (max-height:500px)');
+  const select=$('language'),picker=$('language-trigger').closest('.control-picker'),heading=$('project-switch').parentElement;
+  function place(){
+    const dock=compact.matches&&!$('project-card').hidden&&
+       (zone==='gallery'||zone==='description'||zone==='comments');
+    if(dock===(picker.parentNode===heading))return;
+    const focus=picker.contains(document.activeElement);
+    picker.dispatchEvent(new Event('picker-close'));
+    if(dock)heading.append(picker);else select.after(picker);
+    if(focus)$('language-trigger').focus({preventScroll:true});
+  }
+  if(compact.addEventListener)compact.addEventListener('change',place);
+  else compact.addListener(place);
+  place();return place;
+}
+function beginExploration873() {
+  if (app.classList.contains('is-exploring')) return;
+  app.classList.add('is-exploring');
+  syncHomeIntro();
+}
+function syncHomeIntro() {
+  const landing = mode === 'overview' && !ride && !scenicFocus &&
+    !portalTransit && !dialog.open && projects.length > 0 && !app.classList.contains('is-exploring');
+  const section = $('hero');
+  if (section.hidden === landing) section.hidden = !landing;
+}
 function updateMode() {
   if (mode !== 'overview') scenicFocus = null;
-  app.classList.toggle('is-scenic', !!scenicFocus);
+  // Both the approach to the shuttle and the ascent still use the overview camera.
+  // The visitor has already left the intro, even before reaching the terrace.
+  const scenic = !!scenicFocus || ride === 'sky-lift';
+  app.classList.toggle('is-scenic', scenic);
   // Observatory: the dock button rides the lift up; on the terrace it hides (the overview button leads back and
   // the tour button crosses to the balloon station).
   const skyEntry = $('sky-entry');
@@ -2246,7 +3194,7 @@ function updateMode() {
   updateCameraProjection();
   app.classList.toggle('is-overview', mode === 'overview');
   $('overview').title =
-    mode === 'overview' && !scenicFocus ? labels.overviewReset || labels.overview : labels.overview;
+    mode === 'overview' && !scenic ? labels.overviewReset || labels.overview : labels.overview;
   app.classList.toggle('reduce-motion', reduced);
   $('input-hint').textContent =
     mode === 'overview'
@@ -2259,8 +3207,11 @@ function updateMode() {
   app.classList.toggle('is-journey', mode !== 'overview');
   app.classList.toggle('is-portal', mode === 'portal');
   if (dialog.open) portalStrip?.sync();
-  $('hero').hidden = mode !== 'overview' || !!scenicFocus;
+  // Render the introduction only in the actual home view. It is not a one-shot
+  // dismissal: a project visit, the portal or a ride must not disable Reset view.
+  syncHomeIntro();
   $('project-card').hidden = mode !== 'journey' || moving;
+  placeProjectLanguage872?.();
   // Only the way back from a free look remains of the old walking controls.
   $('walk-controls').hidden =
     !['journey', 'portal'].includes(mode) || dialog.open || zone !== 'main' || moving || !freeLook;
@@ -2280,6 +3231,7 @@ function updateMode() {
         : labels.moving + (projects[selected] ? ' · ' + projects[selected].name : '');
   $('portal-go').disabled = portalApproaching || !!portalTransit;
   $('journey-label').textContent = labels.route;
+  $('journey-label-short').textContent = labels.projects;
   $('journey-count').textContent =
     (mode === 'overview' ? '' : String(selected + 1) + ' / ') + projects.length;
   const previousName = projects.length
@@ -2298,10 +3250,10 @@ function updateMode() {
   $('portal-go').disabled ||= !projects.length && !portalToOverview;
   $('start').disabled = !!relayout;
   $('garden-empty').hidden = !!projects.length || mode !== 'overview' || !!relayout;
-  $('hero').hidden ||= !projects.length;
   updateFilteredOut();
+  settlePhotoFocus();
 }
-function updateProject(index) {
+function updateProject(index, closedOverview86 = false) {
   if (!projects.length) {
     selected = 0;
     $('route-dots').replaceChildren();
@@ -2318,11 +3270,11 @@ function updateProject(index) {
     glasshouse: labels.greenhouse
   }[world.houseStyle?.(selected)];
   $('project-count').textContent = (house || labels.station) + ' ' + String(selected + 1);
-  $('project-icon').replaceWith(Object.assign(projectIcon(project), { id: 'project-icon' }));
-  world.focusProject(selected);
+  singleMark872('project-icon',project);
+  world.focusProject(mode==='journey' ? selected : -1);
   $('project-symbol').textContent = '';
   $('project-name').textContent = project.name;
-  fitLongName($('project-name'));
+  fitLongName($('project-name'), closedOverview86);
   $('project-description').textContent = project.description;
   $('project-date').textContent = project.createdLabel;
   $('project-link').href = project.href;
@@ -2342,6 +3294,7 @@ function updateProject(index) {
     button.setAttribute('aria-current', i === selected && mode !== 'overview' ? 'step' : 'false');
   });
   updateMode();
+  keepDotInView();
 }
 function writeHash(kind, index, replace = false) {
   const hash =
@@ -2360,6 +3313,7 @@ function writeHash(kind, index, replace = false) {
     '',
     location.pathname + location.search + hash
   );
+  window.gardenLocale?.mirror();
 }
 function readHash() {
   if (location.hash === '#teaser') return { kind: 'teaser' };
@@ -2406,8 +3360,9 @@ function goTo(
 ) {
   if (rejectRemoteDockNavigation()) return;
   if (!projects.length || relayout || filteredOut) return;
+  const outside872 = !!portalTransit || !!ride;
   if (
-    moving &&
+    !outside872 && moving &&
     mode === 'journey' &&
     zone === 'main' &&
     !freeLook &&
@@ -2427,11 +3382,12 @@ function goTo(
   const returnFrom =
     animation?.returningFrom ||
     (['description', 'comments'].includes(zone) ? { index: selected, zone } : null);
-  const wasJourney = mode === 'journey' && (!animation || !!returnFrom || animation.turnOnly);
+  const wasJourney = !outside872 && mode === 'journey' && (!animation || !!returnFrom || animation.turnOnly);
   animation = null;
   zone = 'main';
   galleryImage = 0;
   commentToken++;
+  commentAbort?.abort();
   index = wrapped(index, projects.length);
   if (historyWrite) writeHash('project', index);
   if (dialog.open) dialog.close();
@@ -2454,6 +3410,7 @@ function goTo(
   if (instant || reduced) {
     animation = null;
     current = target;
+    updateCameraProjection(true);
     const pose = stationPose(current);
     camera.position.copy(pose.position);
     look.copy(pose.look);
@@ -2596,8 +3553,8 @@ function updateSection() {
   const project = projects[selected],
     items = galleryItems(project),
     images = items.map(item => (item.kind === 'image' ? item.src : item.video.poster || project.image)),
-    item = items[wrapped(galleryImage, items.length)];
-  galleryImage = wrapped(galleryImage, images.length);
+    item = items.length ? items[wrapped(galleryImage, items.length)] : null;
+  galleryImage = images.length ? wrapped(galleryImage, images.length) : 0;
   app.dataset.area = zone;
   // A greenhouse has three tabs: Gallery (its exhibits; a picture opens large), Description and Comments.
   const greenhouse = !!world.isGreenhouse?.(selected);
@@ -2613,23 +3570,24 @@ function updateSection() {
   // on a phone the card's × does (garden-ui-panels.css hides the other one per layout).
   $('detail-close').hidden = zone === 'main';
   closeProjectSwitch(false);
-  $('gallery-counter').textContent = galleryImage + 1 + ' / ' + images.length;
+  $('gallery-counter').textContent = images.length ? galleryImage + 1 + ' / ' + images.length : '0 / 0';
   // The viewer's own heading (garden-project.css): whose pictures these are.
   $('media-title').textContent = project.name;
-  renderGalleryDots(items);
-  $('gallery-original').href = images[galleryImage];
-  $('gallery-previous').disabled = $('gallery-next').disabled = images.length <= 1;
-  const image = $('gallery-image');
-  if (image.getAttribute('src') !== images[galleryImage]) {
-    image.src = images[galleryImage];
-    animateSurface(image);
+  // Only allocate thumbnails and fetch gallery media when the viewer opens.
+  if (zone === 'gallery') {
+    renderGalleryDots(items);
+    const source = images[galleryImage] || '';
+    for (const anchor of [$('gallery-original'), $('image-original')]) {
+      if (source) anchor.href = source;
+      else anchor.removeAttribute('href');
+    }
+    $('gallery-previous').disabled = $('gallery-next').disabled = images.length <= 1;
+    const image = $('gallery-image'), caption = labels.galleryCount + ' ' + (galleryImage + 1);
+    if (projectPhoto(image, project, source, caption, data.locale === 'ru')) animateSurface(image);
+    projectPhoto($('image-full'), project, source, caption, data.locale === 'ru');
+    $('gallery-expand').hidden = item?.kind === 'video';
+    $('gallery-original').hidden = item?.kind === 'video' || !source;
   }
-  image.alt = labels.galleryCount + ' ' + (galleryImage + 1);
-  $('image-full').src = images[galleryImage];
-  $('image-full').alt = image.alt;
-  $('image-original').href = images[galleryImage];
-  $('gallery-expand').hidden = item?.kind === 'video';
-  $('gallery-original').hidden = item?.kind === 'video';
   updateGalleryVideo(item);
   $('media-viewer').hidden = zone !== 'gallery' || moving || mode !== 'journey';
   $('input-hint').textContent =
@@ -2644,6 +3602,7 @@ function updateSection() {
 }
 // The section tabs: which one is pressed, and a greenhouse's own set (its Gallery is the main tab).
 function updateZoneTabs(greenhouse) {
+  galleryTabs872(greenhouse);
   document.querySelectorAll('[data-zone]').forEach(button =>
     button.setAttribute(
       'aria-pressed',
@@ -2663,30 +3622,41 @@ function updateZoneTabs(greenhouse) {
 // The viewer's thumbnail strip: a button per picture or video (a poster thumbnail, ▶ on videos), the open one
 // marked and scrolled into view.
 function renderGalleryDots(items) {
-  const dots = $('gallery-dots');
+  if (!document.getElementById('gallery-style872')) {
+    const style = document.createElement('style');
+    style.id = 'gallery-style872';
+    style.textContent = "#garden-app #media-viewer .service872{display:inline-flex;flex:none;width:20px;height:20px;align-items:center;justify-content:center;font-style:normal;pointer-events:none}#garden-app #media-viewer .service872 svg{width:100%;height:100%;stroke:none}#garden-app #media-viewer .video-open .service872 svg{stroke:currentColor;fill:none}#garden-app #media-viewer #gallery-dots button[data-kind=video]::after{content:none}#garden-app #media-viewer #gallery-dots .marks872{display:flex;align-items:center;justify-content:center;gap:2px;position:absolute;inset:0;margin:auto;width:max-content;height:max-content;max-width:100%;border-radius:8px;color:white;background:#100f20e0;padding:3px;pointer-events:none}#garden-app #media-viewer #gallery-dots .service872{flex-shrink:1;min-width:0}#garden-app #media-viewer #gallery-dots button[data-kind=video] img:not([data-garden-mark=icon]){visibility:hidden}#garden-app #media-viewer #gallery-video{grid-template-rows:minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0;min-height:0;container:clip872 / inline-size}#garden-app #gallery-video .video-stage:not(.is-fullscreen):not(:fullscreen){max-height:min(100%,var(--media-room,56svh))}#garden-app #gallery-video .video-stage>img[hidden],#garden-app #media-viewer #gallery-video a[hidden]{display:none}#garden-app #gallery-video .video-start{padding:10px 16px;max-width:calc(100% - 108px);border-radius:18px;line-height:1.3;white-space:normal}#garden-app #media-viewer .video-start .service872{width:32px;height:32px}#garden-app #gallery-video .video-start .video-caption{flex-direction:column;gap:3px;align-items:flex-start;white-space:normal;text-align:start;line-height:1.25;font-size:13px}#garden-app #gallery-video .video-start strong{font-size:14px;color:#fff;font-weight:650}#garden-app #gallery-video .video-stage>.video-caption{max-width:calc(100% - 108px);flex-direction:column;justify-content:center;padding:6px 12px;gap:3px}#garden-app #gallery-video .video-toolbar{gap:6px;padding:4px;min-width:0}#garden-app #gallery-video .video-providers button,#garden-app #gallery-video a.video-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding-inline:10px}#garden-app #gallery-video .video-full{width:44px;height:44px;flex:none}#garden-app #gallery-video .video-providers button[aria-pressed=true]{background:#ecdef6;color:#24192b}@container clip872 (max-width:510px){#garden-app #gallery-video .video-toolbar{gap:3px;flex-wrap:nowrap;padding:3px}#garden-app #gallery-video .video-providers{padding:2px;gap:2px}#garden-app #gallery-video .video-providers button{min-width:48px;padding-inline:4px;flex-direction:column;gap:1px;font-size:11px;line-height:1.15}#garden-app #gallery-video .video-providers+a.video-open{width:44px;min-width:44px;padding:0}#garden-app #gallery-video .video-providers+a.video-open span{display:none}#garden-app #gallery-video .video-start{padding:8px;gap:6px}#garden-app #media-viewer .video-start .service872{width:24px;height:24px}#garden-app #gallery-video .video-start .video-caption{font-size:12px}#garden-app #gallery-video .video-start strong{font-size:12px}}";
+    document.head.append(style);
+  }
+  const dots = $('gallery-dots'),owner=projects[selected];
+  const key=JSON.stringify([owner.id,owner.createdAt,owner.updatedAt,data.locale,items]);
+  if(dots.galleryKey872===key && dots.childElementCount===items.length){
+    items.forEach((entry,i)=>{
+      const button=dots.children[i];
+      const current=String(i===galleryImage);if(button.getAttribute('aria-current')!==current)button.setAttribute('aria-current',current);
+      const failed=button.querySelector('img[data-garden-mark="fallback"]');
+      if(!failed)return;
+      const source=entry.kind==='image'?entry.src:entry.video.poster,mark=thumb872(owner,source);
+      if(source&&!keepMark872(failed,mark))failed.replaceWith(projectIcon(mark));
+    });
+  }else{
   dots.replaceChildren();
   items.forEach((entry, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute(
       'aria-label',
-      (entry.kind === 'video' ? labels.video : labels.galleryCount) +
-        ' ' +
-        (entry.kind === 'video' ? entry.index + 1 : i + 1)
+      entry.kind === 'video' ? galleryClipLabel872(entry.index) : labels.galleryCount+' '+(i+1)
     );
     b.title = b.getAttribute('aria-label');
     b.setAttribute('aria-current', String(i === galleryImage));
     b.dataset.kind = entry.kind;
     if (entry.kind === 'image' || entry.video.poster) {
-      const thumb = document.createElement('img');
-      thumb.alt = '';
-      thumb.src = entry.kind === 'image' ? entry.src : entry.video.poster;
-      b.append(thumb);
+      const source = entry.kind === 'image' ? entry.src : entry.video.poster;
+      b.append(projectIcon(thumb872(owner,source)));
     }
     if (entry.kind === 'video') {
-      const mark = document.createElement('span');
-      mark.textContent = '▶';
-      b.append(mark);
+      galleryTile872(b, entry.video);
     }
     b.addEventListener('click', () => {
       galleryImage = i;
@@ -2695,8 +3665,9 @@ function renderGalleryDots(items) {
     });
     dots.append(b);
   });
-  // The strip is rebuilt on every change and would start again from its left end, leaving the open item (from
-  // the fifth on a phone) out of sight: scroll it to the middle once the viewer is laid out.
+    dots.galleryKey872=key;
+  }
+  // Scroll the current thumb after layout even if no buttons were rebuilt.
   requestAnimationFrame(() => {
     const current = dots.children[galleryImage];
     if (!current || dots.scrollWidth <= dots.clientWidth) return;
@@ -2713,9 +3684,9 @@ function updateZoneScreen(project, item, images) {
       zone,
       project.name +
         ' · ' +
-        (item.kind === 'video'
+        (item?.kind === 'video'
           ? labels.video + ' ' + (item.index + 1)
-          : galleryImage + 1 + ' / ' + images.length),
+          : images.length ? galleryImage + 1 + ' / ' + images.length : '0 / 0'),
       '',
       images[galleryImage]
     );
@@ -2954,6 +3925,9 @@ function flyComment(text, from, arrived) {
     );
 }
 async function loadComments(index) {
+  commentAbort?.abort();
+  const controller = commentAbort = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9500);
   const token = ++commentToken,
     project = projects[index];
   $('comments-list').textContent = labels.commentLoading;
@@ -2963,21 +3937,26 @@ async function loadComments(index) {
     if (!comments) {
       const response = await fetch(API + '/api/comment/list', {
         method: 'POST',
+        signal: controller.signal,
+        credentials: remoteCatalog ? 'omit' : 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ page: project.id })
       });
       if (!response.ok) throw new Error('Comments ' + response.status);
       comments = parseComments(await response.json());
+      if (token !== commentToken || controller.signal.aborted || pageSuspended || alive.disposed) return;
       commentsCache.set(project.id, comments);
     }
     if (token !== commentToken || zone !== 'comments' || index !== selected) return;
     renderComments(index, comments);
   } catch (error) {
-    if (token === commentToken) {
+    if (token === commentToken && !pageSuspended && !alive.disposed) {
       $('comments-list').textContent = labels.commentFailed;
       world.setZoneContent(index, 'comments', labels.zoneComments, labels.commentFailed);
     }
-    console.warn(error);
+  } finally {
+    clearTimeout(timer);
+    if (commentAbort === controller) commentAbort = null;
   }
 }
 function showOverview(historyWrite = true, instant = false) {
@@ -2990,11 +3969,13 @@ function showOverview(historyWrite = true, instant = false) {
   if ((scenicFocus?.remoteDock || scenicFocus?.remoteHold) && world.skyIsland?.tour?.remote)
     return returnRemoteTourToOverview();
   resetSkyRideActors();
+  if (instant && mode==='overview' && !scenicFocus) updateCameraProjection(true);
   // Already looking round the overview: Overview (or Escape) eases back to the default view instead.
   if (mode === 'overview' && !scenicFocus && !animation && !portalTransit && !ride) {
     if (historyWrite) writeHash('overview');
     resetOrbit(orbitView, reduced);
     app.classList.remove('is-exploring');
+    syncHomeIntro();
     calmCamera();
     if (reduced) overviewFrame();
     requestRender();
@@ -3020,6 +4001,7 @@ function showOverview(historyWrite = true, instant = false) {
     camera.position.copy(pose.position);
     look.copy(pose.look);
     requestRender();
+    updateCameraProjection(true);
   } else fly(pose, 1400);
 }
 function updateTeaserCue() {
@@ -3071,7 +4053,7 @@ function inspectTeaser(historyWrite = true, instant = false) {
   freeLook = false;
   scenicFocus = world.teaser;
   resetOrbit(orbitView, true);
-  app.classList.add('is-exploring');
+  beginExploration873();
   if (historyWrite) writeHash('teaser');
   moving = !instant && !reduced;
   updateMode();
@@ -3086,6 +4068,7 @@ function inspectTeaser(historyWrite = true, instant = false) {
     camera.position.copy(pose.position);
     look.copy(pose.look);
     done();
+    updateCameraProjection(true);
   } else fly(pose, 1450, done);
 }
 let portalPreviewAnimation;
@@ -3142,11 +4125,11 @@ function previewSlot(slot) {
   world?.setPortalPreview?.(null);
   showPortalChoice(labels.overview, '#bcd4ff', changed);
 }
-function preview(index) {
+function preview(index, closedOverview86 = false) {
   if (!projects.length) {
     portalSelection = 0;
     portalToOverview = false;
-    portalStrip?.sync();
+    portalStrip?.sync(false, closedOverview86);
     $('portal-preview-name').textContent = labels.emptyTitle;
     $('portal-preview-description').textContent = labels.emptyBody;
     $('portal-preview-date').textContent = '';
@@ -3159,13 +4142,11 @@ function preview(index) {
   portalSelection = index;
   portalToOverview = false;
   const project = projects[index];
-  portalStrip?.sync();
+  portalStrip?.sync(false, closedOverview86);
   $('portal-preview-symbol').textContent = '';
-  const previewImage = $('portal-preview-image');
-  previewImage.src = project.image || project.ico;
-  previewImage.alt = project.name;
+  singleMark872('portal-preview-image',project,true);
   $('portal-preview-name').textContent = project.name;
-  fitLongName($('portal-preview-name'));
+  fitLongName($('portal-preview-name'), closedOverview86);
   $('portal-preview-description').textContent = project.description;
   $('portal-preview-date').textContent = labels.created + ' · ' + project.createdLabel;
   $('portal-go').disabled = portalApproaching;
@@ -3220,7 +4201,7 @@ function openPortal(historyWrite = true, instant = false) {
   if (relayout || !projects.length) return;
   const fromZone = zone,
     origin = camera.position.clone(),
-    fromLook = look.clone(),
+    fromLook = (freeLook || travelLook.yaw || travelLook.pitch) ? camera.position.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()),8) : look.clone(),
     destination = routeIndex(0),
     pose = portalPose(),
     points = [origin];
@@ -3234,8 +4215,7 @@ function openPortal(historyWrite = true, instant = false) {
   const count = Math.max(1, Math.ceil(Math.abs(destination - current) * 80));
   for (let i = 1; i <= count; i++)
     points.push(vec(world.route.point(current + ((destination - current) * i) / count, 0, 3.3)));
-  const length = Math.hypot(world.route.anchors[0].x, world.route.anchors[0].z);
-  for (let i = 1; i <= 64; i++) points.push(vec(world.route.spoke(1 - ((1 - 6.3 / length) * i) / 64, 3.3)));
+  points.push(pose.position.clone());
   const curve = new THREE.CurvePath();
   for (let i = 1; i < points.length; i++) curve.add(new THREE.LineCurve3(points[i - 1], points[i]));
   resetTransit();
@@ -3264,6 +4244,7 @@ function openPortal(historyWrite = true, instant = false) {
   if (instant || reduced) {
     animation = null;
     done();
+    updateCameraProjection(true);
   } else
     animation = {
       curve,
@@ -3457,6 +4438,7 @@ function setSeason(value) {
   if (value === 'auto') url.searchParams.delete('season');
   else url.searchParams.set('season', value);
   history.replaceState(history.state, '', url);
+  if (!qaLevel) mirrorChoice871('season',url.searchParams.get('season'));
   if (!reduced && canvas.animate)
     canvas.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
 }
@@ -3539,9 +4521,8 @@ function bindSolarCity() {
   select.addEventListener('change', () => {
     solarCity = SOLAR_CITIES.some(city => city.id === select.value) ? select.value : '';
     savePreference('solar-city', solarCity);
-    $('time').value = 'auto';
-    $('time').dispatchEvent(new Event('change'));
-    $('time').dispatchEvent(new Event('picker-sync'));
+    if (timeMode === 'auto') setLighting();
+    else updateSolarStatus();
   });
   updateSolarStatus();
 }
@@ -3580,7 +4561,7 @@ const NAME_SHRINK = 0.8;
 const nameRows = new Map();
 let nameMeter = null,
   nameWatch = null;
-function fitLongName(heading) {
+function fitLongName(heading, closedOverview86 = false) {
   if (!heading?.parentElement) return;
   nameMeter ??= document.createElement('canvas').getContext('2d');
   nameWatch ??= new ResizeObserver(entries => {
@@ -3594,10 +4575,13 @@ function fitLongName(heading) {
     nameRows.set(heading.parentElement, heading);
     nameWatch.observe(heading.parentElement);
   }
-  heading.fitWidth = Math.round(heading.parentElement.getBoundingClientRect().width);
+  // These two containers have no layout box until opened. Keep observing
+  // the same parent so the first actual size is handled by the original path.
+  const zero86 = closedOverview86 === true && heading.closest('#project-card[hidden],#portal-dialog:not([open])');
+  heading.fitWidth = zero86 ? 0 : Math.round(heading.parentElement.getBoundingClientRect().width);
   heading.classList.remove('long-name');
   heading.style.fontSize = '';
-  const space = heading.clientWidth;
+  const space = zero86 ? 0 : heading.clientWidth;
   if (!space) return;
   const style = getComputedStyle(heading),
     size = parseFloat(style.fontSize);
@@ -3616,15 +4600,16 @@ function sizeCanvas() {
   const ratio = drawRatio(),
     size = renderer.getSize(new THREE.Vector2());
   if (ratio === renderer.getPixelRatio() && size.x === viewport.width && size.y === viewport.height) return;
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(viewport.width, viewport.height, false);
+  renderer.setDrawingBufferSize(viewport.width, viewport.height, ratio);
 }
 function resize() {
+  keepDotInView();
+  placeProjectSwitch();
   if (dialog.open) portalStrip?.sync();
   // A resized canvas is blank until it is drawn again: no break now.
   drawBreakUntil = 0;
   sizeCanvas();
-  adaptive?.reset();
+  resetAdaptiveWindow();
   bloom?.setEnabled(graphics === 'ultra' || (graphics === 'high' && !handheld && !mobile()));
   // FXAA where the canvas has no MSAA, except low, which saves every pass it can.
   bloom?.setSmoothing(!canvasMsaa() && graphics !== 'low');
@@ -3659,6 +4644,7 @@ function resize() {
   requestRender();
 }
 function skip() {
+  if(lens872)updateCameraProjection(true);
   if (ride === 'sky-tour-return') return finishRemoteReturn();
   if (scenicFocus?.remoteDock || scenicFocus?.remoteHold) return returnRemoteTourToOverview();
   if (ride === 'sky-tour') return stopSkyTour();
@@ -3695,7 +4681,91 @@ function skip() {
 }
 // Project videos play inside the gallery viewer: one stage (poster, play, player), one toolbar. The stage is
 // the element that goes full screen (Fullscreen API), so the player keeps the viewer's own frame and Esc.
-let videoProvider = '';
+let videoProvider = '', pavilion872 = null;
+function galleryBrand872(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const u = new URL(raw, globalThis.document?.baseURI);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (host === 'youtu.be' || host === 'youtube.com') return 'YouTube';
+    if (host === 'rutube.ru') return 'RuTube';
+    if (host === 'vk.com' || host === 'vkvideo.ru') return 'VK';
+    return '';
+  } catch { return null; }
+}
+function gallerySources872(video) {
+  return videoProviders
+    .map(([key, provider]) => {
+      const url = video[key], brand = galleryBrand872(url);
+      return { provider, url, brand, embed: brand !== null ? videoEmbed(url) : null };
+    })
+    .filter(option => option.url && option.brand !== null);
+}
+function galleryIcon872(brand) {
+  const icon = document.createElement('i');
+  icon.className = 'service872';
+  icon.setAttribute('aria-hidden', 'true');
+  // Only literal SVG strings. No project text, URLs, embedded image or external sprite.
+  if (brand === 'YouTube')
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="0" y="4" width="24" height="16" rx="5" fill="#f12"/><path d="M10 8.5v7l6-3.5z" fill="white"/></svg>';
+  else if (brand === 'RuTube')
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6" fill="#162137" stroke="#a8b5ce" stroke-width=".6"/><path fill="#fff" fill-rule="evenodd" d="M5.5 6.5H13c5.7 0 6.2 7 1.2 8l4.1 4H14l-4-4H8.7v4H5.5zm3.2 2.8v2.5h4c2.2 0 2.2-2.5 0-2.5z"/><circle cx="19.5" cy="4.5" r="3.2" fill="#ff334a"/></svg>';
+  else if (brand === 'VK')
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6" fill="#0077ff"/><path fill="#fff" d="M3.6 7h3c.3 3.1 1.4 5 3.5 6.3V7H13v3.7c1.8-.2 3.1-1.6 3.8-3.7h3c-.5 2.3-1.9 4.1-3.5 5.1 2.1.8 3.6 2.4 4.3 5h-3.2c-.8-2-2.2-3.1-4.4-3.5v3.5C7 17.1 4.1 12.4 3.6 7Z"/></svg>';
+  else if (brand === 'open')
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H5q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-5M9 15 21 3m-8 0h8v8"/></svg>';
+  else icon.innerHTML = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8z"/></svg>';
+  return icon;
+}
+function projectPoster872(stage,project){
+  const image=$('gallery-image');
+  if(!image||!project.image)return;
+  let target;
+  try{target=new URL(project.image,document.baseURI).href}catch{return}
+  function paint(){
+    if(!stage.isConnected||stage.classList.contains('is-playing')||image.src!==target||
+       image.naturalWidth<16||image.naturalHeight<16)return;
+    const picture=document.createElement('canvas'),credit=document.createElement('small');
+    picture.className='project-cover872';picture.setAttribute('aria-hidden','true');
+    const ratio=Math.min(1,896/image.naturalWidth,640/image.naturalHeight);
+    picture.width=Math.round(image.naturalWidth*ratio);picture.height=Math.round(image.naturalHeight*ratio);
+    const ctx=picture.getContext('2d');
+    if(!ctx)return;
+    try{ctx.drawImage(image,0,0,picture.width,picture.height)}catch{return}
+    credit.className='cover-credit872';
+    credit.textContent=(data.locale==='ru'?'Обложка проекта':'Project cover')+' · '+project.name;
+    stage.prepend(picture);stage.append(credit);
+  }
+  if(image.complete)queueMicrotask(paint);
+  else image.addEventListener('load',paint,{once:true});
+}
+function galleryTile872(button, video) {
+  const names = gallerySources872(video).map(o => o.brand).filter(Boolean);
+  if (names.length) {
+    button.title += ' · ' + names.join(' / ');
+    button.setAttribute('aria-label', button.title);
+  }
+  const group = document.createElement('i');
+  group.className = 'marks872';
+  group.setAttribute('aria-hidden', 'true');
+  for (const name of names.length ? names : ['']) group.append(galleryIcon872(name));
+  button.append(group);
+}
+function galleryTabs872(greenhouse) {
+  const main = document.querySelector('[data-zone=main]');
+  const mark = main.querySelector('svg');
+  if (greenhouse && !pavilion872) {
+    const gallery = document.querySelector('[data-zone=gallery] svg');
+    if (mark && gallery) {
+      pavilion872 = mark;
+      mark.replaceWith(gallery.cloneNode(true));
+    }
+  } else if (!greenhouse && pavilion872 && mark) {
+    mark.replaceWith(pavilion872);
+    pavilion872 = null;
+  }
+}
 const videoProviders = [
   ['youtube', 'YouTube'],
   ['rutube', 'Rutube'],
@@ -3715,21 +4785,25 @@ function updateGalleryVideo(item) {
   host.hidden = item?.kind !== 'video' || zone !== 'gallery';
   if (host.hidden) return;
   const video = item.video,
-    total = (projects[selected].videos || []).length,
-    name = labels.video + ' ' + (item.index + 1) + (total > 1 ? ' / ' + total : '');
-  const options = videoProviders
-    .map(([key, provider]) => ({ provider, url: video[key], embed: video[key] && videoEmbed(video[key]) }))
-    .filter(option => option.url);
+    name = galleryClipLabel872(item.index);
+  const options = gallerySources872(video);
   const playable = options.filter(option => option.embed);
   let active = playable.find(option => option.provider === videoProvider) || playable[0] || null;
   const stage = document.createElement('div');
   stage.className = 'video-stage';
   if (video.poster) {
     const poster = document.createElement('img');
-    poster.src = video.poster;
     poster.alt = '';
+    poster.hidden = true;
+    poster.decoding = 'async';
+    poster.onload = () => {
+      if (poster.naturalWidth > 1 && poster.naturalHeight > 1) poster.hidden = false;
+      else poster.remove();
+    };
+    poster.onerror = () => poster.remove();
     stage.append(poster);
-  }
+    poster.src = video.poster;
+  } else if(playable.length) projectPoster872(stage,projects[selected]);
   const bar = document.createElement('div');
   bar.className = 'video-toolbar';
   const link = document.createElement('a');
@@ -3744,8 +4818,11 @@ function updateGalleryVideo(item) {
       return;
     }
     link.href = option.url;
-    link.textContent = labels.open + ' ' + option.provider;
-    link.title = labels.videoFallback + ': ' + option.provider;
+    const label = document.createElement('span');
+    label.textContent = labels.open + ' ' + (option.brand || labels.videoRecord);
+    link.title = labels.videoFallback + ': ' + (option.brand || labels.videoRecord);
+    link.setAttribute('aria-label', label.textContent + ' · ' + labels.videoFallback);
+    link.replaceChildren(galleryIcon872('open'), label);
   };
   const choices = [];
   const play = option => {
@@ -3753,7 +4830,7 @@ function updateGalleryVideo(item) {
     videoProvider = option.provider;
     stage.querySelector('iframe')?.remove();
     const frame = document.createElement('iframe');
-    frame.title = projects[selected].name + ' · ' + name + ' · ' + option.provider;
+    frame.title = projects[selected].name + ' · ' + name + ' · ' + (option.brand || labels.videoRecord);
     frame.src = option.embed;
     frame.allow = 'fullscreen; autoplay; picture-in-picture; encrypted-media; clipboard-write';
     frame.allowFullscreen = true;
@@ -3771,12 +4848,17 @@ function updateGalleryVideo(item) {
     const start = document.createElement('button');
     start.type = 'button';
     start.className = 'video-start';
-    start.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
-    start.append(caption);
+    const action = document.createElement('strong');
+    action.textContent = (data.locale==='ru'?'Смотреть на ':'Watch on ')+(active.brand||labels.videoRecord);
+    caption.append(action);
+    start.setAttribute('aria-label', name + ' · ' + action.textContent);
+    start.append(galleryIcon872(active.brand), caption);
     start.addEventListener('click', () => play(active));
     stage.append(start);
-  } else stage.append(caption);
+  } else {
+    if (options[0]?.brand) caption.append(galleryIcon872(options[0].brand), options[0].brand);
+    stage.append(caption);
+  }
   const exit = document.createElement('button');
   exit.type = 'button';
   exit.className = 'video-exit';
@@ -3793,7 +4875,10 @@ function updateGalleryVideo(item) {
     for (const option of playable) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = option.provider;
+      const service = option.brand || labels.videoRecord;
+      button.append(galleryIcon872(option.brand), service);
+      button.title = labels.play + ' · ' + service;
+      button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', String(option === active));
       button.addEventListener('click', () => play(option));
       choices.push([button, option]);
@@ -3880,8 +4965,11 @@ function bindHeaderEvents() {
   const journeyBar = /** @type {HTMLElement | null} */ (document.querySelector('.journey-bar'));
   if (journeyBar && typeof ResizeObserver === 'function')
     new ResizeObserver(() => {
-      if (journeyBar.offsetHeight)
-        app.style.setProperty('--journey-bar-top', app.offsetHeight - journeyBar.offsetTop + 'px');
+      if (journeyBar.offsetHeight) {
+        const edge = app.offsetHeight - journeyBar.offsetTop;
+        portalStrip?.finishBootSheet86();
+        app.style.setProperty('--journey-bar-top', edge + 'px');
+      }
     }).observe(journeyBar);
   // A project chooser is modeless. Global actions dismiss it without stealing focus.
   document.addEventListener('click', dismissPortalForGlobalAction, true);
@@ -3897,7 +4985,7 @@ function bindHeaderEvents() {
     onFire: () => travelPortal(portalToOverview ? 'overview' : 'project'),
     isReduced: () => reduced,
     // A low wide screen has the phone's row of sigils too (garden-ui-panels.css).
-    isCompact: () => mobile() || viewport.height <= 359,
+    isCompact: () => mobile() || viewport.height <= 664,
     win: window
   });
   for (const link of document.querySelectorAll('a[target="_blank"],.garden-footer a,.site-version-link'))
@@ -3978,6 +5066,7 @@ function bindGalleryEvents() {
     }
     expandImage();
   });
+  keepModalFocus($('image-dialog'));
   $('image-close').addEventListener('click', collapseImage);
   $('image-dialog').addEventListener('cancel', event => {
     event.preventDefault();
@@ -4005,8 +5094,37 @@ function bindSoundEvents() {
     labels,
     musicInput: $('sound-music'),
     natureInput: $('sound-nature'),
+    fireworkOptions: {
+      active: !!occasion,
+      input: $('holiday-volume'),
+      report(state, percent) {
+        const output = $('holiday-percent'), hint = $('holiday-sound-status');
+        if (!output || !hint) return;
+        const ru = data.locale === 'ru';
+        const text = {
+          unsupported: ru ? 'Звук недоступен в этом браузере.' : 'Audio unavailable in this browser.',
+          off: ru ? 'Для салюта включите звук и «Природа и эффекты».' : 'Enable sound and “Nature and effects” to hear fireworks.',
+          idle: ru ? 'Громкость для праздников с салютом.' : 'For celebrations with fireworks.',
+          paused: ru ? 'Звук на паузе.' : 'Audio paused.',
+          muted: ru ? 'Салют без звука.' : 'Fireworks muted.',
+          waiting: ru ? 'Коснитесь сада, чтобы включить звук.' : 'Tap the garden to enable sound.',
+          loading: ru ? 'Загружается звук салюта…' : 'Loading firework sounds…',
+          error: ru ? 'Нет записи. Нажмите «Повторить» для новой попытки.' : 'Audio unavailable. Select Replay to try again.',
+          ready: ru ? 'Звук сопровождает взлёт и разрыв ракет.' : 'Sound follows each launch and burst.'
+        };
+        output.textContent = percent + '%';
+        if (hint.dataset.state !== state) {
+          hint.dataset.state = state;
+          hint.textContent = text[state] || '';
+        }
+      }
+    },
     natureContext: readNatureView
   }));
+  if (!music && $('holiday-volume') && $('holiday-sound-status')) {
+    $('holiday-volume').disabled = true;
+    $('holiday-sound-status').textContent = data.locale === 'ru' ? 'Звук недоступен.' : 'Audio unavailable.';
+  }
   // An embedded video brings its own sound, so the music waits while a player frame is on the page.
   if (music) {
     const players = [$('gallery-video')],
@@ -4091,6 +5209,7 @@ function bindSettingsEvents() {
     if (reduced) skip();
     app.classList.toggle('reduce-motion', reduced);
     fireworks?.setReduced(reduced);
+    updateQuality();
     requestRender();
   });
   bindGraphicsQuality();
@@ -4103,13 +5222,42 @@ function bindSettingsEvents() {
     if (timeMode === 'auto') url.searchParams.delete('time');
     else url.searchParams.set('time', timeMode);
     history.replaceState(history.state, '', url);
+    if (!qaLevel) mirrorChoice871('time',url.searchParams.get('time'));
     setLighting();
   });
 }
 // Settings → graphics: the four levels (each with its hint and the recommended one), and automatic quality.
 function bindGraphicsQuality() {
   const graphicsLabel = g => labels['graphics' + g[0].toUpperCase() + g.slice(1)];
+  const syncUrl = (key, value) => {
+    const url = new URL(location.href);
+    if (!url.searchParams.has(key)) return;
+    url.searchParams.set(key, value);
+    history.replaceState(history.state, '', url);
+    if (!qaLevel) mirrorChoice871(key,value);
+  };
+  const resetScale = () => {
+    adaptiveScale = adaptive?.restore() ?? 1;
+    adaptivePending = null;
+    adaptiveFrom = performance.now() + 1500;
+    resetLowTarget();
+  };
+  let preferAuto = safePreference('auto-quality') !== 'false';
   const syncGraphics = () => {
+    const ultra = graphics === 'ultra' && mobileScreen;
+    const fixed = ultra && fullUltra;
+    autoQuality = preferAuto && !fixed;
+    $('auto-quality').checked = autoQuality;
+    $('auto-quality').parentElement.hidden = fixed;
+    $('adaptive-hint').hidden = fixed;
+    $('full-ultra').parentElement.hidden = !ultra;
+    $('full-ultra').checked = fullUltra;
+    $('full-hint').hidden = !ultra;
+    $('low-fps').parentElement.hidden = false;
+    $('low-fps').checked = followDisplay || (economy && fastLowEnabled);
+    $('low-fps-hint').hidden = false;
+    $('show-fps').checked = !!perfHud;
+    $('graphics-reload').hidden = levelMsaa(graphics) === canvasMsaa();
     $('graphics-quality').style.setProperty('--segment-index', GRAPHICS.indexOf(graphics));
     GRAPHICS.forEach(g => $('graphics-' + g).setAttribute('aria-pressed', String(g === graphics)));
     $('graphics-hint').textContent =
@@ -4127,6 +5275,7 @@ function bindGraphicsQuality() {
       skyLife?.setEconomy(economy);
       fireworks?.setEconomy(mobile() || economy);
       world.visitor?.setEconomy?.(economy);
+      resetScale();
       syncGraphics();
       updateQuality();
       resize();
@@ -4134,31 +5283,72 @@ function bindGraphicsQuality() {
   });
   syncGraphics();
   $('auto-quality').addEventListener('change', () => {
-    autoQuality = $('auto-quality').matches(':checked');
-    savePreference('auto-quality', autoQuality);
-    // Switched off: back to the full resolution at the next frame.
-    if (!autoQuality && adaptive && (adaptiveScale < 1 || adaptivePending !== null))
-      adaptivePending = adaptive.restore();
-    adaptive?.reset();
+    preferAuto = $('auto-quality').checked;
+    savePreference('auto-quality', preferAuto);
+    resetScale();
+    syncGraphics();
     updateQuality();
+    resize();
+  });
+  $('low-fps').addEventListener('change', () => {
+    followDisplay=$('low-fps').checked;
+    fastLowEnabled=false;
+    const value=followDisplay?'display':'default';
+    savePreference('motion-rate',value);
+    savePreference('low-fps','off');
+    syncUrl('motionRate',value);
+    syncUrl('lowFps','off');
+    resetLowTarget();
+    if(economy){resetScale();resize()}
+    updateQuality();
+    requestRender();
+  });
+  $('full-ultra').addEventListener('change', () => {
+    fullUltra = $('full-ultra').checked;
+    mobileUltraTuning = mobileScreen && !fullUltra;
+    savePreference('full-ultra', fullUltra);
+    syncUrl('mobileUltra', fullUltra ? 'off' : 'on');
+    resetScale();
+    syncGraphics();
+    updateQuality();
+    resize();
+  });
+  $('graphics-reload').addEventListener('click', () => location.reload());
+  $('show-fps').addEventListener('change', () => {
+    perfHud?.dispose();
+    perfHud = $('show-fps').checked ? createPerfHud(document) : null;
+    syncUrl('perf', perfHud ? '1' : '0');
     requestRender();
   });
   updateQuality();
 }
 // Settings → language: a page of its own where the site has one, else the server switches the locale and the
 // page reloads (held back while a remote dock transition runs; the choice is restored if it fails).
+function restoreChoice872(){
+  const select = $('language');
+  const bridge = window.gardenLocale;
+  select.value=bridge?.choice || data.locale;
+  if(bridge?.label)select.setAttribute('aria-label',bridge.label);
+  languageChangePending=false;
+  select.disabled=false;
+  select.dispatchEvent(new Event('picker-sync'));
+}
 function bindLanguageChoice() {
+  restoreChoice872();
   $('language').addEventListener('change', async () => {
     const select = $('language');
     if (rejectRemoteDockNavigation()) {
-      select.value = data.locale;
-      select.dispatchEvent(new Event('picker-sync'));
+      restoreChoice872();
       return;
     }
     if (languageChangePending) return;
     languageChangePending = true;
     select.disabled = true;
     try {
+      if(data.localePages&&window.gardenLocale){
+        if(!window.gardenLocale.apply(select.value))restoreChoice872();
+        return;
+      }
       const page = data.localePages?.[select.value];
       if (page) {
         location.href = page + location.hash;
@@ -4179,11 +5369,8 @@ function bindLanguageChoice() {
       history.replaceState(history.state, '', url);
       location.reload();
     } catch (error) {
-      console.error(error);
-      languageChangePending = false;
-      select.disabled = false;
-      select.value = data.locale;
-      select.dispatchEvent(new Event('picker-sync'));
+      restoreChoice872();
+      showNotice(data.locale==='ru'?'Не удалось переключить язык. Повторите выбор.':'Could not change the language. Try again.');
     }
   });
 }
@@ -4205,7 +5392,11 @@ function bindWindowEvents() {
       rejectRemoteDockNavigation();
       return;
     }
-    if (announcements?.handlePopstate()) return;
+    dismissExpandedPhoto();
+    if (announcements?.handlePopstate()) {
+      pendingPhotoFocus = false;
+      return;
+    }
     const params = new URLSearchParams(location.search),
       nextSeason = readSeason(),
       rawTime = params.get('time') || 'auto',
@@ -4250,11 +5441,11 @@ function bindWindowEvents() {
     ) {
       galleryImage = hash.image;
       updateSection();
+      settlePhotoFocus();
       requestRender();
       return;
     }
     // Browser Back can arrive before the portal trip completes. Cancel it before restoring the hash.
-    if (portalTransit) resetTransit();
     applyHash(hash);
   });
 }
@@ -4264,6 +5455,8 @@ function bindKeyboard() {
   function onKey(event) {
     // Keys sent to the window itself (no focused element) are treated as sent to the page body.
     const target = typeof event.target?.closest === 'function' ? event.target : document.body;
+    // Native dialogs own Escape even during a flight or an open modeless portal.
+    if ((event.key === 'Escape' && event.repeat) || $('banners-dialog').open || $('image-dialog').open) return;
     // Escape ends the balloon tour or skips to a ride's end; every other key waits for the ride.
     if (ride === 'sky-tour' && event.key === 'Escape') return stopSkyTour();
     if (ride && event.key === 'Escape') return skip();
@@ -4281,7 +5474,7 @@ function bindKeyboard() {
       }
       return;
     }
-    if ($('banners-dialog').open || $('image-dialog').open || target.matches('select,input,textarea')) return;
+    if (target.matches('select,input,textarea')) return;
     if (hiddenInterfaceKey(event, target) || overviewKey(event)) return;
     if (mode === 'journey' && zone === 'gallery' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
@@ -4431,7 +5624,10 @@ function bindPointer() {
   };
   const release = (time = 0) => {
     orbitHold(orbitView, false, time);
+    // A quiet Low frame may already be asleep. Wake the original inertia on release.
+    const resume = travelLook.holding || orbitView.spin.yaw || orbitView.spin.pitch;
     travelLook.holding = false;
+    if (resume) requestRender();
   };
   canvas.addEventListener('pointerdown', startGesture);
   canvas.addEventListener('pointermove', moveGesture);
@@ -4571,11 +5767,25 @@ function bindPageLifecycle() {
     suspendRuntime();
     $('loader').hidden = false;
     $('load-message').textContent = labels.loading;
+    clearTimeout(restoreDeadline);
+    const check = () => {
+      if (alive.disposed || !contextLost) return;
+      if (document.hidden) restoreDeadline = setTimeout(check, 12000);
+      else fallback(new Error('WebGL context could not be restored'));
+    };
+    restoreDeadline = setTimeout(check, 12000);
   });
   canvas.addEventListener('webglcontextrestored', () => {
+    clearTimeout(restoreDeadline);
     if (alive.disposed) return;
     contextLost = false;
     renderer.gardenFrameProbe?.restored();
+    // An object left over from the lost context is not a valid sampler.
+    // The old context has already released the texture. Disposing it now
+    // would delete stale GL names in the restored context.
+    if (world.key?.shadow?.map) world.key.shadow.map = null;
+    ultraEffects.invalidate();
+    ultraEffects.applyTo(world);
     $('loader').hidden = true;
     resumeRuntime();
   });
@@ -4673,7 +5883,7 @@ function standOnTerrace(terrace) {
     terrace
   };
   resetOrbit(orbitView, true);
-  app.classList.add('is-exploring');
+  beginExploration873();
   moving = false;
   updateMode();
   requestRender();
@@ -4912,6 +6122,7 @@ function rideSkyTour() {
   if (!tour.remote && !scenicFocus?.terrace) return rideSkyLift();
   resetTransit();
   ride = 'sky-tour';
+  syncHomeIntro();
   // A free look left over from a project zone would fight the flight's own look.
   freeLook = false;
   hidePreferences();
@@ -4984,23 +6195,17 @@ function rideSkyTour() {
 }
 function flySkyTour() {
   const sky = world.skyIsland;
-  updateCameraProjection();
-  const lens = camera.fov;
   let last = 0,
     phase = '';
   // The flight is slow and asked for, so it also plays with reduced motion; only the walks are cut. Audits may
   // fast-forward it (__gardenDebug.tourScale) to capture its moments.
   animation = {
+    tourLens872: true,
     pose: (t, now) => {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0,
         scale = (auditEnabled && window.__gardenDebug?.tourScale) || 1;
       last = now;
-      const docked = sky.tourFrame(dt * scale, camera.position, look),
-        fov = lens * sky.tourLens(camera.aspect);
-      if (Math.abs(camera.fov - fov) > 1e-3) {
-        camera.fov = fov;
-        camera.updateProjectionMatrix();
-      }
+      const docked = sky.tourFrame(dt * scale, camera.position, look);
       if (sky.tour.state.phase !== phase) {
         phase = sky.tour.state.phase;
         syncSkyButtons();
@@ -5011,6 +6216,7 @@ function flySkyTour() {
     duration: Infinity,
     done: leaveSkyTour
   };
+  updateCameraProjection();
   requestRender();
 }
 // Docked: step back across the gangway and walk the rim to the place that faces the garden.
@@ -5293,6 +6499,10 @@ function updateQuality() {
   let text = labels['quality' + graphics[0].toUpperCase() + graphics.slice(1)];
   if (adaptiveScale < 1)
     text += ' · ' + labels.qualityAdaptive.replace('{0}', String(Math.round(adaptiveScale * 100)));
+  if (graphics === 'ultra' && mobileScreen)
+    text += ' · ×' + drawRatio().toFixed(2) + (canvasMsaa() ? ' MSAA' : bloom ? ' FXAA' : '');
+  if(followDisplay&&!reduced)text+=data.locale==='ru'?' · экран':' · display';
+  else if(economy&&fastLowEnabled&&!reduced)text+=' · ≤120 fps';
   $('quality-state').textContent = text;
   $('settings').title = labels.settings + ' · ' + text;
 }
@@ -5324,19 +6534,18 @@ function galleryHit(x, y) {
   );
 }
 
-function projectIcon(project) {
-  const img = document.createElement('img');
-  img.src = project.ico || project.image;
-  img.alt = '';
-  img.decoding = 'async';
-  img.addEventListener(
-    'error',
-    () => {
-      img.hidden = true;
-    },
-    { once: true }
-  );
-  return img;
+// Scroll this strip only. scrollIntoView can move the document or a parent iframe.
+function keepDotInView() {
+  const strip = $('route-dots');
+  if (!strip) return;
+  const button = strip.querySelector('button.active') || strip.firstElementChild;
+  if (!button) return;
+  requestAnimationFrame(() => {
+    if (!button.isConnected || !strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+    const rect = strip.getBoundingClientRect(), dot = button.getBoundingClientRect();
+    if (dot.left < rect.left || dot.right > rect.right)
+      strip.scrollLeft += dot.left + dot.width / 2 - rect.left - rect.width / 2;
+  });
 }
 const lookAim = new THREE.Vector3(),
   lookSphere = new THREE.Spherical();
@@ -5359,6 +6568,7 @@ function applyLook() {
 // A drag looks round. On the way (a trip or a flight in) it is a glance that drifts back to the path when let
 // go; at a pavilion or the portal it turns the view freely, within reach of where it started.
 function nudgeLook(dx, dy, eventTime) {
+  if (dx || dy) lastCamera871 = performance.now();
   const inputStart = auditEnabled ? performance.now() : 0,
     entered = !freeLook && !(mode === 'journey' && moving);
   if (mode === 'journey' && moving) {
@@ -5451,10 +6661,41 @@ function expandImage() {
   $('image-dialog').showModal();
   unfoldExhibit(img, r);
 }
+function dismissExpandedPhoto() {
+  const viewer = $('image-dialog');
+  if (!viewer.open) return;
+  // Browser history already selected its destination. Never navigate a second time.
+  imageFolding = null;
+  for (const animation of $('image-full').getAnimations?.() || []) animation.cancel();
+  viewer.close();
+  pendingPhotoFocus = true;
+}
+function settlePhotoFocus() {
+  if (!pendingPhotoFocus || moving || relayout) return;
+  pendingPhotoFocus = false;
+  const current = document.activeElement;
+  if (current && current !== document.body && current !== $('gallery-expand') &&
+      !$('image-dialog').contains(current) && current.getClientRects().length) return;
+  const target = [
+    $('gallery-expand'),
+    $('gallery-dots').querySelector('[aria-current="true"]'),
+    document.querySelector('[data-zone][aria-pressed="true"]'),
+    $('project-link'),
+    $('overview'),
+    $('settings')
+  ].find(el => el && !el.matches(':disabled') &&
+    !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
+    el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  target?.focus({preventScroll:true});
+}
 function collapseImage() {
+  if (imageFolding || !$('image-dialog').open) return;
+  const closing = imageFolding = {};
   foldExhibit($('image-full'), $('gallery-image').getBoundingClientRect(), () => {
+    if (closing !== imageFolding) return;
+    imageFolding = null;
     $('image-dialog').close();
-    $('gallery-expand').focus();
+    $('gallery-expand').focus({ preventScroll: true });
   });
 }
 
@@ -5465,21 +6706,16 @@ async function prepareIdentity(list) {
     list.map(
       project =>
         new Promise(resolve => {
-          const image = new Image();
-          image.crossOrigin = 'anonymous';
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
+          if (!project.ico && !project.image) {
+            project.accent = exhibitAccents[project.id] || '#a895e5';
+            resolve();
+            return;
+          }
+          const fail = () => {
+            project.accent = exhibitAccents[project.id] || "#a895e5";
             resolve();
           };
-          const timer = setTimeout(() => {
-            image.onload = image.onerror = null;
-            project.accent = '#a895e5';
-            finish();
-          }, 3500);
-          image.onload = () => {
+          receiveArt872(project,project.ico || project.image,image=>{
             try {
               const c = document.createElement('canvas');
               c.width = c.height = 32;
@@ -5508,20 +6744,13 @@ async function prepareIdentity(list) {
               const hsl = {};
               color.getHSL(hsl);
               color.setHSL(hsl.h, Math.min(0.7, Math.max(0.35, hsl.s)), 0.67);
-              project.accent = '#' + color.getHexString();
+              project.accent = exhibitAccents[project.id] || '#' + color.getHexString();
               project.iconCanvas = c;
               // The page could read its pixels, so the birthday emblem may draw it (project-birthdays.mjs).
               project.iconImage = image;
-            } catch {
-              project.accent = '#a895e5';
-            }
-            finish();
-          };
-          image.onerror = () => {
-            project.accent = '#a895e5';
-            finish();
-          };
-          image.src = project.ico || project.image;
+            } catch {fail();return}
+            resolve();
+          },fail,3500);
         })
     )
   );
@@ -5529,6 +6758,7 @@ async function prepareIdentity(list) {
 
 // ---- Projects in the garden: API lists, filters and island relayout ----
 const exhibitAccents = {
+  ShaderPrecompiler: '#bde8eb',
   quickvox: '#77c9f4',
   FenesyyySupport: '#88bdf1',
   ArcadeGames: '#ffd36a',
@@ -5557,7 +6787,7 @@ function ensureMagic() {
 // appears: at its first use the compile stalled the frame for 70–120 ms (round 9). Not during a benchmark run.
 function prewarmMagic() {
   if (alive.disposed || reduced || bench || magicFx || !world) return;
-  compileScene(magicEffects().group, world.scene);
+  return compileScene(magicEffects().group, world.scene);
 }
 function wakePortal(seconds) {
   if (reduced || !world.portalGeometry?.center) return null;
@@ -5709,17 +6939,114 @@ async function loadProjects(state, signal) {
     }
     console.warn('Projects skipped by the API adapter', list.rejected);
   }
-  return list;
+  return state.showHidden ? list : list.filter(p => !p.hidden);
 }
-async function prepareProjects(list) {
-  const fresh = list.filter(project => !accentCache.has(project.id));
-  await prepareIdentity(fresh);
-  for (const project of fresh)
-    accentCache.set(project.id, { accent: project.accent, iconCanvas: project.iconCanvas });
+// Every known portfolio project has an explicit accent; its icon is decoration, not a startup dependency.
+// Keep original identity sampling for unknown projects and diagnostic display/holiday variants.
+function canDeferIdentity(project, protected871 = null) {
+  if (!Object.hasOwn(exhibitAccents,project.id) || displayPrototype) return false;
+  if (protected871) return !protected871.has(project);
+  return occasion !== 'project' && !birthdaysNow().length &&
+    new URLSearchParams(location.search).get('progressive') !== 'off';
+}
+function partyTargets871(list) {
+  if (list !== projects || !occasion || displayPrototype || qaLevel || list.rejected?.length ||
+      new URLSearchParams(location.search).get('progressive') === 'off') return null;
+  // Respect the current, already filtered order. Holidays can coincide with several birthdays.
+  const rows = projectBirthdays(list,new Date(),location.search);
+  return rows.length ? new Set(rows.map(row=>list[row.index])) : null;
+}
+const pendingIcons871 = new Set(), resumeIcons871 = new Set();
+function dock871(p) {
+  const key = identityKey(p);
+  if (!pendingIcons871.has(key)) return projectIcon(p);
+  // This identity request already owns the dock image. Keep the local SVG while it is pending.
+  const mark = projectIcon({id:p.id});
+  mark.dataset.gardenMark = 'pending';
+  mark.dataset.party871 = '1';
+  return mark;
+}
+function finishMark871(project) {
+  if (occasion && project.iconImage && pavilionParty?.fillIcon871(project)) requestRender();
+  const mark = Array.from($('route-dots').querySelectorAll('img[data-party871]'))
+    .find(n=>n.dataset.owner===project.id);
+  // A display-only load remains valid after the anonymous CORS path fails.
+  if (mark) mark.replaceWith(readyProjectIcon(project,null,true) || projectIcon(project));
+}
+function settleOpening871(p) {
+  const key = identityKey(p);
+  pendingIcons871.add(key);
+  const done = () => {
+    pendingIcons871.delete(key);
+    if (alive.disposed) return;
+    if (pageSuspended) { resumeIcons871.add(key); return; }
+    const current = projects.find(project=>identityKey(project)===key);
+    if (current) finishMark871(current);
+  };
+  settleDeferredIdentity(p,true).then(done,done);
+}
+function restoreIcons871() {
+  if (pageSuspended || alive.disposed || !resumeIcons871.size) return;
+  for (const p of projects) if (resumeIcons871.has(identityKey(p))) {
+    finishMark871(p);
+    refreshIdentityScreens(p);
+  }
+  resumeIcons871.clear();
+}
+function refreshIdentityScreens(project, retry = false) {
+  if (!world || alive.disposed) return;
+  if (refreshProjectScreens(world.mediaStatus, project, retry)) requestRender();
+}
+const identityKey = project => JSON.stringify([project.id,project.createdAt,project.updatedAt,project.ico || project.image || '']);
+function settleDeferredIdentity(project, early871 = false) {
+  const key = identityKey(project);
+  const source = {id: project.id, createdAt:project.createdAt, updatedAt:project.updatedAt, ico: project.ico, image: project.image};
+  return prepareIdentity([source]).then(() => {
+    if (identityKey(project) !== key || (early871 && (alive.disposed || accentCache.get(key)?.iconCanvas))) return;
+    if (source.iconCanvas) {
+      project.iconCanvas = source.iconCanvas;
+      project.iconImage = source.iconImage;
+    }
+    project.accent = exhibitAccents[project.id];
+    if (project.iconCanvas) {
+      accentCache.set(key, {accent: project.accent, iconCanvas: project.iconCanvas, iconImage: project.iconImage});
+      const current = projects.find(p => identityKey(p) === key);
+      if (current && current !== project) {
+        current.iconCanvas = source.iconCanvas;
+        current.iconImage = source.iconImage;
+      }
+      if (current && !alive.disposed && !pageSuspended) {
+        const slot = Array.from($('route-dots').querySelectorAll('img[data-owner]'))
+          .find(n => n.dataset.owner === current.id && n.dataset.gardenMark !== 'icon');
+        const icon = slot && readyProjectIcon(current, null, true);
+        if (icon) slot.replaceWith(icon);
+      }
+      if (!early871 && current && occasion && !alive.disposed && pavilionParty) {
+        if (pageSuspended) resumeIcons871.add(key);
+        else if (pavilionParty.fillIcon871(current)) requestRender();
+      }
+      if (!early871 || (current && !pageSuspended)) refreshIdentityScreens(current || project);
+    }
+  });
+}
+
+async function prepareProjects(list, opening871 = false) {
+  const fresh = list.filter(project => !accentCache.get(identityKey(project))?.iconCanvas);
+  const keep = opening871 && fresh.length ? partyTargets871(list) : null;
+  const deferred = fresh.filter(p=>canDeferIdentity(p,keep)), waiting = fresh.filter(p=>!deferred.includes(p));
+  const first = keep && prepareIdentity(waiting);
+  for (const p of deferred) {
+    p.accent = exhibitAccents[p.id];
+    if (keep) settleOpening871(p); else settleDeferredIdentity(p);
+  }
+  await (first || prepareIdentity(waiting));
+  for (const project of waiting)
+    accentCache.set(identityKey(project), { accent: project.accent, iconCanvas: project.iconCanvas, iconImage:project.iconImage });
   for (const project of list) {
-    const cached = accentCache.get(project.id);
+    const cached = accentCache.get(identityKey(project));
     project.accent = exhibitAccents[project.id] || cached?.accent || project.accent;
     if (cached?.iconCanvas) project.iconCanvas = cached.iconCanvas;
+    if(cached?.iconImage)project.iconImage=cached.iconImage;
   }
   return list;
 }
@@ -5727,6 +7054,15 @@ function writeFilterUrl() {
   const url = new URL(location.href);
   url.search = filterSearch(filters, url.search);
   history.replaceState(history.state, '', url);
+  // Keep the filter query across a normal refresh of this site's own wrapper.
+  try {
+    if (parent !== window && window.frameElement?.id === 'version2' &&
+        parent.location.origin === location.origin && /^\/content\/version2\/?$/.test(parent.location.pathname)) {
+      const outer = new URL(parent.location.href);
+      outer.search = filterSearch(filters, outer.search);
+      parent.history.replaceState(parent.history.state, '', outer);
+    }
+  } catch { /* An independent embedding page controls its own address. */ }
 }
 function projectCount(count) {
   const rule = new Intl.PluralRules(data.locale).select(count);
@@ -5757,7 +7093,17 @@ function syncFilterControls() {
   const direction = sortDirectionLabel();
   $('sort-direction-label').textContent = direction;
   $('sort-direction').dataset.descend = String(!!filters.descend);
-  $('sort-direction').setAttribute('aria-label', labels.sortBy + ': ' + direction);
+  const sortKey = { created: labels.sortCreated, last_update: labels.sortUpdated, name: labels.sortName }[filters.sortBy];
+  $('sort-direction').setAttribute('aria-label', sortKey + ' · ' + direction);
+  const hint = $('catalog-direction');
+  if (hint) {
+    const ru = data.locale === 'ru';
+    hint.textContent = filters.sortBy === 'name'
+      ? (ru ? 'По названию. Нажмите, чтобы изменить направление.' : 'By name. Tap to reverse the order.')
+      : filters.sortBy === 'last_update'
+        ? (ru ? 'По последней правке. Нажмите для смены порядка.' : 'By update date. Tap to reverse the order.')
+        : (ru ? 'По дате создания. Нажмите для смены порядка.' : 'By creation date. Tap to reverse the order.');
+  }
   $('filter-hidden').checked = filters.showHidden;
   $('filter-github').checked = filters.onlyGithub;
   $('filter-reset').hidden = !filterSearch(filters);
@@ -5804,6 +7150,7 @@ function setArrangeOpen(open) {
   panel.hidden = !open;
   $('arrange').setAttribute('aria-expanded', String(open));
   if (open) {
+    panel.scrollTop = 0;
     hidePreferences();
     if (dialog.open) dialog.close();
     if (mode === 'overview' && !relayout && projects.length)
@@ -5815,6 +7162,15 @@ function setArrangeOpen(open) {
   requestRender();
 }
 function bindFilters() {
+  if (remoteCatalog) {
+    $('catalog-retry')?.addEventListener('click', reloadCatalog);
+    window.addEventListener('online', () => {
+      if (alive.disposed || pageSuspended) return;
+      retryVisiblePictures();
+      resumeCatalog();
+    });
+    describeCatalog();
+  }
   showcase = createShowcase(THREE, { container: $('island-tags'), caption: $('arrange-caption'), labels });
   $('island-tags').addEventListener('click', flyFromTag);
   $('arrange').addEventListener('click', () => setArrangeOpen($('arrange-panel').hidden));
@@ -5867,48 +7223,66 @@ function setFilters(next) {
     location.reload();
     return;
   }
+  cancelLateFeed();
   // A choice supersedes every request in flight: a late error can no longer revert it.
   listToken++;
+  pendingCatalog = null;
   listAbort?.abort();
   listAbort = null;
   clearTimeout(filterTimer);
   filterTimer = setTimeout(requestProjects, 150);
   syncFilterControls();
 }
-async function requestProjects() {
+async function requestProjects(background = false, initial = false) {
   filterTimer = 0;
-  const state = filters,
-    token = ++listToken;
+  pendingCatalog = null;
+  const state = filters, token = ++listToken;
   listAbort?.abort();
-  const controller = new AbortController();
-  listAbort = controller;
-  listBusy = true;
-  syncFilterControls();
+  const controller = listAbort = new AbortController();
+  entryTrace871().begin(controller.signal);
+  const timer = setTimeout(() => {
+    if (initial && token === listToken) timedOutFeed('projects');
+    controller.abort();
+  }, 9500);
+  listBusy = !background;
+  listSource = 'pending';
+  describeCatalog();
+  if (!background) syncFilterControls();
   try {
     const list = await loadProjects(state, controller.signal);
-    if (token !== listToken) return;
-    await prepareProjects(list);
-    if (token !== listToken) return;
-    list.filters = state;
-    appliedFilters = state;
-    listBusy = false;
-    applyList(list);
+    if (token !== listToken || alive.disposed || pageSuspended) return;
+    if (controller.signal.aborted) throw new Error('Expired project list');
+    clearTimeout(timer);
+    const received = {list, state, token, background};
+    entryTrace871().received(controller.signal,list);
+    if (background && app.dataset.ready !== 'true') pendingCatalog = received;
+    else await acceptCatalog(received);
   } catch (error) {
-    if (token !== listToken || controller.signal.aborted) return;
-    console.warn('Projects could not be loaded', error);
-    filters = appliedFilters;
-    // A previously started request must not rewrite a Back/Forward entry while its application is deferred.
-    if (!remoteDockTransitionLocked()) writeFilterUrl();
-    showNotice(labels.filterError);
-    settleHistory();
+    if (token !== listToken || pageSuspended || alive.disposed) return;
+    listSource = 'saved';
+    entryTrace871().reject(controller.signal,controller.signal.aborted?'timeout':'error');
+    if (!background) {
+      filters = appliedFilters;
+      arrangeShowcase = false;
+      if (!remoteDockTransitionLocked()) writeFilterUrl();
+      showNotice(labels.filterError);
+      settleHistory();
+      if (!$('arrange-panel').hidden && mode === 'overview' && !relayout)
+        showcase?.showOrder(world, projects, orderCaption());
+    }
   } finally {
+    clearTimeout(timer);
     if (token === listToken) {
+      listAbort = null;
       listBusy = false;
-      syncFilterControls();
+      describeCatalog();
+      if (!background || world && app.dataset.ready === 'true') syncFilterControls();
     }
   }
 }
 function applyList(list) {
+  // A route must finish on the same layout. Apply only the newest response on exit.
+  if (bench) { deferredBenchList={list, token:listToken}; return; }
   // A list that arrives mid-rearrangement waits for it; only the newest one is kept.
   if (relayout) {
     queuedList = list;
@@ -5918,11 +7292,40 @@ function applyList(list) {
   const ids = list.map(project => project.id);
   if (ids.join('\n') === projects.map(project => project.id).join('\n')) {
     // Same islands in the same order: refresh their data in place, no rebuild.
+    const entry871=entryTrace871();
+    if(entry871.tracking871()&&catalogShape(list)!==catalogShape(projects))entry871.replaceCatalog871();
     const byId = new Map(list.map(project => [project.id, project]));
-    projects = projects.map(project => Object.assign(project, byId.get(project.id)));
+    const changedBadges = projects.some(project => {
+      const next = byId.get(project.id);
+      return identityKey(project) !== identityKey(next) || project.name !== next.name || project.image !== next.image;
+    });
+    projects = projects.map(project => {
+      const next = byId.get(project.id);
+      if (identityKey(next) !== identityKey(project)) {
+        delete project.iconCanvas;
+        delete project.iconImage;
+      }
+      const changed = project.name !== next.name || project.description !== next.description ||
+        project.image !== next.image || project.ico !== next.ico || project.iconCanvas !== next.iconCanvas;
+      Object.assign(project, next);
+      if (changed) refreshIdentityScreens(project, true);
+      return project;
+    });
+    if (changedBadges || $('route-dots').querySelector('[data-garden-mark="fallback"]') ||
+        $('portal-projects').querySelector('[data-garden-mark="fallback"]')) {
+      reconcileCalendar();
+      if (fireworks && world && occasion === 'project') {
+        partyFor(world);
+        stageFor(world);
+      }
+      renderProjectLists();
+      renderHolidayProjects();
+      if (projects.length && !portalToOverview) preview(portalSelection);
+    }
     pendingList = null;
     filteredOut = null;
     worldFilters = list.filters || filters;
+    selectable871(list);
     if (projects.length) updateProject(selected);
     else updateMode();
     syncFilterControls();
@@ -5960,7 +7363,7 @@ function holdsFocus(list) {
   return true;
 }
 function maybeStartDeferred() {
-  if (!pendingList || relayout || !world) return;
+  if (!pendingList || relayout || !world || bench) return;
   // Keep a visitor on a blocked remote dock until a checked return has succeeded.
   if (scenicFocus?.remoteDock || scenicFocus?.remoteHold || ride || animation || portalTransit || moving)
     return;
@@ -5986,7 +7389,7 @@ function settleHistory() {
 }
 function applyHash(hash) {
   if (rejectRemoteDockNavigation()) return;
-  animation = null;
+  if (hash.kind === 'portal' && (portalTransit || (mode==='journey' && animation && zone==='main' && !animation.turnOnly && !animation.returningFrom))) return enterGarden();
   if (hash.kind === 'project') goTo(hash.index, false, false, 0, hash.zone, hash.image);
   else if (hash.kind === 'portal') openPortal(false);
   else if (hash.kind === 'teaser') inspectTeaser(false, true);
@@ -6373,7 +7776,7 @@ function warmMeshes(r) {
   const scene = r.built.scene,
     batch = r.meshes.splice(-WARM_BATCH),
     lights = [];
-  warmTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  warmTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: bloom ? THREE.HalfFloatType : THREE.UnsignedByteType });
   warmTarget.isXRRenderTarget = true;
   warmTarget.texture.colorSpace = bloom?.composing ? THREE.LinearSRGBColorSpace : renderer.outputColorSpace;
   warmCamera.copy(camera);
@@ -6386,7 +7789,18 @@ function warmMeshes(r) {
   for (const object of batch) object.frustumCulled = false;
   const previous = renderer.getRenderTarget(),
     started = performance.now();
+  // The next scene has no PCF depth texture yet. With manual shadow
+  // updates, a warmup draw would bind a colour placeholder to a comparison
+  // sampler. Borrow the active world's depth texture only for this 1px pass.
+  // It is read-only and the new light never owns or disposes it.
+  const key = r.built.key, map = key.shadow.map, casts = key.castShadow;
+  const shadows = renderer.shadowMap, auto = shadows.autoUpdate, due = shadows.needsUpdate;
   try {
+    shadows.autoUpdate = shadows.needsUpdate = false;
+    if (casts && !map) {
+      if (world.key.shadow.map) key.shadow.map = world.key.shadow.map;
+      else key.castShadow = false;
+    }
     renderer.setRenderTarget(warmTarget);
     renderer.render(scene, warmCamera);
     // Slow batches ([ms, "name vertices"]): which meshes cost the most to send.
@@ -6399,6 +7813,10 @@ function warmMeshes(r) {
           .join(', ')
       ]);
   } finally {
+    key.shadow.map = map;
+    key.castShadow = casts;
+    shadows.autoUpdate = auto;
+    shadows.needsUpdate = due;
     renderer.setRenderTarget(previous);
     for (const object of [...batch, ...lights]) object.layers.disable(WARM_LAYER);
     batch.forEach((object, k) => (object.frustumCulled = culled[k]));
@@ -6424,7 +7842,7 @@ function prepareShaders(object) {
 function worldTextures(scene) {
   const found = new Set(),
     take = value => {
-      if (!value?.isTexture || value.isRenderTargetTexture || value.isCubeTexture || !value.version) return;
+      if (!value?.isTexture || value.userData?.unpainted || value.isRenderTargetTexture || value.isCubeTexture || !value.version) return;
       const image = value.image;
       if (!image || (image instanceof HTMLImageElement && !image.complete)) return;
       found.add(value);
@@ -6448,11 +7866,19 @@ function swapWorld() {
 function rebuildWorld() {
   const r = relayout;
   if (!r || r.phase !== 'swap' || alive.disposed) return;
-  const started = performance.now(),
-    oldWorld = world,
-    next = adoptWorld(r.built);
-  r.built = null;
+  const started = performance.now(), oldWorld = world, previous = projects;
+  let next;
+  // The birthday, screen and route callbacks must see the same index map.
   projects = r.list;
+  try {
+    reconcileCalendar();
+    next = adoptWorld(r.built);
+  } catch (error) {
+    projects = previous;
+    reconcileCalendar();
+    throw error;
+  }
+  r.built = null;
   world = next;
   worldFilters = r.filters;
   r.disposeAfterRender = oldWorld;
@@ -6598,6 +8024,7 @@ function finishRelayout() {
   clearRelayoutOverlay();
   relayout = null;
   app.classList.remove('is-relayout');
+  selectable871(r.list);
   if (r.cameraFinal && mode === 'journey') {
     camera.position.copy(r.cameraFinal.position);
     look.copy(r.cameraFinal.look);
@@ -6687,8 +8114,117 @@ const linkIcons = {
   OTHER:
     '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1m2 3.7a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
 };
+let footerJob = null, footerDone = false;
+function validatedFooterLinks(links) {
+  if (!Array.isArray(links) || !links.length || links.length > 32 || links.rejected?.length) return;
+  const valid = new Map();
+  for (const row of links) {
+    if (!row || typeof row.href !== 'string' || row.href.length > 256) return;
+    const { type, href } = row;
+    if (type === 'OTHER') continue;
+    if (valid.has(type)) return;
+    if (type === 'TELEGRAM') {
+      if (!/^https:\/\/t\.me\/[a-zA-Z][a-zA-Z0-9_]{4,31}\/?$/.test(href)) return;
+    } else if (type === 'GITHUB') {
+      if (!/^https:\/\/github\.com\/[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}\/?$/.test(href)) return;
+    } else if (type === 'MAIL') {
+      // One ASCII mailbox only. No URL escapes, headers, recipients or delimiters.
+      if (!/^mailto:[a-zA-Z0-9_+-]+(?:\.[a-zA-Z0-9_+-]+)*@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,63}$/.test(href)) return;
+      const [account, domain] = href.slice(7).split('@');
+      if (account.length > 64 || domain.split('.').some(label => label.length > 63 || label.startsWith('-') || label.endsWith('-'))) return;
+    } else if (type === 'DOCS') {
+      if (href !== '/docs' && href !== '/docs/') return;
+    } else return;
+    valid.set(type, href);
+  }
+  return valid;
+}
+function updateStaticFooter(links) {
+  const ok = validatedFooterLinks(links);
+  if (!ok?.size) return;
+  const footer = document.querySelector('.garden-footer>div');
+  if (!footer) return;
+  const buttons = [
+    ['TELEGRAM', footer.querySelector('a[href^="https://t.me/"]'), 'Telegram'],
+    ['GITHUB', footer.querySelector('a[href^="https://github.com/"]'), 'GitHub']
+  ];
+  for (const [type, link, label] of buttons) {
+    if (!link || !ok.has(type)) continue;
+    if (!link.hasAttribute('aria-label')) link.setAttribute('aria-label', label);
+    link.href = ok.get(type);
+  }
+  const mail = footer.querySelector('a.email-contact[href^="mailto:"]');
+  const caption = mail?.querySelector('span');
+  if (mail && caption && ok.has('MAIL')) {
+    const address = ok.get('MAIL').slice(7);
+    if (address !== caption.textContent) {
+      const old = caption.textContent;
+      const label = mail.getAttribute('aria-label') || '';
+      mail.setAttribute('aria-label', old && label.includes(old) ? label.replace(old, address) : address);
+      caption.textContent = address;
+    }
+    mail.href = ok.get('MAIL');
+  }
+  // Keep the compact row and its tap areas unchanged, including at 320 px.
+  // A verified Docs entry goes after the existing settings group only.
+  if (!ok.has('DOCS') || !labels.docs || document.getElementById('garden-public-docs')) return;
+  const group = document.querySelector('#preferences .site-versions');
+  if (!group) return;
+  const link = document.createElement('a'), captionDocs = document.createElement('span');
+  link.id = 'garden-public-docs';
+  link.className = 'site-version-link';
+  link.href = CATALOG_HOST + '/docs';
+  link.target = '_top';
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns, 'svg'), strokes = document.createElementNS(ns, 'path');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  strokes.setAttribute('d', 'M6 3h9l4 4v14H6V3Zm9 0v5h4M9 12h7m-7 4h7');
+  icon.append(strokes);
+  captionDocs.textContent = labels.docs;
+  link.append(icon, captionDocs);
+  group.after(link);
+  attachActionFeedback(link);
+}
+function stopFooterLinks() {
+  const job = footerJob;
+  if (!job) return;
+  footerJob = null;
+  clearTimeout(job.timer);
+  job.controller.abort();
+}
+async function refreshStaticFooter() {
+  if (!data.localePages || API !== CATALOG_HOST || app.dataset.ready !== 'true' ||
+      alive.disposed || pageSuspended || footerJob || footerDone ||
+      typeof AbortController !== 'function' || typeof fetch !== 'function') return;
+  const controller = new AbortController();
+  const job = footerJob = { controller, timer: 0 };
+  job.timer = setTimeout(() => {
+    if (footerJob !== job) return;
+    footerDone = true;
+    stopFooterLinks();
+  }, 6500);
+  try {
+    const links = await fetchLinks({
+      api: CATALOG_HOST, origin: CATALOG_HOST, signal: controller.signal,
+      fetchImpl: (url, options) => fetch(url, {
+        ...options, credentials: 'omit', mode: 'cors', redirect: 'error',
+        referrerPolicy: 'no-referrer', priority: 'low'
+      })
+    });
+    if (footerJob !== job || controller.signal.aborted || alive.disposed || pageSuspended) return;
+    updateStaticFooter(links);
+  } catch { /* Optional registry unavailable. The page already has working contacts. */ }
+  finally {
+    if (footerJob === job) {
+      clearTimeout(job.timer);
+      footerJob = null;
+      footerDone = true;
+    }
+  }
+}
+// Keep the original same-site path for non-static deployments.
 async function loadSiteLinks() {
-  // A copy on another site keeps the footer of its page (that site's API does not answer other origins).
   if (data.localePages) return;
   try {
     const links = await fetchLinks({});
@@ -6743,9 +8279,10 @@ async function loadLanguages() {
 }
 
 // ---------- Built-in benchmark (garden-bench.mjs) ----------
-// The bundle's build stamp (build-garden.mjs defines it); unbundled sources report 'dev'.
-// eslint-disable-next-line no-undef
-const GARDEN_BUILD = typeof __GARDEN_BUILD__ === 'string' ? __GARDEN_BUILD__ : 'dev';
+import { GARDEN_BUILD, gardenLoadReport } from './entry-report.mjs';
+import { claimPair, rememberOpening, opening, claimSeries, seriesRequested, observedEntry, mirrorChoice871 } from './bench-entry.mjs';
+let showOpeningPair=false, showSeries=false, deferredBenchList=null;
+window.gardenLoadReport = gardenLoadReport;
 // The Settings row (its text falls back to the module's strings until the server dictionaries have it) and
 // ?bench=1 / ?bench=winter, which starts a run shortly after the garden is ready.
 function bindBench() {
@@ -6758,11 +8295,13 @@ function bindBench() {
     if (heading && !heading.textContent.trim()) heading.textContent = strings.heading;
     button.addEventListener('click', () => openBench());
   }
-  const scene = benchRequest(location.search);
+  showOpeningPair=claimPair();
+  showSeries=!showOpeningPair && (!!qaStep || seriesRequested());
+  const scene = showOpeningPair || showSeries ? null : benchRequest(location.search);
   if (scene) setTimeout(() => runtimeAvailable() && !relayout && openBench(scene), BENCH.autoDelay);
 }
-function openBench(scene = null) {
-  if (rejectRemoteDockNavigation()) return;
+function openBench(scene = null, restore = false, resumeSeries=false) {
+  if (!restore && rejectRemoteDockNavigation()) return;
   benchUi ??= mountBench({
     document,
     window,
@@ -6780,13 +8319,19 @@ function openBench(scene = null) {
       bloom: !!bloom?.enabled,
       pixelRatio: renderer.getPixelRatio(),
       lightStyle,
-      mobile: mobile()
+      mobile: mobile(),
+      msaa: canvasMsaa(), fullUltra, adaptive: false,
+      season:seasonMode, time:timeMode
     }),
     projects: () => projects.length,
     build: GARDEN_BUILD,
-    firstFrameMs: () => Math.round(firstFrameAt)
+    firstFrameMs: () => Math.round(opening()?.firstFrameMs ?? firstFrameAt),
+    renderCount: () => renderCount,
+    available: () => runtimeAvailable() && !relayout && !pendingList && !queuedList
   });
-  if (scene) benchUi.start(scene);
+  if (resumeSeries && qaStep) benchUi.restoreSeries(qaStep,$('settings'));
+  else if (restore) benchUi.restore($('settings'));
+  else if (scene) benchUi.start(scene);
   else {
     hidePreferences();
     benchUi.open($('settings'));
@@ -6809,7 +8354,9 @@ function benchGarden() {
 function enterBench(preset, runner, probe) {
   hidePreferences();
   // No holiday show runs over a benchmark: the fireworks hold still until it is over.
+  ++previewSerial;
   fireworks?.pause();
+  soundController?.stopFireworks();
   if (dialog.open) dialog.close();
   if (ride) skip();
   showOverview(false, true);
@@ -6831,6 +8378,7 @@ function enterBench(preset, runner, probe) {
     adaptivePending = adaptive.restore();
     applyAdaptiveScale();
   }
+  optionalWarmup.cancel();
   bench = runner;
   lastFrame = 0;
   requestRender();
@@ -6838,6 +8386,7 @@ function enterBench(preset, runner, probe) {
 function leaveBench() {
   if (!benchSaved) return;
   bench = null;
+  optionalWarmup.resume();
   fireworks?.resume();
   renderer.gardenFrameProbe = benchSaved.probe;
   ({ seasonMode, timeMode, lightStyle } = benchSaved);
@@ -6849,6 +8398,11 @@ function leaveBench() {
   resetOrbit(orbitView, true);
   overviewFrame();
   requestRender();
+  const pending=deferredBenchList;
+  deferredBenchList=null;
+  if (pending) queueMicrotask(() => {
+    if (!alive.disposed && !pageSuspended && pending.token===listToken) applyList(pending.list);
+  });
 }
 
 // ---------- Temporary holiday preview in settings ----------
@@ -6860,8 +8414,18 @@ function switchCelebration(next) {
     return;
   }
   if (bench) return;
+  const serial = ++previewSerial;
   history.replaceState(history.state, '', celebrateUrl(location.href, next));
-  occasion = celebrationFor(new Date(), location.search, projects);
+  // Persist this preview in the actual address bar of our own same-origin
+  // version2 shell. Keep all unrelated query parameters and the project hash.
+  try {
+    if (window.parent !== window && window.frameElement?.id === 'version2' &&
+        parent.location.origin === location.origin && /^\/content\/version2\/?$/.test(parent.location.pathname)) {
+      parent.history.replaceState(parent.history.state, '', celebrateUrl(parent.location.href, next));
+    }
+  } catch { /* An independently embedded page owns only its own address. */ }
+  occasion = calendarInView();
+  soundController?.setCelebration(!!occasion);
   syncHolidayPreview();
   if (!occasion) {
     greeting?.hide();
@@ -6871,12 +8435,29 @@ function switchCelebration(next) {
     else greeting = mountGreeting(document, { occasion, labels, locale: data.locale, party: birthdaysNow() });
     greeting?.show();
     greeting?.arm();
+    if (fireworks) fireworks.setOccasion(occasion, greeting?.copy.sky);
+    else if (world) attachCelebration(world, false);
+    // Only a manually selected show can wait briefly for its own recording.
+    // The scene and controls remain usable, and a new choice cancels this one.
     if (fireworks) {
-      fireworks.setOccasion(occasion, greeting?.copy.sky);
-      fireworks.start();
-    } else if (world) attachCelebration(world);
+      const begin = () => {
+        if (serial !== previewSerial || !occasion || bench || pageSuspended || alive.disposed) return;
+        fireworks.start();
+        if (world) partyFor(world);
+        requestRender();
+      };
+      if (soundController?.fireworkLoading) {
+        let timer;
+        const deadline = new Promise(resolve => { timer = setTimeout(resolve, 1500); });
+        Promise.race([soundController.fireworkReady, deadline]).then(() => {
+          clearTimeout(timer);
+          begin();
+        });
+      } else begin();
+    }
   }
-  if (fireworks && world) partyFor(world);
+  if (!occasion && fireworks && world) partyFor(world);
+  stageOccasion = occasion;
   celebrationStage?.setOccasion(occasion, birthdaysNow());
   requestRender();
 }
@@ -6894,6 +8475,10 @@ function syncHolidayPreview() {
     }
   }
   holidayPreview.value = value;
+  const replay = $('holiday-replay'), off = $('holiday-off'), panel = $('holiday-panel');
+  if (replay) replay.disabled = !occasion;
+  if (off) off.disabled = value === 'off';
+  if (panel) panel.dataset.active = String(!!occasion);
 }
 if (holidayPreview) {
   holidayPreview.add(new Option(labels.holidayPreviewAuto, 'auto'));
@@ -6906,6 +8491,8 @@ if (holidayPreview) {
   holidayPreview.add(new Option(labels.celebrateNameProject, 'project'));
   renderHolidayProjects();
   holidayPreview.addEventListener('change', () => switchCelebration(holidayPreview.value));
+  $('holiday-replay')?.addEventListener('click', () => switchCelebration(holidayPreview.value));
+  $('holiday-off')?.addEventListener('click', () => switchCelebration('off'));
 }
 // One option per project in the current list, keyed by the project's id: a station number picked before a re-sort
 // or a filter greeted whoever stood there afterwards (owner, round 17). Rebuilt with every new list.
@@ -6938,6 +8525,25 @@ function setUiHidden(on, focus = true) {
 }
 // «Другой проект» (owner, M18): on a phone the open card offers one compact list instead of the dock's
 // prev/next; choosing a project starts the trip there.
+// In a gallery the viewer is a sibling of the card and can cover its children.
+// Place the open chooser above both panels and choose the larger vertical space.
+function placeProjectSwitch() {
+  const list = $('project-switch-list');
+  if (!list || list.hidden) return;
+  const anchor = $('project-switch').getBoundingClientRect();
+  if (!anchor.width || !anchor.height) {
+    closeProjectSwitch(false);
+    return;
+  }
+  const card = $('project-card').getBoundingClientRect();
+  const below = innerHeight - anchor.bottom - 20, above = anchor.top - 20;
+  const up = above > below;
+  const side = Math.max(12, card.left + 10);
+  list.style.left = list.style.right = side + 'px';
+  list.style.top = up ? 'auto' : Math.round(anchor.bottom + 6) + 'px';
+  list.style.bottom = up ? Math.round(innerHeight - anchor.top + 6) + 'px' : 'auto';
+  list.style.maxHeight = Math.max(64, Math.floor(Math.min(420, Math.max(above, below)))) + 'px';
+}
 function openProjectSwitch() {
   const list = $('project-switch-list');
   list.replaceChildren(
@@ -6952,11 +8558,15 @@ function openProjectSwitch() {
       return b;
     })
   );
+  if (list.parentNode !== app) app.append(list);
   list.hidden = false;
+  placeProjectSwitch();
   $('project-switch').setAttribute('aria-expanded', 'true');
   const current = list.querySelector('[aria-current]') || list.firstElementChild;
-  current?.scrollIntoView?.({ block: 'nearest' });
-  current?.focus({ preventScroll: true });
+  if (current) {
+    list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
+    current.focus({ preventScroll: true });
+  }
 }
 function closeProjectSwitch(focus = true) {
   const list = $('project-switch-list');
@@ -6996,6 +8606,7 @@ function bindCleanView() {
   if (typeof ResizeObserver === 'function')
     new ResizeObserver(() => {
       if (card.offsetHeight) app.style.setProperty('--card-height', card.offsetHeight + 'px');
+      placeProjectSwitch();
     }).observe(card);
 }
 // A quick sideways swipe across the project card (touch) travels to the next or previous project: the card is
@@ -7070,6 +8681,11 @@ function enhancePicker(id) {
         ? 'AUTO'
         : select.selectedOptions[0]?.dataset.short || label;
     trigger.title = label;
+    if(id==='language'){
+      const current=(select.value==='auto'?(data.locale==='ru'?'Авто':'Auto')+' · ':'')+data.locale.toUpperCase();
+      trigger.setAttribute('aria-label',select.getAttribute('aria-label')+' · '+label+' ('+current+')');
+      if(select.value==='auto')trigger.textContent=data.locale.toUpperCase();
+    }
     trigger.disabled = select.disabled;
     options.forEach(button =>
       button.setAttribute('aria-checked', String(button.dataset.value === select.value))
@@ -7083,7 +8699,10 @@ function enhancePicker(id) {
       button.type = 'button';
       button.dataset.value = option.value;
       button.setAttribute('role', 'menuitemradio');
-      if (id === 'language') decorateLanguageOption(button, option.value, option.textContent);
+      if (id === 'language') {
+        if(option.lang)button.lang=option.lang;
+        decorateLanguageOption(button, option.value, option.textContent);
+      }
       else button.textContent = option.textContent;
       button.addEventListener('click', () => {
         select.value = option.value;
@@ -7170,4 +8789,10 @@ function enhanceTime() {
   select.addEventListener('change', sync);
   select.addEventListener('picker-sync', sync);
   sync();
+}
+
+function galleryClipLabel872(index) {
+  const total=(projects[selected]?.videos||[]).length;
+  const ru=data.locale==='ru';
+  return (ru?'Ролик':'Video')+(total>1?' '+(index+1)+(ru?' из ':' of ')+total:'');
 }

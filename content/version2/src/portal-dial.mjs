@@ -116,7 +116,18 @@ export function createPortalDial({
     paintTurn();
     dialog.style.setProperty('--sigil', sigilSize(buttons().length) + 'px');
   };
-  const sync = (reveal = false) => {
+  let pendingBootSheet86 = false;
+  const measureBootSheet86 = () => {
+    pendingBootSheet86 = false;
+    const top = dock.getBoundingClientRect().top;
+    if (top > 0) dialog.style.setProperty('--sheet-bottom', Math.round(win.innerHeight - top + 8) + 'px');
+  };
+  const finishBootSheet86 = () => {
+    if (!pendingBootSheet86) return;
+    pendingBootSheet86 = false;
+    if (dock && !dialog.open && isCompact()) measureBootSheet86();
+  };
+  const sync = (reveal = false, deferClosed86 = false) => {
     const list = buttons(),
       slot = spin ? spin.live : getSelected(),
       chosen = list[slot];
@@ -134,8 +145,8 @@ export function createPortalDial({
     }
     dialog.style.setProperty('--accent', chosen.dataset.accent || '#b9a2ff');
     if (dock && isCompact()) {
-      const top = dock.getBoundingClientRect().top;
-      if (top > 0) dialog.style.setProperty('--sheet-bottom', Math.round(win.innerHeight - top + 8) + 'px');
+      if (deferClosed86 === true && !dialog.open) pendingBootSheet86 = true;
+      else measureBootSheet86();
     }
     if (reveal && isCompact() && sigils.scrollWidth > sigils.clientWidth)
       sigils.scrollTo({
@@ -454,6 +465,7 @@ export function createPortalDial({
   return {
     layout,
     sync,
+    finishBootSheet86,
     choose,
     cancel,
     get charging() {

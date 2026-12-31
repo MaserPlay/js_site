@@ -1,3 +1,4 @@
+import { gardenArc } from './tree-structure.mjs';
 import { parkMillerStream } from './seeded-random.mjs';
 // The New Year dressing of the central winter fir (winter-firs.mjs builds the tree): extra light strings
 // and draped swags, hanging ornaments (baubles, drops, stars, snowflakes, candy canes, bells, cones), a
@@ -108,31 +109,10 @@ export function crownSurface(model, { bins = 64, step = 0.25 } = {}) {
   const p = model.needles.attributes.position,
     index = model.needles.index.array,
     rows = Math.ceil(model.height / step) + 2,
-    cells = new Float32Array(bins * rows),
-    weights = [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-      [1 / 3, 1 / 3, 1 / 3],
-      [0.5, 0.5, 0],
-      [0, 0.5, 0.5],
-      [0.5, 0, 0.5]
-    ];
+    cells = new Float32Array(bins * rows);
   const binOf = a => (((Math.round((a / TAU) * bins) % bins) + bins) % bins) | 0,
     rowOf = y => clamp(Math.round(y / step), 0, rows - 1);
-  for (let t = 0; t < index.length; t += 3) {
-    const a = index[t],
-      b = index[t + 1],
-      c = index[t + 2];
-    for (const [u, v, w] of weights) {
-      const x = u * p.getX(a) + v * p.getX(b) + w * p.getX(c),
-        y = u * p.getY(a) + v * p.getY(b) + w * p.getY(c),
-        z = u * p.getZ(a) + v * p.getZ(b) + w * p.getZ(c),
-        cell = rowOf(y) * bins + binOf(Math.atan2(x, z)),
-        r = Math.hypot(x, z);
-      if (r > cells[cell]) cells[cell] = r;
-    }
-  }
+  sampleCrown871(p,index,cells,binOf,rowOf,bins);
   const skin = new Float32Array(cells.length);
   for (let row = 0; row < rows; row++)
     for (let bin = 0; bin < bins; bin++) {
@@ -160,6 +140,7 @@ class Mesher {
   constructor(THREE, extra = 'finish') {
     this.THREE = THREE;
     this.extra = extra;
+    this.nMatrix871 = new THREE.Matrix3();
     this.position = [];
     this.normal = [];
     this.color = [];
@@ -169,26 +150,31 @@ class Mesher {
   get count() {
     return this.position.length / 3;
   }
-  add(source, matrix, colour, data) {
-    const { THREE } = this,
-      p = source.attributes.position,
-      n = source.attributes.normal,
-      first = this.count,
-      normalMatrix = new THREE.Matrix3().getNormalMatrix(matrix),
-      v = new THREE.Vector3(),
-      w = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(matrix);
-      w.fromBufferAttribute(n, i).applyMatrix3(normalMatrix).normalize();
-      const c = typeof colour === 'function' ? colour(i, p) : colour;
-      this.position.push(v.x, v.y, v.z);
-      this.normal.push(w.x, w.y, w.z);
-      this.color.push(c[0], c[1], c[2]);
-      this.data.push(...(typeof data === 'function' ? data(i) : data));
-    }
-    if (source.index) for (const k of source.index.array) this.index.push(first + k);
-    else for (let i = 0; i < p.count; i++) this.index.push(first + i);
+  add(source,matrix,colour,data){
+  const p=source.attributes.position,n=source.attributes.normal,first=this.count,
+    m=matrix.elements,h=this.nMatrix871.getNormalMatrix(matrix).elements;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i),
+      d=1/(m[3]*x+m[7]*y+m[11]*z+m[15]),
+      px=(m[0]*x+m[4]*y+m[8]*z+m[12])*d,
+      py=(m[1]*x+m[5]*y+m[9]*z+m[13])*d,
+      pz=(m[2]*x+m[6]*y+m[10]*z+m[14])*d,
+      a=n.getX(i),b=n.getY(i),c=n.getZ(i),
+      u=h[0]*a+h[3]*b+h[6]*c,
+      v=h[1]*a+h[4]*b+h[7]*c,
+      w=h[2]*a+h[5]*b+h[8]*c,
+      scale=1/(Math.sqrt(u*u+v*v+w*w)||1),
+      rgb=typeof colour==='function'?colour(i,p):colour;
+    this.position.push(px,py,pz);
+    this.normal.push(u*scale,v*scale,w*scale);
+    this.color.push(rgb[0],rgb[1],rgb[2]);
+    this.data.push(...(typeof data==='function'?data(i):data));
   }
+  if(source.index){
+    const a=source.index.array;
+    for(let i=0;i<a.length;i++)this.index.push(first+a[i]);
+  }else for(let i=0;i<p.count;i++)this.index.push(first+i);
+}
   vertex(position, normal, colour, data) {
     this.position.push(position.x, position.y, position.z);
     this.normal.push(normal.x, normal.y, normal.z);
@@ -211,22 +197,31 @@ class Mesher {
 }
 
 /** Concatenates geometries that share their attribute layout (indexed). */
-export function joinGeometries(THREE, list) {
-  const names = Object.keys(list[0].attributes),
-    out = new THREE.BufferGeometry(),
-    index = [];
-  let offset = 0;
-  for (const name of names) {
-    const size = list[0].attributes[name].itemSize,
-      values = [];
-    for (const g of list) values.push(...g.attributes[name].array);
-    out.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+export function joinGeometries(THREE,list){
+  const out=new THREE.BufferGeometry();
+  for(const name of Object.keys(list[0].attributes)){
+    let end=0;
+    for(const g of list)end+=g.attributes[name].array.length;
+    const attr=new THREE.Float32BufferAttribute(end,list[0].attributes[name].itemSize);
+    let cursor=0;
+    for(const g of list){
+      const data=g.attributes[name].array;
+      attr.array.set(data,cursor);
+      cursor+=data.length;
+    }
+    out.setAttribute(name,attr);
   }
-  for (const g of list) {
-    for (const k of g.index.array) index.push(offset + k);
-    offset += g.attributes.position.count;
+  let length=0;
+  for(const g of list)length+=g.index.array.length;
+  const ids=new Array(length);
+  let at=0,base=0;
+  for(const g of list){
+    const data=g.index.array;
+    for(let i=0;i<data.length;i++)ids[at++]=base+data[i];
+    base+=g.attributes.position.count;
   }
-  out.setIndex(index);
+  // Preserve r186's reserved primitive restart index and its own attribute type.
+  out.setIndex(ids);
   out.computeBoundingBox();
   out.computeBoundingSphere();
   return out;
@@ -257,7 +252,7 @@ function cordThrough(THREE, points, bulb, radius, ends = []) {
     }
   });
   if (ends[1]) path.push(ends[1].clone());
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), path.length, radius, 3);
+  return new THREE.TubeGeometry(gardenArc(THREE, new THREE.CatmullRomCurve3(path)), path.length, radius, 3);
 }
 
 // Swag curves between bough tips of one whorl: angle, radius and height along each hanging arc.
@@ -388,7 +383,7 @@ function ornamentShapes(THREE) {
     ),
     star: puffy(1, 0.45, 0.22),
     flake: flake(),
-    cane: new THREE.TubeGeometry(caneCurve, 11, 0.055, 4, false),
+    cane: new THREE.TubeGeometry(gardenArc(THREE, caneCurve), 11, 0.055, 4, false),
     bell: lathe(
       [
         [0.64, -1],
@@ -995,3 +990,29 @@ export function createXmasMaterials(THREE, { time, snow, raysMap, glowMap }) {
     }
   };
 }
+
+function sampleCrown871(p,index,cells,binOf,rowOf,bins){
+  const used=new Uint8Array(p.count),third=1/3;
+  const take=(x,y,z)=>{
+    const at=rowOf(y)*bins+binOf(Math.atan2(x,z)),r=Math.hypot(x,z);
+    if(r>cells[at])cells[at]=r;
+  };
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],c=index[i+2],
+      ax=p.getX(a),ay=p.getY(a),az=p.getZ(a),
+      bx=p.getX(b),by=p.getY(b),bz=p.getZ(b),
+      cx=p.getX(c),cy=p.getY(c),cz=p.getZ(c);
+    if(!used[a]){used[a]=1;take(ax,ay,az)}
+    if(!used[b]){used[b]=1;take(bx,by,bz)}
+    if(!used[c]){used[c]=1;take(cx,cy,cz)}
+    // Three exact products in the same order. The centre is not (a+b+c)/3.
+    take(third*ax+third*bx+third*cx,third*ay+third*by+third*cy,third*az+third*bz+third*cz);
+    // Adjacent needle triangles from the same cell share one edge in reverse.
+    if(!i||index[i-1]!==a||index[i-2]!==b)
+      take(.5*ax+.5*bx,.5*ay+.5*by,.5*az+.5*bz);
+    take(.5*bx+.5*cx,.5*by+.5*cy,.5*bz+.5*cz);
+    take(.5*ax+.5*cx,.5*ay+.5*cy,.5*az+.5*cz);
+  }
+}
+
+// world871 geometry

@@ -8,7 +8,7 @@ export const SEA = { top: -4, depth: 14, wave: 6, puffs: 160, economyPuffs: 60, 
 
 const SEA_FOG_VERTEX = `#ifdef USE_FOG
   vFogDepth = - mvPosition.z;
-  // World position from the view-space position (the view matrix is rigid): no extra uniforms needed.
+
   vGardenFogWorld = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz );
 #endif`;
 const SEA_FOG_PARS_VERTEX = `#ifdef USE_FOG
@@ -42,8 +42,8 @@ const SEA_FOG_FRAGMENT = `#ifdef USE_FOG
   float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
-  // Cloud sea: a wavy layer top; everything below it fades into brighter, cloud-tinted fog. The waves only go down
-  // from SEA.top, so above it (the garden, on the overview) nothing here changes the pixel and the noise is skipped.
+
+
   if ( vGardenFogWorld.y < ${SEA.top.toFixed(1)} ) {
     float gardenSeaWave = gardenSeaNoise( vGardenFogWorld.xz * 0.045 ) * 0.6 +
         gardenSeaNoise( vGardenFogWorld.xz * 0.11 + 3.7 ) * 0.4;
@@ -159,7 +159,7 @@ export function createPuffMesh(THREE, { puffs, resources, name, glow = 0, drift 
       }
       void main(){
         vec2 p=vUv*2.-1.;
-        // The quad's corners: even the thinnest billow leaves alpha under the .01 cut past this radius (1.27).
+
         if(dot(p*p,vec2(1.,1.69))>1.61)discard;
         vec2 q=p*2.2+vSeed*17.+vec2(0.,time*.05);
         float billow=puffNoise(q)*.55+puffNoise(p*4.7+vSeed*9.)*.3+puffNoise(p*9.+vSeed*3.)*.15;
@@ -222,3 +222,9 @@ export function createCloudSea(THREE, { scene, resources, economy = false }) {
     }
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 11 World position from the view-space position (the view matrix is rigid): no extra uniforms needed.
+// GLSL 45 Cloud sea: a wavy layer top; everything below it fades into brighter, cloud-tinted fog. The waves only go down
+// GLSL 46 from SEA.top, so above it (the garden, on the overview) nothing here changes the pixel and the noise is skipped.
+// GLSL 162 The quad's corners: even the thinnest billow leaves alpha under the .01 cut past this radius (1.27).

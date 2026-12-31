@@ -29,8 +29,13 @@ export function createIslandBuilder(world) {
     stretch = 1,
     profile = 0,
     rotation = 0,
-    keepClear = []
+    keepClear = [],
+    replaceWithBasin = false
   ) {
+    // Central and project islands always replace both caps with the lake
+    // before they can be drawn. Preserve object order, transforms, labels
+    // and RNG/UUID sequence without tessellating the two discarded caps.
+    const cut = replaceWithBasin;
     const cliff = mesh(rockGeometry(radius, depth, 0.18, profile), palette.rock);
     cliff.position.set(x, y, z);
     cliff.scale.set(stretch, 1, 1 / stretch);
@@ -49,13 +54,13 @@ export function createIslandBuilder(world) {
     // A thin turf slab whose edge overhangs the soil band at the top of the cliff (terrain-forms LIP); its cut edge
     // shades from a grass fringe into earth (configureTurfEdge).
     const top = mesh(
-      withTurfDepth(topGeometry(0.2 - LIP.bottom, 0.99, (0.2 + LIP.bottom) / 2), 0.2, 0.2 - LIP.bottom),
+      cut ? new THREE.BufferGeometry() : withTurfDepth(topGeometry(0.2 - LIP.bottom, 0.99, (0.2 + LIP.bottom) / 2), 0.2, 0.2 - LIP.bottom),
       palette.ground
     );
     top.position.set(x, y, z);
     floors.push(top);
     top.scale.set(stretch, 1, 1 / stretch);
-    const frost = snow(topGeometry(0.1, 0.985), { x, y: y + 0.23, z }, { x: 1, y: 1, z: 1 });
+    const frost = snow(cut ? new THREE.BufferGeometry() : topGeometry(0.1, 0.985), { x, y: y + 0.23, z }, { x: 1, y: 1, z: 1 });
     frost.scale.set(stretch, 1, 1 / stretch);
     top.rotation.y = frost.rotation.y = cliff.rotation.y = rotation;
     for (let j = 0; j < 11; j++) {

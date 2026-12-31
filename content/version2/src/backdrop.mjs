@@ -404,7 +404,7 @@ export function weatherAt(t, seed, out, fixed = false) {
   out.w = a[3] + (b[3] - a[3]) * m;
   return out;
 }
-export function createBackdrop(THREE, scene, resources, random, mountainMaterial) {
+export function createBackdrop(THREE, scene, resources, random, mountainMaterial, finishLater) {
   const own = value => {
     resources.add(value);
     return value;
@@ -468,7 +468,9 @@ export function createBackdrop(THREE, scene, resources, random, mountainMaterial
     })
   );
   const sky = add(new THREE.SphereGeometry(540, 20, 10), skyMaterial);
-  sky.renderOrder = -20;
+  // Opaque garden geometry has already populated depth. Only the remaining
+  // background pixels need the procedural sky. Transparent layers still follow.
+  sky.renderOrder = 10000;
   const mountainTint = new THREE.Color(0x8274af);
   const sunSide = new THREE.Vector3(-0.4, 0.8, -0.5).normalize();
   const snowShift = { value: 0 };
@@ -479,7 +481,7 @@ export function createBackdrop(THREE, scene, resources, random, mountainMaterial
   const mountainMaterials = strips.materials,
     ridgePeaks = strips.peaks;
   const mountainVariant = MOUNTAIN_VARIANT
-    ? { a: createMountainsA, b: createMountainsB }[MOUNTAIN_VARIANT](THREE, { scene, own, add, sunSide })
+    ? { a: createMountainsA, b: createMountainsB }[MOUNTAIN_VARIANT](THREE, { scene, own, add, sunSide, finishLater })
     : null;
   const cloudMaterial = own(
     new THREE.ShaderMaterial({
@@ -984,6 +986,7 @@ export function createBackdrop(THREE, scene, resources, random, mountainMaterial
   // lighterRanges: the medium and low graphics' lighter mountains (mountains-b.mjs setDetail).
   // Ultra graphics: the aurora brighter and fuller (owner, 2026-10-31, «сияние»).
   function setUltra(enabled) {
+    mountainVariant?.setUltra?.(enabled);
     skyMaterial.uniforms.auroraGain.value = enabled ? 1.8 : 1;
   }
   function setEconomy(enabled, lighterRanges = enabled) {

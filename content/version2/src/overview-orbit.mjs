@@ -237,7 +237,8 @@ export function orbitStep(o, dt, instant = false) {
     Math.abs(g.pan.y - o.pan.y) +
     Math.abs(g.pan.z - o.pan.z);
   if (gap < 1e-4) settle(o);
-  o.active = gap >= 1e-4 || !!(o.spin.yaw || o.spin.pitch || o.glide);
+  // A held spin is only an estimate for a possible flick, not camera movement.
+  o.active = gap >= 1e-4 || !!(o.glide || (!o.holding && (o.spin.yaw || o.spin.pitch)));
   return o.active;
 }
 // Island footprint distance in radii (1 at the rim), in the island's stretched, rotated frame.

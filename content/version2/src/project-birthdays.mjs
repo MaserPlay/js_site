@@ -142,7 +142,7 @@ export function createPavilionParty(
     emblems = [],
     birthdays = [],
     observer = null;
-  const textures = new Map();
+  const textures = new Map(), emptyFaces871 = new Map();
   const badgeTexture = text => {
     if (textures.has(text)) return textures.get(text);
     const [W, H] = BADGE.canvas,
@@ -163,6 +163,7 @@ export function createPavilionParty(
       item.geometry.dispose();
     }
     decorations = [];
+    emptyFaces871.clear();
     for (const item of emblems) item.dispose();
     emblems = [];
   }
@@ -214,6 +215,7 @@ export function createPavilionParty(
           emblem.group.position.fromArray(group.userData.party?.emblem || PAVILION_EMBLEM.at);
           group.add(emblem.group);
           emblems.push(emblem);
+          if (project && !project.iconImage) emptyFaces871.set(project,{index:b.index, emblem});
         });
         mark();
         watch();
@@ -224,6 +226,13 @@ export function createPavilionParty(
       for (let k = 0; k < emblems.length; k++)
         emblems[k].lit.userData.glow.value =
           PAVILION_EMBLEM.glowNight + (PAVILION_EMBLEM.glowDay - PAVILION_EMBLEM.glowNight) * light;
+    },
+    fillIcon871(project) {
+      const entry = emptyFaces871.get(project);
+      if (!entry || projectOf(entry.index) !== project || !project.iconImage) return false;
+      if (!entry.emblem.face871(project.iconImage)) return false;
+      emptyFaces871.delete(project);
+      return true;
     },
     get birthdays() {
       return birthdays;

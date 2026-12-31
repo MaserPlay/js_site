@@ -1,3 +1,30 @@
+import { announcementIcon } from './project-mark.mjs';
+function available(element) {
+  return element && element.isConnected && !element.matches(':disabled') &&
+    !element.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"]') &&
+    element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
+}
+export function keepModalFocus(dialog) {
+  dialog.addEventListener('keydown', event => {
+    if (!dialog.open || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.altKey || event.metaKey ||
+        event.target.closest?.('dialog') !== dialog) return;
+    // Escape uses the native cancel event, including the announcement history.
+    if (event.key !== 'Tab') return;
+    // Re-evaluate the links after an announcement refresh or media change.
+    // Only links and buttons take part in the tab order in these dialogs.
+    const controls = Array.from(dialog.querySelectorAll('a[href],button,[tabindex]')).filter(element =>
+      element.tabIndex >= 0 && element.closest('dialog') === dialog && available(element));
+    const current = dialog.ownerDocument.activeElement;
+    const first = controls[0], last = controls[controls.length - 1];
+    const reverse = event.shiftKey;
+    if (controls.includes(current) && current !== (reverse ? first : last)) return;
+    event.preventDefault();
+    const next = reverse ? last : first;
+    if (next) next.focus();
+    else dialog.querySelector('h2[tabindex="-1"]')?.focus();
+  });
+}
 // A single native dialog presents the complete collection without a detail/list detour.
 export function mountAnnouncements({
   document,
@@ -19,10 +46,13 @@ export function mountAnnouncements({
   beforeOpen = () => {},
   feedback = () => {}
 }) {
+  keepModalFocus(dialog);
+  let closing = false;
   let active = false,
     returnFocus = null;
   const state = () => window.history.state || {};
   const safeHref = value => {
+    if (!value) return null;
     try {
       const url = new URL(value, document.location.origin);
       return ['https:', 'http:'].includes(url.protocol) ? value : null;
@@ -34,19 +64,20 @@ export function mountAnnouncements({
     if (!dialog.open) dialog.showModal();
     title.focus({ preventScroll: true });
   };
-  const show = () => {
+  const show = event => {
     if (!records.length) return;
     if (active) {
       render();
       return;
     }
-    returnFocus = document.activeElement;
+    const anchor = event?.currentTarget;
+    returnFocus = anchor === access || anchor === overview ? anchor : document.activeElement;
     beforeOpen();
     active = true;
     window.history.pushState(
       {
         ...state(),
-        announcement: { collection: true, entry: document.activeElement === overview ? 'overview' : 'access' }
+        announcement: { collection: true, entry: returnFocus === overview ? 'overview' : 'access' }
       },
       '',
       window.location.href
@@ -55,11 +86,16 @@ export function mountAnnouncements({
     render();
   };
   const dismiss = () => {
-    if (active) window.history.back();
+    if (!active || closing) return;
+    closing = true;
+    window.history.back();
   };
   const handlePopstate = () => {
+    closing = false;
     const next = state().announcement,
       owned = active || !!next;
+    // A Forward entry may refer to a collection the publisher has since removed.
+    if (next && !active && !records.length) return false;
     if (next) {
       if (!active) {
         returnFocus =
@@ -71,26 +107,25 @@ export function mountAnnouncements({
     } else if (active) {
       active = false;
       dialog.close();
-      returnFocus?.focus({ preventScroll: true });
+      const trigger = [returnFocus, overview, access, document.getElementById('settings')].find(available);
+      trigger?.focus({ preventScroll: true });
+      returnFocus = null;
     }
     return owned;
   };
   title.textContent = labels.banners;
   back.hidden = true;
-  records.forEach((record, index) => {
+  let waiting = null;
+  const fill = () => {
+    container.replaceChildren();
+    records.forEach((record, index) => {
     const article = document.createElement('article');
     article.className = 'banner banner-complete';
     const heading = document.createElement('h3');
     heading.id = 'banner-heading-' + index;
     heading.textContent = record.title;
     article.setAttribute('aria-labelledby', heading.id);
-    if (record.image) {
-      const image = document.createElement('img');
-      image.src = record.image;
-      image.alt = '';
-      image.loading = 'lazy';
-      article.append(image);
-    }
+    article.append(announcementIcon(record, index));
     const body = document.createElement('div');
     body.className = 'banner-body';
     const text = document.createElement('p');
@@ -117,12 +152,30 @@ export function mountAnnouncements({
     const first = records[0];
     ribbonTitle.textContent = first.title;
     ribbonExcerpt.textContent = first.description;
-    ribbonImage.hidden = !first.image;
-    if (first.image) {
-      ribbonImage.src = first.image;
-      ribbonImage.addEventListener('error', () => (ribbonImage.hidden = true), { once: true });
-    }
+    const slot = document.getElementById(ribbonImage.id) || ribbonImage;
+    slot.replaceWith(Object.assign(announcementIcon(first, 0), { id: ribbonImage.id }));
   }
+  };
+  fill();
+  const update = next => {
+    if (dialog.open || active) { waiting = next; return; }
+    if (JSON.stringify(records) === JSON.stringify(next) &&
+        !overview.querySelector('[data-garden-mark="fallback"]') &&
+        !container.querySelector('[data-garden-mark="fallback"]')) return;
+    records = next;
+    fill();
+  };
+  dialog.addEventListener('close', () => {
+    if (waiting) {
+      const next = waiting;
+      waiting = null;
+      const previous = document.activeElement;
+      update(next);
+      if ((previous === overview || previous === access) && !available(previous)) {
+        [overview, access, document.getElementById('settings')].find(available)?.focus({ preventScroll: true });
+      }
+    }
+  });
   const cue = overview.querySelector('.announcement-read');
   if (cue?.firstChild) cue.firstChild.textContent = labels.allAnnouncements + ' ';
   overview.addEventListener('click', show);
@@ -132,5 +185,5 @@ export function mountAnnouncements({
     event.preventDefault();
     dismiss();
   });
-  return { show, handlePopstate };
+  return { show, handlePopstate, update };
 }

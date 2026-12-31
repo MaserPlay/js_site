@@ -655,7 +655,7 @@
   pointer-events: none;
 }
 @starting-style {
-  #garden-app .hero:not([hidden]) {
+  #garden-app[data-ready='true'] .hero:not([hidden]) {
     opacity: 0;
     scale: 0.98;
   }
@@ -997,7 +997,7 @@
 #garden-app[data-ready='true'] .garden-header {
   animation: ui-drop 0.7s var(--glide) 0.1s backwards;
 }
-#garden-app[data-ready='true'] .hero > * {
+#garden-app[data-ready='true'] .hero > :is(#start,.hero-hint) {
   animation: ui-rise 0.8s var(--glide) backwards;
 }
 #garden-app[data-ready='true'] .hero > :nth-child(1) {
@@ -1410,3 +1410,399 @@
     background: linear-gradient(180deg, rgba(66, 54, 96, 0.9), rgba(28, 22, 46, 0.94));
   }
 }
+
+/* Project icons stay reachable on a two-row phone dock. Keep the original
+   birthday clearance, the entry, the portal and the 44px arrows. */
+#garden-app #journey-label-short { display: none; }
+#garden-app .rune-portal .rune-core img[data-garden-mark="icon"] { object-fit: contain; }
+#garden-app :is(#project-icon, .rune-sigil img, .route-dots img, .project-switch-list img)[data-garden-mark="icon"] {
+  background-color: #f5f2ffad;
+}
+@media (max-width: 460px) {
+  #garden-app .journey-center:has(#route-dots button) { overflow: hidden; }
+  #garden-app .journey-center:has(#route-dots button) .journey-caption {
+    flex-direction: row;
+    justify-content: center;
+    gap: 4px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+  #garden-app .journey-center:has(#route-dots button) #journey-count { font-size: 11px; }
+  #garden-app .journey-center #route-dots:not(:empty) {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    touch-action: pan-x pan-y;
+    align-items: center;
+  }
+  #garden-app .journey-center #route-dots:not(:has(.has-birthday)) {
+    padding: 0;
+    scroll-padding-inline: 0;
+    gap: 0;
+    height: 44px;
+  }
+  #garden-app .journey-center #route-dots:not(:has(.has-birthday)) button {
+    flex: 0 0 33.3333%;
+    width: auto;
+    min-width: 40px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    scroll-snap-align: center;
+  }
+  #garden-app .journey-center #route-dots button:first-child { margin-inline-start: auto; }
+  #garden-app .journey-center #route-dots button:last-child { margin-inline-end: auto; }
+  #garden-app .journey-center #route-dots button > img { flex: none; }
+}
+@media (max-width: 370px) {
+  #garden-app .journey-center:has(#route-dots button) #journey-label { display: none; }
+  #garden-app .journey-center:has(#route-dots button) #journey-label-short { display: inline; }
+  #garden-app .journey-center #route-dots:not(:has(.has-birthday)) button { flex-basis: 50%; }
+}
+@media (max-width: 312px) {
+  #garden-app .journey-center #route-dots:not(:has(.has-birthday)) button { flex-basis: 100%; }
+  #garden-app .journey-center:has(#route-dots button) #journey-label-short { display: none; }
+}
+
+/* Escape the card's clipped scrolling surface and the gallery's stacking context.
+   Keep this selector independent of the state of a collapsed card. */
+#garden-app > #project-switch-list:not([hidden]) {
+  position: fixed;
+  z-index: 85;
+  pointer-events: auto;
+  box-sizing: border-box;
+  margin: 0;
+  background: #231b38;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+#garden-app > #project-switch-list > button { min-width: 0; }
+#garden-app #media-viewer #gallery-dots img:is([data-garden-mark="pending"], [data-garden-mark="fallback"], [data-garden-mark="absent"]) {
+  background-color: #24213c;
+  object-position: center;
+  object-fit: contain;
+}
+
+/* Keep a square fallback inside the short landscape thumbnail. Number missing
+   shots so users can still tell the entries apart before a response arrives. */
+#garden-app #media-viewer #gallery-dots { counter-reset: garden-slide; }
+#garden-app #media-viewer #gallery-dots button {
+  counter-increment: garden-slide;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#garden-app #media-viewer #gallery-dots button img { min-width: 0; min-height: 0; }
+#garden-app #media-viewer #gallery-dots button[data-kind="image"] img:not([data-garden-mark="icon"]) {
+  position: absolute;
+  inset: 0;
+  padding: 5px 24px 5px 5px;
+  box-sizing: border-box;
+}
+#garden-app #media-viewer #gallery-dots button[data-kind="image"]:has(img[data-garden-mark]:not([data-garden-mark="icon"]))::before {
+  content: counter(garden-slide);
+  position: absolute;
+  z-index: 1;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 18px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f4f2ff;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Standalone icons remain visible without the media host, including on
+   the very narrow layout where the old dialog hid every picture. */
+#garden-app #overview-announcement-image[data-garden-mark="icon"],
+#banners-dialog #banner-list .banner-complete > img[data-garden-mark="icon"] {
+  background-color: #f4f0ffac;
+}
+#banners-dialog #banner-list .banner-complete > img { flex: none; }
+#garden-app #banners-entry > svg { flex: none; width: 18px; height: 18px; }
+#gallery-image[data-photo-state="pending"], #image-full[data-photo-state="pending"] {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+@media(max-width:350px) {
+  #banners-dialog #banner-list .banner-complete {
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  #banners-dialog #banner-list .banner-complete > img {
+    display: block;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 9px;
+  }
+}
+
+/* Labels reserve their intrinsic width. The scrollable project rail owns
+   the flexible space instead of squeezing the words into the next button. */
+@media (min-width: 461px) {
+  #garden-app .journey-bar > :is(.portal-button, #arrange, .music-button, #previous, #next) {
+    flex-shrink: 0;
+  }
+  #garden-app .journey-bar > .portal-button {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
+    white-space: nowrap;
+  }
+  #garden-app .journey-bar > .portal-button > :is(.portal-icon, .ride-glyph, span:last-child) {
+    flex: none;
+  }
+  #garden-app .journey-bar > .portal-button > span:last-child {
+    width: max-content;
+    min-width: max-content;
+    max-width: none;
+    white-space: nowrap;
+    line-height: 1.32;
+  }
+  #garden-app .journey-bar > .journey-center {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}
+@media (min-width: 461px) and (max-width: 1120px) {
+  #garden-app .journey-bar > .portal-button {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 4px 10px;
+    border-radius: 18px;
+  }
+  #garden-app .journey-bar > .portal-button > :is(.ride-glyph, .portal-icon),
+  #garden-app .journey-bar .portal-icon svg.portal-swirl {
+    width: 22px;
+    height: 22px;
+  }
+}
+@media (min-width: 461px) and (max-width: 740px) {
+  #garden-app .journey-bar > .portal-button { padding-inline: 5px; }
+}
+@media (min-width: 461px) and (max-width: 540px) {
+  #garden-app .journey-bar > .portal-button { padding-inline: 3px; }
+}
+@media (max-width: 460px) {
+  #garden-app .journey-bar > .portal-button { min-width: 0; padding-inline: 3px; height: auto; }
+  #garden-app .journey-bar > .portal-button > span:last-child {
+    line-height: 1.32;
+    max-width: 100%;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+}
+#garden-app #arrange-panel :is(.catalog-note,.catalog-line) {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--glass-ink,#fbf7ff);
+  opacity: .86;
+  text-align: left;
+  margin: 0;
+  padding-inline: 2px;
+  overflow-wrap: anywhere;
+}
+#garden-app #arrange-panel .catalog-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#garden-app #arrange-panel #catalog-retry { flex: none; min-height: 40px; color: inherit; }
+#garden-app #arrange-panel #hidden-hint { margin-top: -3px; }
+#garden-app #arrange-panel :is(.catalog-note,.catalog-line):empty { display: none; }
+
+#garden-app #arrange-panel :is(#catalog-direction,#hidden-hint) {
+  color: #e7dff3; margin: 4px 0 9px; line-height: 1.36;
+}
+#garden-app #arrange-panel .catalog-line {
+  border-top: 1px solid #eddaff25; margin-top: 3px; padding-top: 5px;
+}
+#garden-app #arrange-panel .settings-cue { margin-block: 0 12px; }
+#garden-app #arrange-panel #filters-heading {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0;
+}
+@media (min-height: 551px) {
+  #garden-app #arrange-panel {
+    bottom: calc(var(--journey-bar-top, 135px) + 8px);
+    max-height: calc(100svh - var(--journey-bar-top, 135px) - 86px);
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 740px), (max-height: 800px) {
+  #garden-app #arrange-panel { padding: 12px 14px; }
+  #garden-app #arrange-panel .settings-cue { display: none; }
+  #garden-app #arrange-panel .preferences-heading { margin: 0 0 6px; }
+  #garden-app #arrange-panel #sort-key.sort-dial > button {
+    min-height: 54px; padding: 6px 1px; gap: 4px;
+  }
+  #garden-app #arrange-panel .project-filters > label {
+    min-height: 46px !important; padding-block: 4px !important; gap: 8px !important;
+  }
+  #garden-app #arrange-panel .sort-direction { margin: 7px 0 0; min-height: 46px; padding-block: 3px; }
+  #garden-app #arrange-panel .filter-status { min-height: 27px; margin: 0; }
+  #garden-app #arrange-panel .filter-status button { min-height: 38px; }
+  #garden-app #arrange-panel .catalog-line { margin: 0; padding-top: 2px; }
+}
+
+/* Holiday preview: native select, independent effects level and two touch actions.
+   No per-frame callbacks, animation, icon files or changes to the 3D palette. */
+#garden-app #preferences #holiday-panel {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 15px 0 3px;
+  padding: 12px 14px 14px;
+  border: 1px solid #e1ccff35;
+  border-radius: 18px;
+  background: linear-gradient(145deg,#44346061,#211b3680);
+  color: #f9f3ff;
+}
+#garden-app #preferences #holiday-panel[data-active="true"] {
+  background: radial-gradient(160px 120px at 0 0,#edb67c26,transparent),linear-gradient(145deg,#453464aa,#1e1a38a1);
+  border-color: #efd7b549;
+}
+#holiday-panel .holiday-heading, #holiday-panel .holiday-loudness {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#holiday-panel .holiday-heading { margin-bottom: 10px; }
+#garden-app #preferences #holiday-preview-label {
+  flex: 1;
+  color: #ffe4af;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: .1em;
+  margin: 0;
+}
+#garden-app #preferences #holiday-panel svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  flex: none;
+}
+#garden-app #preferences #holiday-panel .holiday-heading svg {
+  width: 30px;
+  height: 30px;
+  color: #ffe0a4;
+}
+#holiday-panel .holiday-gleam { fill: currentColor; stroke: none; }
+#garden-app #holiday-panel #holiday-preview {
+  min-height: 44px;
+  width: 100%;
+  max-width: 100%;
+  padding: 8px;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  border-color: #ebd9ff55;
+}
+#garden-app #preferences #holiday-panel small {
+  display: block;
+  margin: 8px 0 0;
+  color: #e2d6f3;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#holiday-panel .holiday-actions {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 8px;
+}
+#garden-app #preferences #holiday-panel button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff0d;
+  border: 1px solid #eadcff61;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+#garden-app #preferences #holiday-panel #holiday-replay:not(:disabled) {
+  background: linear-gradient(115deg, #f6eafa, #dbc4ff);
+  border-color: transparent;
+  color: #2d1c48;
+}
+#garden-app #preferences #holiday-panel button:disabled { opacity: .57; cursor: default; }
+#garden-app #preferences #holiday-panel button:active:not(:disabled) { opacity: .83; }
+#garden-app #preferences #holiday-panel :is(button,input):focus-visible {
+  outline: 2px solid #fff3c2;
+  outline-offset: 2px;
+}
+#holiday-panel .holiday-loudness {
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1px solid #e5d8ff29;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+#garden-app #preferences #holiday-panel .holiday-loudness label {
+  display: block;
+  padding: 0;
+  margin: 0;
+  min-height: auto;
+  font-size: inherit;
+  font-weight: 600;
+  color: inherit;
+}
+#holiday-percent { color: #ffe4b0; }
+#garden-app #preferences #holiday-volume {
+  display: block;
+  appearance: auto;
+  accent-color: #ead6ff;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  cursor: pointer;
+  padding: 0;
+}
+#garden-app #preferences #holiday-panel #holiday-sound-status {
+  margin-top: 0;
+  min-height: 2.8em;
+}
+#garden-app #preferences #holiday-panel #holiday-sound-status[data-state="error"] { color: #ffcfbc; }
+@media(max-width:350px) {
+  #garden-app #preferences #holiday-panel { padding-inline: 10px; }
+  #garden-app #preferences #holiday-panel button { font-size: 12px; gap: 4px; }
+}
+/* Keep the screen reader's status when the order panel already describes it. */
+@media (max-width: 740px), (max-height: 800px) {
+  #garden-app #arrange-panel:not([hidden]) ~ #arrange-caption {
+    opacity: 0; visibility: visible; pointer-events: none; animation: none;
+  }
+}
+@media (min-width: 461px) and (max-width: 740px) {
+  #garden-app .journey-bar > #portal.portal-button { min-width: 44px; }
+}
+
+/* The full-size gallery uses layer 40. An explicitly opened popover
+   must remain in front of the viewer, including its thumbnail strip. */
+#garden-app #preferences:not([hidden]),
+#garden-app #arrange-panel:not([hidden]) { z-index: 46; }
+
+/* Garden preview label */#garden-app .brand[data-mp]>#mp-release{display:flex;align-items:center;max-width:100%;height:1.4em;letter-spacing:0;text-shadow:none}#garden-app .brand[data-mp]>#mp-release>span{display:flex;align-items:stretch;margin:0 .144em;max-width:calc(100% - .288em);height:1.28em;transform:matrix(1,0,-.225,1,0,0);line-height:1.28;color:#fff;position:relative;background:#1958c7}#garden-app .brand[data-mp]>#mp-release>span>i{position:relative;display:grid;place-items:center;font:inherit;overflow:hidden;width:3.80042em;flex:none;color:transparent}#garden-app .brand[data-mp]>#mp-release>span>i>svg{display:block;position:absolute;inset:0;margin:auto;width:2.92042em;height:0.815em;pointer-events:none}#garden-app .brand[data-mp]>#mp-release>span>strong{display:block;flex:none;min-width:max-content;overflow:visible;text-overflow:clip;padding-inline:.40em .46em;background:#1958c7;color:#ffffff;font:700 1em/1.28 Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0.015em;white-space:nowrap}#garden-app .brand[data-mp]>#mp-release>span>strong:empty{display:none}@media(forced-colors:active){#garden-app .brand[data-mp]>#mp-release>span>i{color:LinkText}#garden-app .brand[data-mp]>#mp-release>span>i>svg{display:none}}/* End preview label */

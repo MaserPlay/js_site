@@ -283,34 +283,54 @@ const WEAVE = { stake: 0.1, strand: 0.07, bow: 0.55, pad: { width: 0.075, height
 
 // Shader patches only use sin/cos/clamp/min/max: nothing that can turn into NaN for the bloom pass.
 export const BALLOON_VERTEX =
-  '#include <begin_vertex>\n\tvSkyGlow = clamp( skyGlow, 0.0, 1.0 ); vSkyWicker = skyWicker; vWickerPosition = position; vWickerNormal = normal;';
+  '#include <begin_vertex>\n\tvSkyGlow = clamp( skyGlow, 0.0, 1.0 ); vSkyWicker = skyWicker; vWickerPosition = position; vWickerNormal = normal; if(skyWicker>1.5&&skyWicker<2.5){vWickerPosition.x=normal.z*position.x-normal.x*position.z;vWickerNormal=normalMatrix[1];}';
 export const BALLOON_FRAGMENT = `#include <emissivemap_fragment>
     totalEmissiveRadiance *= mix( vec3( 0.55 ), clamp( vColor.rgb, 0.0, 1.0 ), 0.65 ) * vSkyGlow;
     if (vSkyWicker > 2.5) {
-      // The open basket's floor (round 13, owner: one flat colour): boards across it with dark seams, a little grain
-      // and a leather binding along the foot of the walls.
+
+
       float board = vWickerPosition.z * 7.5;
       float seam = smoothstep(0.42, 0.5, abs(fract(board) - 0.5));
       float grain = 0.5 + 0.5 * cos(vWickerPosition.x * 40.0 + floor(board) * 2.3);
       float binding = smoothstep(0.74, 0.77, max(abs(vWickerPosition.x), abs(vWickerPosition.z)));
       diffuseColor.rgb *= (0.88 + 0.08 * grain + 0.08 * fract(floor(board) * 0.618)) * (1.0 - 0.5 * seam);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.085, 0.04), binding * 0.85);
-    } else if (vSkyWicker > 0.5) {
-      float u = abs(vWickerNormal.x) > 0.5 ? vWickerPosition.z : vWickerPosition.x;
-      float row = floor((vWickerPosition.y + 8.68) * 14.0);
-      float weft = 0.5 + 0.5 * cos((vWickerPosition.y + 8.68) * 87.9646);
-      float crossing = 0.5 + 0.5 * cos(u * 62.8319 + mod(row, 2.0) * 3.14159);
-      // Reduce fine contrast when the weave falls below the screen pixel footprint.
-      float detail = 1.0 - smoothstep(0.25, 1.0, max(fwidth(u * 10.0), fwidth(vWickerPosition.y * 14.0)));
-      // Round 5 (owner: the baskets looked soapy): deeper gaps between the strands and the stakes.
-      diffuseColor.rgb *= mix(0.86, 0.62 + 0.28 * weft + 0.14 * crossing, detail);
-      if (vSkyWicker > 1.5) {
-        // Far walls (DEFAULT_BALLOON_BASKET, rim at y -8.65, depth 0.82): leather corner posts and a strap round the
-        // middle, painted so the far baskets match the open one at no extra triangles (round 5).
-        float post = smoothstep(0.80, 0.83, abs(u));
-        float strap = 1.0 - smoothstep(0.022, 0.032, abs(vWickerPosition.y + 9.06));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.19, 0.085, 0.04), max(post, strap) * 0.85);
-      }
+    } else if (vSkyWicker > 1.5) {
+      // An open scenic car needs convincing relief even when it floats
+      // close to the dock. Face coordinates span a whole number of courses.
+      // Filter the wicker and its supports separately across a screen pixel.
+      float uW=vWickerPosition.x;
+      vec2 gridW=vec2((uW+.88)*6.8181818,(vWickerPosition.y+9.47)*9.7560976);
+      vec2 fwW=fwidth(gridW);
+      float cellW=1.-smoothstep(.36,1.03,max(fwW.x,fwW.y));
+      float pairW=1.-smoothstep(.18,.51,fwW.y);
+      vec2 idW=floor(gridW);
+      vec2 pW=fract(gridW)*2.-1.;
+      float zW=fract(gridW.y*2.)*2.-1.;
+      float archW=1.-pW.x*pW.x;
+      float faceW=1.-2.*mod(idW.x+idW.y,2.);
+      float postW=(1.-smoothstep(.165,.24+min(fwW.x,.18),abs(pW.x)))*max(-faceW,0.);
+      float splitW=smoothstep(.61,.99,abs(zW));
+      float lightW=1.0 + .12*(fract(idW.y*.61803)-.5) + .25*faceW*archW;
+      lightW+=pairW*(.17*zW-.42*splitW);
+      float reedW=mix(lightW,.94-.47*abs(pW.x)*4.+.26*pW.x*4.,postW);
+      reedW-=.19*smoothstep(.80,.99,abs(pW.y));
+      diffuseColor.rgb*=mix(.91,max(.26,reedW),cellW);
+      vec3 upW=normalize(vWickerNormal);
+      float beltW=1.-smoothstep(.021,.035+.047*min(fwW.y,.7),abs(vWickerPosition.y+9.06));
+      float guardW=max(smoothstep(.778,.822,abs(uW)),smoothstep(.714,.79,-vWickerPosition.y-8.65));
+      float boundW=max(beltW,guardW);
+      vec2 reliefW=mix(vec2(.33*pW.x*faceW,zW*.48*pairW),vec2(pW.x*2.4,0.),postW);
+      normal=normalize(normal+(cross(upW,normal)*reliefW.x+upW*reliefW.y)*(cellW*(1.-boundW)));
+      float edgeW=1.-smoothstep(.005,.014+fwW.y*.07,abs(abs(vWickerPosition.y+9.06)-.019));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.155,.065,.031)*(.76+.46*edgeW),.965*boundW);
+    } else if (vSkyWicker > .5) {
+      // Fine split reed on the passenger wall, already curved in geometry.
+      // Fade the fine fibre before one ribbon spans less than three pixels.
+      float rowW=(vWickerPosition.y+9.47)*21.95122;
+      float closeW=1.-smoothstep(.09,.32,fwidth(rowW));
+      float grainW=.5+.5*cos(12.56637*rowW+1.15*(vWickerPosition.x+vWickerPosition.z));
+      diffuseColor.rgb*=1.+closeW*(.085-.20*grainW);
     }`;
 export const BIRD_VERTEX = `vec3 transformed = vec3( position );
 if (birdPart > 0.5 && birdPart < 1.5) {
@@ -722,8 +742,11 @@ function balloonKit(THREE) {
   }
   function envelope(b, palette, detailed) {
     const G = ENV.gores,
-      S = ENV.sub,
+      slice = [0, .026, .285, .5, .715, .974, 1],
+      tint = [.555, .92, 1.002, 1.04, 1.002, .92, .555],
+      S = detailed ? slice.length-1 : ENV.sub,
       gores = palette.gores.map(color),
+      thread = new THREE.Color(),
       accent = color(palette.accent),
       crown = color(palette.crown),
       skirt = color(palette.skirt);
@@ -731,7 +754,7 @@ function balloonKit(THREE) {
       // Background envelopes retain every gore, colour boundary and extremum. Removing
       // four intermediate rings funds solid birds; maximum outline deviation is 0.068 m.
       const rows = detailed
-        ? profile
+        ? (profile[0].band === 'accent' ? [profile[0], upperRow(.009), upperRow(.161), profile[1]] : profile)
         : profile.filter(
             (row, i) => !(row.band === 'lower' && [1, 3, 5].includes(i)) && !(row.band === 'crown' && i === 2)
           );
@@ -747,8 +770,8 @@ function balloonKit(THREE) {
                   : gores[(g + (band === 'upper' && palette.offset ? 1 : 0)) % gores.length],
           base = b.p.length / 3;
         for (let j = 0; j <= S; j++) {
-          const u = j / S,
-            theta = ((g + u) / G) * TAU,
+          const u = detailed ? slice[j] : j / S,
+            theta = ((g + u) % G / G) * TAU,
             bulge = 1 + ENV.bulge * Math.sin(Math.PI * u),
             slope = (ENV.bulge * G * Math.cos(Math.PI * u)) / 2,
             sin = Math.sin(theta),
@@ -762,7 +785,11 @@ function balloonKit(THREE) {
               band === 'skirt'
                 ? 1
                 : clamp(1 - (0.7 * (row.y - ENV.throatY)) / (ENV_TOP - ENV.throatY), 0.25, 1);
-            vertex(b, row.r * bulge * sin, row.y, row.r * bulge * cos, nx, ny, nz, col, glow);
+            const seam = j === 0 || j === S;
+            const hem = band === 'accent' && (row === rows[0] || row === rows[rows.length-1]);
+            const fabric = detailed ? tint[j] * (hem ? .685 : 1) : (seam ? .94 : 1.02);
+            thread.copy(col).multiplyScalar(fabric);
+            vertex(b, row.r * bulge * sin, row.y, row.r * bulge * cos, nx, ny, nz, thread, glow);
           }
         }
         const n = rows.length;
@@ -803,126 +830,146 @@ function balloonKit(THREE) {
     // Tank covers: dark navy padded fabric, as on real balloon cylinders (bare pale steel read as a blob).
     TANK = color(0x2c3b52),
     CREAM = color(0xf7ecd9);
-  // Basket weave on one wall face centred at (cx, cy, cz) facing (nx, 0, nz), half-width w, height d: rows of
-  // strands passing over and under the stakes. Each cell is lighter in the middle and its normals bow up and
-  // down, so the strands read as round under any light. Build time only.
+
+  // Passenger weave. Each paired willow ribbon runs continuously across a wall.
+  // The ends disappear into the leather posts. The two faces have opposite phasing.
   const shade = new THREE.Color();
-  function weave(b, cx, cy, cz, nx, nz, w, d, seed, coarse = 1) {
-    // u × up = n keeps every face wound outwards.
-    const ux = nz,
-      uz = -nx,
-      cols = Math.max(4, Math.round((w * 2) / (WEAVE.stake * coarse))),
-      rows = Math.max(3, Math.round(d / (WEAVE.strand * coarse)));
-    for (let r = 0; r < rows; r++) {
-      const v0 = -d / 2 + (d * r) / rows,
-        v1 = v0 + d / rows,
-        vary = 0.92 + 0.16 * fract(Math.sin((r + 1) * 12.9898 + seed * 78.233) * 43758.5453);
-      for (let c = 0; c < cols; c++) {
-        const u0 = -w + (w * 2 * c) / cols,
-          u1 = u0 + (w * 2) / cols,
-          over = (c + r + seed) % 2 === 0,
-          base = over ? WICKER : WICKER_DARK,
-          k = b.p.length / 3;
-        // Rows: top edge, middle, bottom edge; columns: left seam, middle, right seam (where the stake shows).
-        for (const [v, light, bow] of [
-          [v1, 0.86, WEAVE.bow],
-          [(v0 + v1) / 2, over ? 1.06 : 0.98, 0],
-          [v0, 0.82, -WEAVE.bow]
-        ])
-          for (const [u, seam] of [
-            [u0, 0.9],
-            [(u0 + u1) / 2, 1],
-            [u1, 0.9]
-          ]) {
-            shade.copy(base).multiplyScalar(light * seam * vary);
-            vertex(b, cx + ux * u, cy + v, cz + uz * u, nx, bow, nz, shade, 0);
-          }
-        for (const [p, q] of [
-          [3, 0],
-          [6, 3]
-        ])
-          for (let j = 0; j < 2; j++)
-            b.i.push(k + p + j, k + p + j + 1, k + q + j + 1, k + p + j, k + q + j + 1, k + q + j);
+  function weave(b, cx, cy, cz, nx, nz, w, d, seed) {
+    const ux = nz, uz = -nx, side = w - .012;
+    const stakes = Math.max(4, Math.round(w * 2 / .154));
+    const pairs = Math.max(4, Math.round(d / .09));
+    const pitch = 2 * side / stakes, course = d / (2 * pairs);
+    function at(u, v, lift, tangent, rise, color, light, fibre=0) {
+      shade.copy(color).multiplyScalar(light);
+      vertex(b, cx + ux*u + nx*lift, cy + v, cz + uz*u + nz*lift,
+        nx + ux*tangent, rise, nz + uz*tangent, shade, 0, fibre);
+    }
+    function span(k) {
+      b.i.push(k, k+2, k+3, k, k+3, k+1);
+    }
+    // Recessed dark backing is seen only through the narrow gaps between the reeds.
+    let k = b.g.length;
+    for (const u of [-w,w]) {
+      at(u,-d/2,-.021,0,0,LEATHER,1.12);
+      at(u, d/2,-.021,0,0,LEATHER,1.12);
+    }
+    span(k);
+    const post = Math.min(.022,.15*pitch);
+    for (let i=0; i<stakes; ++i) {
+      const mid = -side + (i+.5)*pitch;
+      k = b.g.length;
+      for (let j=-1; j<=1; ++j) {
+        const offset = j ? -.003 : .0045;
+        const tint = (j ? .76 : 1.18) * (.94+.11*fract(i*.4142+seed*.25));
+        at(mid+j*post, -d/2, offset,j*.67,0,WICKER_DARK,tint);
+        at(mid+j*post,  d/2, offset,j*.67,0,WICKER_DARK,tint);
+      }
+      span(k); span(k+2);
+    }
+    for (let r=0; r<2*pairs; ++r) {
+      const flip = ((r>>1)+seed)&1 ? -1 : 1;
+      const v = -d/2 + r*course, tint = .945+.11*fract(r*.618+seed*.29);
+      const gap = Math.min(r&1 ? .0024 : .0014,course*.08);
+      const amp = (r&1) ? .0145 : .016;
+      k = b.g.length;
+      for (let i=0; i<=2*stakes; ++i) {
+        const u = -side + i*pitch*.5;
+        const turn = (i&2) ? -flip : flip;
+        const weave = (i&1) ? turn : 0;
+        const lean = (i&1) ? 0 : -turn*amp*Math.PI/pitch;
+        const lum = tint*(.96 + (weave>0 ? .09 : weave<0 ? -.185 : 0));
+        at(u, v+gap,        weave*amp, lean,-.88, WICKER,lum*.77,1);
+        at(u, v+course-gap, weave*amp, lean, .72, WICKER,lum*1.075,1);
+        if (i) span(k+(i-1)*2);
       }
     }
   }
-  // A padded leather roll along one rim side (centre line at (cx, cy, cz), facing (nx, 0, nz)), quilted by
-  // pinches; it overlaps the next side at the corners.
-  function padding(b, cx, cy, cz, nx, nz, w) {
-    const ux = nz,
-      uz = -nx,
-      ring = 8,
-      { width: rw, height: rh, quilts } = WEAVE.pad,
-      steps = quilts * 2,
-      start = b.p.length / 3;
-    for (let i = 0; i <= steps; i++) {
-      const s = -w + (w * 2 * i) / steps,
-        pinch = i % 2 || i === 0 || i === steps ? 1 : 0.84;
-      for (let j = 0; j < ring; j++) {
-        const a = (j / ring) * TAU,
-          c = Math.cos(a),
-          sn = Math.sin(a);
-        shade.copy(PADDING).multiplyScalar((0.55 + 0.5 * Math.max(0, sn)) * (pinch < 1 ? 0.8 : 1));
-        vertex(
-          b,
-          cx + ux * s + nx * rw * c * pinch,
-          cy + rh * sn * pinch,
-          cz + uz * s + nz * rw * c * pinch,
-          (nx * c) / rw,
-          sn / rh,
-          (nz * c) / rw,
-          shade,
-          0
-        );
+  // A single closed padded rail, and two closed leather hoops following the same corners.
+  // At a tangent join the next patch reuses the entire ring, including its normal.
+  function rail86(b, h, y, belt) {
+    const outer = belt ? h+.021 : h-.023, bend = belt ? .146 : .098;
+    const w = belt ? .010 : .077, rh = belt ? .019 : .061;
+    const sections = belt ? 6 : 12, steps = belt ? 3 : 5, start = b.g.length;
+    const q = outer-bend;
+    for (let corner=0; corner<4; ++corner) {
+      const x = corner<2 ? q : -q, z = corner===0 || corner===3 ? q : -q;
+      for (let i=0; i<=steps; ++i) {
+        const theta = (corner+i/steps)*Math.PI*.5;
+        const dx = Math.sin(theta), dz = Math.cos(theta);
+        for (let j=0; j<sections; ++j) {
+          const a = j*TAU/sections, c=Math.cos(a), s=Math.sin(a);
+          const radius = bend + w*c;
+          shade.copy(belt ? STRAP : PADDING).multiplyScalar(
+            (belt ? .79 : .91) + .20*s + (j===1 && !belt ? -.10 : 0));
+          vertex(b, x+radius*dx, y+rh*s, z+radius*dz,
+            dx*c/w, s/rh, dz*c/w, shade, 0);
+        }
       }
     }
-    for (let i = 0; i < steps; i++)
-      for (let j = 0; j < ring; j++) {
-        const a = start + i * ring + j,
-          bb = a + ring,
-          c = start + (i + 1) * ring + ((j + 1) % ring),
-          d = start + i * ring + ((j + 1) % ring);
-        b.i.push(a, bb, c, a, c, d);
+    const count = 4*(steps+1);
+    for (let i=0; i<count; ++i) {
+      const a = start+i*sections, c = start+(i+1)%count*sections;
+      for (let j=0; j<sections; ++j) {
+        const k=(j+1)%sections;
+        b.i.push(a+j,c+j,c+k, a+j,c+k,a+k);
       }
+    }
   }
-  // What makes the open basket read as a real one: leather-wrapped corner posts from the floor to the rim, leather
-  // straps round the walls, corner guards at the foot, an eyelet plate where each stay meets the rim, and two gas
-  // tanks standing in the back corners with a hose up to the burner. Hot-air-basket proportions; build time only.
+  // Turn a small sleeve around a vertical post, or around a sloping stay.
+  // The end rings lie inside the neighbouring part, including the suspension rope.
+  function sleeve86(b, x, y, z, dx, dz, rows, n, bottom=false) {
+    const root = b.g.length;
+    for (let i=0; i<rows.length; ++i) {
+      const [v,r,col,light,shift=v] = rows[i];
+      const prev=rows[Math.max(0,i-1)], next=rows[Math.min(i+1,rows.length-1)];
+      const taper=(prev[1]-next[1])/(next[0]-prev[0]);
+      const lean=((next[4]??next[0])-(prev[4]??prev[0]))/(next[0]-prev[0]);
+      shade.copy(col).multiplyScalar(light);
+      for (let j=0; j<n; ++j) {
+        const a=j*TAU/n, s=Math.sin(a), c=Math.cos(a);
+        vertex(b,x+dx*shift+r*s,y+v,z+dz*shift+r*c,s,taper-(dx*s+dz*c)*lean,c,shade,0);
+        if (i) {
+          const last=root+(i-1)*n, p=last+j, q=last+(j+1)%n;
+          b.i.push(p,q,q+n,p,q+n,p+n);
+        }
+      }
+    }
+    if (bottom) {
+      const center = vertex(b,x,y+rows[0][0],z,0,-1,0,LEATHER,0);
+      for (let j=0; j<n; ++j) b.i.push(center,root+(j+1)%n,root+j);
+    }
+  }
   function basketFittings(b, h, d, rimY) {
-    const bottom = rimY - d,
-      corners = [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1]
-      ];
-    for (const [sx, sz] of corners) {
-      rod(b, sx * h, bottom + 0.08, sz * h, sx * h, rimY, sz * h, 0.06, STRAP);
-      box(b, sx * h, bottom + 0.08, sz * h, 0.17, 0.16, 0.17, STRAP);
-      box(b, sx * (h - 0.04), rimY + 0.09, sz * (h - 0.04), 0.07, 0.04, 0.07, METAL);
-    }
-    for (const [nx, nz] of [
-      [0, 1],
-      [1, 0],
-      [0, -1],
-      [-1, 0]
-    ])
-      for (const f of [0.3, 0.7]) {
-        const y = rimY - d * f,
-          ox = nx * (h + 0.017),
-          oz = nz * (h + 0.017);
-        rod(
-          b,
-          ox + nz * (h - 0.1),
-          y,
-          oz - nx * (h - 0.1),
-          ox - nz * (h - 0.1),
-          y,
-          oz + nx * (h - 0.1),
-          0.022,
-          STRAP
-        );
+    const bottom=rimY-d;
+    rail86(b,h,rimY+.031,false);
+    for (const t of [.30,.70]) rail86(b,h,rimY-d*t,true);
+    const stay = (.25-h)/(-6.75-rimY);
+    const post = [
+      [0,.068,LEATHER,.82,0], [.014,.084,LEATHER,1,0], [.089,.084,STRAP,.85,0],
+      [.100,.079,STRAP,1.08,0], [.108,.073,STRAP,.87,0],
+      [d-.055,.073,STRAP,1,0], [d-.045,.078,LEATHER,1.04,0], [d+.026,.075,LEATHER,.87,.012]
+    ];
+    const ferrule = [
+      [.046,.055,STRAP,.86], [.087,.060,STRAP,1.06], [.095,.059,BRASS,.93],
+      [.108,.055,BRASS,1.1], [.114,.044,STRAP,.87], [.178,.041,STRAP,1.02],
+      [.184,.044,BRASS,.92], [.199,.044,BRASS,1.1], [.207,.016,BRASS,.84]
+    ];
+    const socket = [
+      [.069,.029,STRAP,.84], [.094,.033,STRAP,1.04], [.099,.031,BRASS,1.05],
+      [.109,.028,BRASS,.93], [.113,.008,BRASS,.73]
+    ];
+    for (const [v,r,col,lit] of ferrule) post.push([d+v,r,col,lit,.031+stay*v]);
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      sleeve86(b,sx*(h-.031),bottom,sz*(h-.031),sx,sz,post,10,true);
+      // Match both spans of the eight existing suspension ropes. Their endpoints are unchanged.
+      for (const front of [false,true]) {
+        const x=sx*h*(front ? BASKET_ROPE_SIDE : 1), z=sz*h*(front ? 1 : BASKET_ROPE_SIDE);
+        const u=Math.sin(Math.PI/8), v=Math.cos(Math.PI/8);
+        const dx=(sx*(front ? u : v)-x)/(RING_Y-rimY-.06);
+        const dz=(sz*(front ? v : u)-z)/(RING_Y-rimY-.06);
+        sleeve86(b,x-.06*dx,rimY,z-.06*dz,dx,dz,socket,8);
       }
+    }
     // Gas tanks in padded covers, with a brass valve collar and neck and a hose to the burner can. The cover ends
     // in a hard line at the collar (two profile points 1 mm apart): with one shared vertex the colours blended over
     // the whole shoulder and the tanks read as soft blobs (round 13).
@@ -971,8 +1018,20 @@ function balloonKit(THREE) {
         );
       for (const i of lathe.index.array) b.i.push(offset + i);
       lathe.dispose();
-      rod(b, x, y0 + 0.72, z, sx * 0.4, -7.7, -0.1, 0.012, ROPE);
-      rod(b, sx * 0.4, -7.7, -0.1, sx * 0.13, -6.8, 0, 0.012, ROPE);
+      // Keep the decorative line beside its own rear corner stay. Leave the eye sweep clear.
+      const startY = rimY + 0.165, endY = -6.835;
+      const stay = y => h + (0.25 - h) * ((y - rimY) / (-6.75 - rimY));
+      const ax = sx * (stay(startY) + 0.024), az = -stay(startY) + 0.033,
+        bx = sx * (stay(endY) + 0.024), bz = -stay(endY) + 0.033;
+      const bendX = sx * (h - .191), bendZ = -(h - .191);
+      rod(b, x, y0 + 0.72, z, bendX, rimY+.095, bendZ, .012, ROPE);
+      rod(b, bendX-sx*.004, rimY+.091, bendZ+.004, ax, startY, az, .012, ROPE);
+      rod(b, ax, startY, az, bx, endY, bz, 0.012, ROPE);
+      rod(b, bx, endY, bz, sx * 0.13, -6.8, 0, 0.012, ROPE);
+      for (const y of [rimY + 0.21, endY - 0.18]) {
+        const r = stay(y);
+        rod(b, sx * r, y, -r, sx * (r + 0.026), y, -r + 0.034, 0.026, STRAP);
+      }
     }
   }
   // basket: an open passenger basket { half, depth } (local units) that a camera can stand in; otherwise the
@@ -1082,10 +1141,8 @@ function balloonKit(THREE) {
         [0, -1],
         [-1, 0]
       ]) {
-        // The outer faces are only seen from outside the basket, at a distance: a coarser weave.
-        weave(b, nx * h, y, nz * h, nx, nz, h, d, 0, 1.35);
+        weave(b, nx * h, y, nz * h, nx, nz, h, d, 0);
         weave(b, nx * (h - t), y, nz * (h - t), -nx, -nz, h - t, d, 1);
-        padding(b, nx * (h - t / 2), rimY + 0.03, nz * (h - t / 2), nx, nz, h);
       }
       return;
     }
@@ -1126,6 +1183,10 @@ function balloonKit(THREE) {
         );
     }
     if (RIM_REVIEW) distantRim(b, h, rimY, PADDING);
+    // Four continuous corner protectors hide the join of the two outer
+    // walls. Flush with the existing bumper and inside the rope outline.
+    for (const sx of [-1,1])for(const sz of [-1,1])
+      box(b, sx*(h-.021),bottom+d*.5,sz*(h-.021),.091,d,.091,STRAP);
     if (!banner) return;
     // A small swallow-tailed banner hanging under the basket.
     const top = SOLID_FLOOR - 0.62,
@@ -1190,7 +1251,7 @@ function balloonMaterial(THREE, patch) {
     emissiveIntensity: 0
   });
   material.onBeforeCompile = patch;
-  material.customProgramCacheKey = () => 'garden-sky-balloon-1';
+  material.customProgramCacheKey = () => 'garden-sky-balloon-loom871';
   return material;
 }
 // Burner flame material, shared by the station's jet (sky-island.mjs) and the drifting balloons' instanced flames:
@@ -1218,8 +1279,9 @@ export function createFlameMaterial(THREE, height, { cross = false } = {}) {
     });
   material.onBeforeCompile = shader => {
     shader.uniforms.flameTime = time;
+    shader.uniforms.gardenAir87 = {value: material.userData.air87};
     shader.vertexShader =
-      'uniform float flameTime;\n' +
+      'uniform float flameTime;\nuniform vec3 gardenAir87;\n' +
       shader.vertexShader
         .replace(
           '#include <color_vertex>',
@@ -1241,6 +1303,17 @@ export function createFlameMaterial(THREE, height, { cross = false } = {}) {
     transformed.x += flameLean * sin( flameTime * 23.0 + flamePhase + flameUp * 5.0 );
     transformed.z += flameLean * cos( flameTime * 17.0 + flamePhase * 1.3 + flameUp * 4.0 );
     transformed.xz *= 1.0 + 0.12 * sin( flameTime * 31.0 + flamePhase * 3.0 + flameUp * 7.0 );
+    #ifdef USE_INSTANCING
+    vec2 windAxis87 = instanceMatrix[0].xz;
+    vec2 windCross87 = instanceMatrix[2].xz;
+    vec2 push87 = vec2(dot(gardenAir87.xy,windAxis87),dot(gardenAir87.xy,windCross87));
+    transformed.xz += (flameLean * .74) * push87 * inversesqrt(max(1.e-8, dot(windAxis87,windAxis87)));
+    #else
+    vec2 windAxis87 = modelMatrix[0].xz;
+    vec2 windCross87 = modelMatrix[2].xz;
+    vec2 push87 = vec2(dot(gardenAir87.xy,windAxis87),dot(gardenAir87.xy,windCross87));
+    transformed.xz += (flameLean * .74) * push87 * inversesqrt(max(1.e-8, dot(windAxis87,windAxis87)));
+    #endif
     transformed.y *= 1.0 - 0.06 * flameUp * ( 0.5 + 0.5 * sin( flameTime * 37.0 + flamePhase ) );`
         )
         .replace(
@@ -1249,8 +1322,8 @@ export function createFlameMaterial(THREE, height, { cross = false } = {}) {
             ? `#include <project_vertex>
     flameUv = vec2( flameAcross, flameUp );`
             : `#include <project_vertex>
-    // Soft outline (round 5): brightest where the flame faces the eye, fading towards its silhouette, so its few
-    // facets no longer read as a cut gem. The normal is unit and normalMatrix a rotation: its view z is the facing.
+
+
     float flameFacing = clamp( ( normalMatrix * normal ).z, 0.0, 1.0 );
     vColor.rgb *= 0.55 + 0.85 * flameFacing * flameFacing;`
         );
@@ -1269,10 +1342,11 @@ export function createFlameMaterial(THREE, height, { cross = false } = {}) {
         );
     }
   };
-  material.customProgramCacheKey = () => 'garden-flame-' + h + (cross ? '-cross' : '');
+  material.customProgramCacheKey = () => 'garden-flame-w87-' + h + (cross ? '-cross' : '');
   // Additive light does not care which side comes first: one pass, not three's back-then-front pair.
   material.forceSinglePass = cross;
   material.userData.clock = clock;
+  material.userData.air87 = new THREE.Vector3();
   return material;
 }
 // One balloon for the station: the same envelopes and shader as the drifting ones. Heights are in metres above
@@ -2358,8 +2432,9 @@ export function createSkyLife(THREE, { economy = false, startTime = 0 } = {}) {
       dirty = true;
     },
     // Wall-clock driven, capped at 250 ms per frame; nothing moves while animate is false or in economy.
-    update(now, animate) {
+    update(now, animate, breeze87) {
       if (disposed) return;
+      if (breeze87 && flames.visible && flames.count) flameMaterial.userData.air87.copy(breeze87);
       if (animating !== !!animate) {
         animating = !!animate;
         dirty = true;
@@ -2498,3 +2573,13 @@ export function createSkyLife(THREE, { economy = false, startTime = 0 } = {}) {
     }
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 290 The open basket's floor (round 13, owner: one flat colour): boards across it with dark seams, a little grain
+// GLSL 291 and a leather binding along the foot of the walls.
+// GLSL 303 Reduce fine contrast when the weave falls below the screen pixel footprint.
+// GLSL 305 Round 5 (owner: the baskets looked soapy): deeper gaps between the strands and the stakes.
+// GLSL 308 Far walls (DEFAULT_BALLOON_BASKET, rim at y -8.65, depth 0.82): leather corner posts and a strap round the
+// GLSL 309 middle, painted so the far baskets match the open one at no extra triangles (round 5).
+// GLSL 1289 Soft outline (round 5): brightest where the flame faces the eye, fading towards its silhouette, so its few
+// GLSL 1290 facets no longer read as a cut gem. The normal is unit and normalMatrix a rotation: its view z is the facing.

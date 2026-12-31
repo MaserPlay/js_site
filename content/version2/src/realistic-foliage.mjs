@@ -1,8 +1,11 @@
+import { entryTrace871 } from './bench-entry.mjs';
 // Photo-leaf foliage from the project's own CC0 maps: Poly Haven Jacaranda leaves/bark and
 // Gazania flower heads, Mundo pine needles. Nothing new is downloaded.
 // A crown is a cluster of alpha-tested spray cards whose normals follow the crown volume,
 // so light wraps around the whole canopy instead of every card shading flat.
 import { parkMillerStream } from './seeded-random.mjs';
+import { stageMapLevel, requestFullMap } from './map-levels.mjs';
+import { trackMap } from './entry-priority.mjs';
 import { gardenFile } from './garden-paths.mjs';
 const ROOT = gardenFile('assets/');
 const SIZE = 1024;
@@ -26,16 +29,101 @@ export const SPRITES = {
   ]
 };
 
-export function loadFoliageMaps(THREE, resources, invalidate = () => {}) {
-  const loader = new THREE.TextureLoader(),
+export function loadFoliageMaps(THREE, resources, invalidate = () => {}, winter = false, prepareAtlas = null,book871=null) {
+  const loader = new THREE.ImageLoader(),
     maps = {};
+  // Reuse original resolution, UV coordinates, filtering and fallback. Only texels
+  // outside the sampled areas plus a wrap-aware guard are packed for transfer.
+  const fullAtlas = new URLSearchParams(globalThis.location?.search || '').get('atlas') === 'full';
   const load = (key, file, srgb = true) => {
-    const texture = loader.load(
-      ROOT + file,
-      () => invalidate(),
-      undefined,
-      () => console.warn('Foliage map unavailable', file)
-    );
+    const address = !fullAtlas && /[.]webp$/.test(file) ? file.slice(0,-5) + '-uv1.webp' : file;
+    // Keep the texture identity and the shader variant stable even if a
+    // seasonal atlas is not visible in the initial garden.
+    const texture = new THREE.Texture();
+    const trace871=entryTrace871(),part871=trace871.local(book871,key,winter&&key==='blossoms');
+    trace871.image(part871,texture);
+    const settle = (key === 'leaves' || key === 'needles') ? trackMap() : null;
+    stageMapLevel(key, texture, invalidate);
+    const ready = image => {
+      trace871.stamp(part871,'loadedMs');
+      settle?.();
+      // Decode the original WebP in parallel with mesh generation if the
+      // browser can. Never hold up the first draw or replace its source.
+      if (settle && !prepareAtlas && typeof image.decode === 'function') {
+        try { trace871.stamp(part871,'decodeStartMs');image.decode().then(()=>trace871.stamp(part871,'decodeEndMs'),()=>{}); } catch {}
+      }
+      // Reallocate immutable GPU storage for the full mip chain.
+      trace871.stamp(part871,'objectStartMs');
+      if (texture.image) texture.dispose();
+      texture.image = image;
+      texture.needsUpdate = true;
+      trace871.stamp(part871,'objectMs');
+      if (settle) prepareAtlas?.(texture, image);
+      invalidate();
+    };
+    const lossless871 = () => {
+        // Lossless source copies ship alongside the smaller WebP files.
+        if (!file.endsWith('.webp')) { trace871.failed(part871); console.warn('Foliage map unavailable', file); return; }
+        const image = new Image();
+        image.onload = () => ready(image);
+        image.onerror = () => { settle?.(); trace871.failed(part871); console.warn('Foliage map unavailable', file); };
+        image.src = ROOT + file.replace(/\.webp$/, '.png');
+      };
+    const conventional = () => (trace871.request(part871),loader.load(ROOT + address,ready,undefined,lossless871));
+    // A web image must be flipped and converted to straight RGBA during upload.
+    // Decode those same bytes off the upload path. Keep the ImageLoader for engines
+    // without bitmap options, restricted fetch policies and interrupted decodes.
+    const request=()=>{
+      if(!settle||!resources||navigator.connection?.saveData||!texture.flipY||texture.premultiplyAlpha||typeof ImageBitmap!=='function'||
+         typeof createImageBitmap!=='function'||typeof fetch!=='function'||typeof AbortController!=='function'||
+         typeof document==='undefined'||!/^https?:$/.test(location.protocol)||
+         new URLSearchParams(location.search).get('atlasDecode')==='image')return conventional();
+      const ctrl=new AbortController();
+      let current=true,bitmap=null,wait=0,accepted=false;
+      const release=()=>{
+        current=false;clearTimeout(wait);ctrl.abort();bitmap?.close?.();bitmap=null;settle();
+      };
+      const lifetime={dispose:release};
+      resources.add(lifetime);
+      const retry=()=>{
+        clearTimeout(wait);if(!current||accepted)return;
+        current=false;ctrl.abort();resources.delete(lifetime);
+        if(part871){part871.loadedMs=part871.decodeStartMs=part871.decodeEndMs=null;}
+        conventional();
+      };
+      const run=async()=>{
+        trace871.request(part871);
+        const r=await fetch(ROOT+address,{mode:'same-origin',credentials:'same-origin',signal:ctrl.signal,priority:'low'});
+        if(!r.ok){if(current){current=false;resources.delete(lifetime);lossless871()}return;}
+        const blob=await r.blob();
+        if(!current)return;
+        // Only the decode is timed out. Large transfers on 3G may need much longer.
+        let flip=false,alpha=false;
+        wait=setTimeout(retry,4000);
+        trace871.stamp(part871,'loadedMs');
+        trace871.stamp(part871,'decodeStartMs');
+        const decoded=await createImageBitmap(blob,{
+          get imageOrientation(){flip=true;return 'flipY'},
+          get premultiplyAlpha(){alpha=true;return 'none'},
+          colorSpaceConversion:'none'
+        });
+        clearTimeout(wait);
+        if(!current||!flip||!alpha||decoded.width!==SIZE||decoded.height!==SIZE){
+          decoded.close?.();retry();return;
+        }
+        accepted=true;bitmap=decoded;
+        trace871.stamp(part871,'decodeEndMs');
+        ready(bitmap);
+      };
+      run().catch(retry);
+    };
+    if (winter && key === 'blossoms') {
+      // Winter hides this atlas. A non-winter selection or setSeason starts it.
+      maps.prepareFlowers = () => {
+        maps.prepareFlowers = null;
+        request();
+      };
+    } else requestFullMap(request, settle);
     if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -43,9 +131,9 @@ export function loadFoliageMaps(THREE, resources, invalidate = () => {}) {
     maps[key] = texture;
     return texture;
   };
-  load('leaves', 'cc0-botanicals/leaves.png');
-  load('blossoms', 'cc0-botanicals/flowers.png');
-  load('needles', 'mundo-pine/diffuse.png');
+  load('leaves', 'cc0-botanicals/leaves.webp');
+  load('blossoms', 'cc0-botanicals/flowers.webp');
+  load('needles', 'mundo-pine/diffuse.webp');
   load('bark', 'cc0-botanicals/trunk.jpg');
   load('barkNormal', 'cc0-botanicals/trunk-normal.jpg', false);
   return maps;
@@ -320,6 +408,7 @@ export function createFoliageMaterial(
   material.name = name;
   const uniforms = {
     foliageTime: time || { value: 0 },
+    gardenAir87: time?.air87 || {value: new THREE.Vector3()},
     foliageRecolor: { value: recolor },
     foliageGain: { value: gain },
     foliageWind: { value: wind },
@@ -332,7 +421,7 @@ export function createFoliageMaterial(
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float foliageSway;\nuniform float foliageTime;\nuniform float foliageWind;'
+        '#include <common>\nattribute float foliageSway;\nuniform float foliageTime;\nuniform float foliageWind;\nuniform vec3 gardenAir87;'
       )
       .replace(
         '#include <begin_vertex>',
@@ -343,9 +432,16 @@ export function createFoliageMaterial(
             foliageAnchor=instanceMatrix[3].xyz;
           #endif
             float foliagePhase=foliageTime*1.15+dot(foliageAnchor,vec3(.37,.11,.23));
-            transformed+=foliageSway*foliageWind*
+            vec2 drift87 = vec2(dot(gardenAir87.xy, modelMatrix[0].xz), dot(gardenAir87.xy, modelMatrix[2].xz));
+          #ifdef USE_INSTANCING
+            drift87 = vec2(dot(drift87,instanceMatrix[0].xz),dot(drift87,instanceMatrix[2].xz));
+          #endif
+            drift87 = clamp(drift87, vec2(-1.), vec2(1.));
+            vec3 ripple87 =
                 vec3(sin(foliagePhase+position.y*1.7)*.045,sin(foliagePhase*1.7+position.x*2.3)*.022,
                 cos(foliagePhase*.9+position.z*1.9)*.04);
+            transformed+=foliageSway*foliageWind*
+              (ripple87*(1.-.40*gardenAir87.z) + .017*vec3(drift87.x,0.,drift87.y));
           }`
       );
     shader.fragmentShader = shader.fragmentShader
@@ -378,7 +474,7 @@ export function createFoliageMaterial(
         'outgoingLight+=diffuseColor.rgb*foliageTranslucency*foliageDaylight;\n#include <opaque_fragment>'
       );
   };
-  material.customProgramCacheKey = () => 'garden-foliage';
+  material.customProgramCacheKey = () => 'garden-foliage-w87';
   return material;
 }
 

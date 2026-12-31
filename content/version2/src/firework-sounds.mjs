@@ -1,4 +1,4 @@
-// Private local recording playback. The asset is served only by the opt-in loopback preview.
+// Private Garden preview only. Two cue slices from the owner's recording.
 // Driven by the visual clock, so a slow frame never schedules an early explosion.
 let nextRocketId = 0;
 
@@ -34,39 +34,56 @@ export function createFireworkTimeline(emit = () => {}) {
 }
 
 export const FIREWORK_RECORDING = Object.freeze({
-  url: '/garden-private/firework-recording.wav',
-  // Waveform-derived markers inside the user's selected 90–108s excerpt; not auditioned.
-  launch: { offset: 18.05, duration: 1.85 },
-  burst: { offset: 10.65, duration: 0.8 }
+  url: 'audio/salute-85.wav',
+  launch: { offset: 0, duration: 1.4 },
+  burst: { offset: 1.44, duration: 0.4 }
 });
 
 export function createFireworkVoices(ctx, output, random = Math.random, options = {}) {
-  const host = options.hostname ?? globalThis.location?.hostname;
-  const local = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(host);
   const fetchAudio = options.fetch ?? globalThis.fetch;
+  const controller = new AbortController();
+  let status = 'loading';
   let buffer = null,
     disposed = false;
   const live = new Set(),
     seen = new Set();
   const lastAnonymous = { launch: -Infinity, burst: -Infinity };
-  // The clip already carries -8dB and edge fades. Do not apply a second attenuation.
-  // Readiness never replays a missed visual event; production never fetches the private URL.
-  const ready =
-    local && fetchAudio
-      ? Promise.resolve()
-          .then(async () => {
-            const response = await fetchAudio(FIREWORK_RECORDING.url, { cache: 'no-store' });
-            if (!response.ok) return false;
-            const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
-            // A decoder resampling to the device rate (22.05/44.1 kHz) may drop the last sample; the launch slice ends at
-            // 19.9 s, so a few ms short still plays it whole. A strict 19.9 silently rejected the recording.
-            if (disposed || decoded.duration < 19.8) return false;
-            buffer = decoded;
-            return true;
-          })
-          .catch(() => false)
-      : Promise.resolve(false);
+  // An effect missed while the recording is loading must stay missed. Only
+  // open this clip for a live holiday and an unlocked effects channel.
+  const ready = (async () => {
+    const { signal } = controller;
+    // decodeAudioData itself has no abort option. Bound readiness as well
+    // as fetch, and ignore any late result after disposal or expiry.
+    let cancel;
+    const stopped = new Promise(resolve => {
+      cancel = () => resolve(null);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+    const deadline = setTimeout(() => controller.abort(), options.deadlineMs ?? 15000);
+    try {
+      const load = async () => {
+        const response = await fetchAudio(FIREWORK_RECORDING.url, { signal });
+        if (!response.ok || signal.aborted) return null;
+        const bytes = await response.arrayBuffer();
+        if (signal.aborted || !bytes.byteLength) return null;
+        return ctx.decodeAudioData(bytes);
+      };
+      const decoded = await Promise.race([load(), stopped]);
+      if (disposed || signal.aborted || !decoded || !(decoded.duration >= 1.84)) return false;
+      status = 'ready';
+      buffer = decoded;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      clearTimeout(deadline);
+      if (!buffer && !disposed) status = 'error';
+    }
+  })();
   function release(voice) {
+    if (!live.has(voice)) return;
+    voice.source.onended = null;
     voice.source.disconnect();
     voice.gain.disconnect();
     live.delete(voice);
@@ -127,11 +144,10 @@ export function createFireworkVoices(ctx, output, random = Math.random, options 
     const source = ctx.createBufferSource(),
       gain = ctx.createGain();
     const strength = Number.isFinite(event.strength) ? Math.max(0.2, Math.min(1, event.strength)) : 1;
-    // Keep the natural whistle through the known flight; the actual burst supplies the apex fade.
-    const duration =
-      event.type === 'launch' && Number.isFinite(event.flightDuration)
-        ? Math.min(slice.duration, Math.max(0.02, event.flightDuration) + 0.08)
-        : slice.duration;
+    // Preserve the recording’s pitch. stopRise fades this rocket at its
+    // actual apex, even when the browser skips a frame during flight.
+    const duration = slice.duration;
+    source.playbackRate.value = 1;
     source.buffer = buffer;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(strength, now + 0.005);
@@ -142,7 +158,7 @@ export function createFireworkVoices(ctx, output, random = Math.random, options 
     const voice = { source, gain, id, type: event.type, strength, started: now, duration };
     live.add(voice);
     source.onended = () => release(voice);
-    source.start(now, slice.offset, duration);
+    source.start(now, slice.offset, slice.duration);
     source.stop(now + duration + 0.01);
     return true;
   }
@@ -154,7 +170,10 @@ export function createFireworkVoices(ctx, output, random = Math.random, options 
     play,
     stop,
     ready,
+    get state() { return status; },
     dispose() {
+      status = 'disposed';
+      controller.abort();
       disposed = true;
       stop();
       buffer = null;

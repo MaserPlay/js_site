@@ -1,3 +1,4 @@
+import { paintArt872 } from './project-mark.mjs';
 // Glass pavilion details from the confirmed realistic reference: glazed side walls in slim metal frames,
 // a lit rooftop sign with the project icon and name, a warm interior and an in-world "Open project" pill.
 // Everything is built in the pavilion's local frame (front = -z, screen at the back) and parented to it.
@@ -120,20 +121,11 @@ function signTexture(THREE, project, { resources, invalidate, isDisposed }) {
   }
   draw();
   if (project.ico) {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.decoding = 'async';
-    image.onload = () => {
-      image.onload = image.onerror = null;
-      if (isDisposed()) return;
-      icon = image;
-      draw();
+    paintArt872(project,project.ico,image=>{
+      if(isDisposed())return;
+      icon=image;draw();
       invalidate();
-    };
-    image.onerror = () => {
-      image.onload = image.onerror = null;
-    };
-    image.src = project.ico;
+    });
   }
   return texture;
 }

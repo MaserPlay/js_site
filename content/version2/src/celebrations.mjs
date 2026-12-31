@@ -1211,8 +1211,8 @@ const vertexShader = `uniform float uTime;
       gl_PointSize=0.;
       return;
     }
-    // Drag k and gravity g in closed form: the velocity relaxes towards the terminal fall -g/k.
-    // Drifters keep their sway in the gravity slot instead.
+
+
     float kind=floor(aKind),g=(kind<6.5||(kind>10.5&&kind<11.5))?aMotion.w:0.,
         k=max(aMotion.z,.05),e=exp(-k*age);
     vec3 fall=vec3(0.,-g/k,0.);
@@ -1223,14 +1223,14 @@ const vertexShader = `uniform float uTime;
       glow=.95+.05*sin(age*70.+seed*40.)*uFlicker;
     }
     else if(kind<1.5){
-      // Trail: a dying spark at night, a growing puff of grey smoke by day.
+
       glow=(1.-t)*(1.-t)*.5*(1.-.7*uDay);
       cover=uDay*.26*(1.-t)*smoothstep(0.,.12,t);
       color=mix(color,vec3(.62,.61,.64),uDay*.8);
       size*=1.+uDay*2.6*t;
       soft=uDay;
     } else if(kind<3.5){
-      // Stars open hot and pale, hold their colour, then fade; glitter stars twinkle as they die.
+
       color=mix(color,vec3(1.,.94,.84),(1.-smoothstep(0.,.2,t))*.5);
       glow=smoothstep(0.,.025,t)*(1.-smoothstep(.5,1.,t));
       size*=1.-.4*t;
@@ -1254,20 +1254,20 @@ const vertexShader = `uniform float uTime;
       color=mix(vec3(.3,.29,.33),vec3(.66,.65,.69),uDay);
     }
     else if(kind>11.5){
-      // Flag: the sparks fly together (v = offset * drag), then the cloth waves from the pole (seed = share of
-      // the width; the gravity slot holds the amplitude) and its folds catch the light.
+
+
       float wave=smoothstep(1.2,3.2,age)*uFlicker,ph=age*2.3-seed*8.;
       p.y+=sin(ph)*aMotion.w*seed*wave;
       glow=smoothstep(0.,.05,t)*(1.-smoothstep(.86,1.,t))*(.86+.22*cos(ph)*wave*seed);
       cover=glow*uDay*.95;
       soft=.95;
     } else if(kind>10.5){
-      // Confetti: tumbling flakes that flutter down.
+
       shape=2.;
       turn=seed*6.283+age*(4.+seed*5.)*uFlicker;
       glow=smoothstep(0.,.03,t)*(1.-smoothstep(.75,1.,t))*.95;
     } else{
-      // Drifters (hearts, petals, twinkles, lanterns) fade in and out and sway (off for reduced motion).
+
       float fade=smoothstep(0.,.12,t)*(1.-smoothstep(.72,1.,t)),sway=aMotion.w*uFlicker;
       p.x+=sin(age*.8+seed*40.)*sway;
       p.z+=cos(age*.6+seed*30.)*sway;
@@ -1308,7 +1308,7 @@ const fragmentShader = `uniform float uDay;
     if(vGlow+vCover<.002)discard;
     float light,cover;
     if(vShape>.5){
-      // A heart from its implicit curve (x²+y²-1)³ = x²y³, or a turning petal (an ellipse): polynomials only.
+
       float m;
       if(vShape<1.5){
         vec2 q=vec2(c.x*1.25,.3-c.y*1.25);
@@ -1326,12 +1326,12 @@ const fragmentShader = `uniform float uDay;
     } else{
       if(r>1.)discard;
       float edge=1.-r,puff=edge*edge;
-      // A hot core with a soft halo; smoke and the flash are plain soft discs. Everything reaches zero at the rim.
+
       light=mix(exp(-r*6.)+.35*exp(-r*1.7),puff,vSoft)*edge*vGlow;
       cover=puff*vCover;
     }
-    // Premultiplied: sparks add light; by day they also hide most of the bright sky under them so their colour
-    // reads instead of washing out to white.
+
+
     gl_FragColor=vec4(vColor*(light+cover),clamp(cover+light*uDay*.75,0.,1.));
   #include <colorspace_fragment>
   }`;
@@ -2573,3 +2573,17 @@ export function mountGreeting(
     }
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 1214 Drag k and gravity g in closed form: the velocity relaxes towards the terminal fall -g/k.
+// GLSL 1215 Drifters keep their sway in the gravity slot instead.
+// GLSL 1226 Trail: a dying spark at night, a growing puff of grey smoke by day.
+// GLSL 1233 Stars open hot and pale, hold their colour, then fade; glitter stars twinkle as they die.
+// GLSL 1257 Flag: the sparks fly together (v = offset * drag), then the cloth waves from the pole (seed = share of
+// GLSL 1258 the width; the gravity slot holds the amplitude) and its folds catch the light.
+// GLSL 1265 Confetti: tumbling flakes that flutter down.
+// GLSL 1270 Drifters (hearts, petals, twinkles, lanterns) fade in and out and sway (off for reduced motion).
+// GLSL 1311 A heart from its implicit curve (x²+y²-1)³ = x²y³, or a turning petal (an ellipse): polynomials only.
+// GLSL 1329 A hot core with a soft halo; smoke and the flash are plain soft discs. Everything reaches zero at the rim.
+// GLSL 1333 Premultiplied: sparks add light; by day they also hide most of the bright sky under them so their colour
+// GLSL 1334 reads instead of washing out to white.

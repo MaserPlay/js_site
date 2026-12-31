@@ -10,13 +10,13 @@ export const EYE = {
 // Full width at the hips (the shirt hem hangs at 0.94 m and must stay covered), fully slimmed from `full` down.
 export const TROUSERS_SLIM = { x: 0.78, z: 0.86, below: 0.88, full: 0.68 };
 
-const near = (r, g, b, c) => Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) < 0.03;
+const near=(C,i,c)=>Math.abs(C.getX(i)-c[0])+Math.abs(C.getY(i)-c[1])+Math.abs(C.getZ(i)-c[2])<.03;
 
 // Colours eye vertices by their distance from each eye's front pole: pupil, iris ring, white around it.
 export function paintEyes(positions, colors) {
   const eyes = [[], []];
   for (let i = 0; i < colors.count; i++)
-    if (near(colors.getX(i), colors.getY(i), colors.getZ(i), EYE.colour))
+    if (near(colors,i,EYE.colour))
       eyes[positions.getX(i) < 0 ? 0 : 1].push(i);
   let painted = 0;
   for (const list of eyes) {
@@ -53,7 +53,7 @@ export function slimTrousers(positions, colors, trousers) {
   ];
   const picked = [];
   for (let i = 0; i < colors.count; i++) {
-    if (!near(colors.getX(i), colors.getY(i), colors.getZ(i), trousers)) continue;
+    if (!near(colors,i,trousers)) continue;
     if (positions.getY(i) > TROUSERS_SLIM.below) continue;
     const leg = legs[positions.getX(i) < 0 ? 0 : 1];
     leg.n++;
@@ -86,113 +86,44 @@ export const SHIRT_SMOOTH = { passes: 8, lambda: 0.5, mu: -0.53, rimPasses: 24 }
 // Rim passes move each open-edge vertex only along its loop's axis (hem and sleeve ends: up and down), never
 // toward the loop's centre, so the saw-tooth straightens (skin spikes poked through it) and the opening keeps
 // its size (smoothing the rim in 3D shrank the sleeves, 2026-10-25).
-export function smoothShirt(geometry, cloth) {
-  const positions = geometry.attributes.position,
-    colors = geometry.attributes.color,
-    index = geometry.index;
-  const isCloth = i => cloth.some(c => near(colors.getX(i), colors.getY(i), colors.getZ(i), c));
-  // Vertices that share a position (UV or colour seams) move together.
-  const key = i => [positions.getX(i), positions.getY(i), positions.getZ(i)].map(v => v.toFixed(4)).join();
-  const groups = new Map(),
-    home = new Map(); // each vertex's group key at load: positions move, so key(i) no longer finds it later
-  for (let i = 0; i < positions.count; i++) {
-    if (!isCloth(i)) continue;
-    const k = key(i);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(i);
-    home.set(i, k);
-  }
-  const lead = new Map();
-  for (const list of groups.values()) for (const i of list) lead.set(i, list[0]);
-  const neighbours = new Map();
-  for (let t = 0; t < index.count; t += 3) {
-    const tri = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    for (let a = 0; a < 3; a++) {
-      const i = lead.get(tri[a]);
-      if (i === undefined) continue;
-      if (!neighbours.has(i)) neighbours.set(i, new Set());
-      for (let b = 0; b < 3; b++) {
-        const j = lead.get(tri[b]) ?? tri[b];
-        if (j !== i) neighbours.get(i).add(j);
-      }
+export function smoothShirt(geometry, cloth, work=null) {
+  const positions=geometry.attributes.position;
+  const weld=weldByPosition(geometry,cloth),{neighbours,group,rim}=weld;
+  // On R7 the partition remains identical after all 16 steps and 24 rim passes.
+  // Share the edge order, then recompute axes using the new positions.
+  if(work)work.weld=weld;
+  // Preserve the source's per-step double deltas before writing Float32 positions.
+  const moves=new Float64Array(3*positions.count);
+  const step=factor=>{
+    for(const [i,set] of neighbours)for(let c=0;c<3;c++){
+      let sum=0;
+      for(const j of set)sum+=positions.getComponent(j,c);
+      moves[3*i+c]=(sum/set.size-positions.getComponent(i,c))*factor;
     }
-  }
-  const step = factor => {
-    const moves = [];
-    for (const [i, set] of neighbours) {
-      let x = 0,
-        y = 0,
-        z = 0;
-      for (const j of set) {
-        x += positions.getX(j);
-        y += positions.getY(j);
-        z += positions.getZ(j);
-      }
-      const n = set.size;
-      moves.push([
-        i,
-        (x / n - positions.getX(i)) * factor,
-        (y / n - positions.getY(i)) * factor,
-        (z / n - positions.getZ(i)) * factor
-      ]);
-    }
-    for (const [i, dx, dy, dz] of moves)
-      for (const j of groups.get(home.get(i)) || [i])
-        positions.setXYZ(j, positions.getX(j) + dx, positions.getY(j) + dy, positions.getZ(j) + dz);
+    for(const i of neighbours.keys())for(const j of group[i])for(let c=0;c<3;c++)
+      positions.setComponent(j,c,positions.getComponent(j,c)+moves[3*i+c]);
   };
   for (let p = 0; p < SHIRT_SMOOTH.passes; p++) {
     step(SHIRT_SMOOTH.lambda);
     step(SHIRT_SMOOTH.mu);
   }
   // Open edges (hem, sleeve ends, neckline) are smoothed along the edge itself, which straightens the saw-tooth.
-  for (const { ring, axis } of openLoops(positions, openEdges(index, lead))) {
+  for(const {ring,axis} of openLoops(positions,rim[1])){
     const at = i => positions.getX(i) * axis[0] + positions.getY(i) * axis[1] + positions.getZ(i) * axis[2];
     for (let p = 0; p < SHIRT_SMOOTH.rimPasses; p++) {
-      const h = ring.map(at),
-        moves = ring.map((i, k) => {
-          const d = ((h[(k + ring.length - 1) % ring.length] + h[(k + 1) % ring.length]) / 2 - h[k]) * 0.5;
-          return d;
-        });
-      ring.forEach((i, k) => {
-        for (const j of groups.get(home.get(i)) || [i])
-          positions.setXYZ(
-            j,
-            positions.getX(j) + axis[0] * moves[k],
-            positions.getY(j) + axis[1] * moves[k],
-            positions.getZ(j) + axis[2] * moves[k]
-          );
+      const h=ring.map(at);
+      ring.forEach((i,k)=>{
+        const move=((h[(k+ring.length-1)%ring.length]+h[(k+1)%ring.length])/2-h[k])*.5;
+        for(const j of group[i])
+          for(let c=0;c<3;c++)positions.setComponent(j,c,positions.getComponent(j,c)+axis[c]*move);
       });
     }
   }
-  positions.needsUpdate = true;
-  geometry.computeVertexNormals();
+  finishCloth(geometry,work);
   return neighbours.size;
 }
 
-// Open edges (used by one triangle only) of the triangles whose three vertices all have a lead (vertices merged
-// by position): each lead on an open edge with its neighbours along it.
-function openEdges(index, lead) {
-  const edgeCount = new Map(),
-    edgeKey = (i, j) => (i < j ? i + ':' + j : j + ':' + i);
-  for (let t = 0; t < index.count; t += 3) {
-    const tri = [index.getX(t), index.getX(t + 1), index.getX(t + 2)].map(i => lead.get(i));
-    if (tri.some(i => i === undefined)) continue;
-    for (let a = 0; a < 3; a++) {
-      const k = edgeKey(tri[a], tri[(a + 1) % 3]);
-      edgeCount.set(k, (edgeCount.get(k) || 0) + 1);
-    }
-  }
-  const rim = new Map();
-  for (const [k, n] of edgeCount) {
-    if (n !== 1) continue;
-    const [i, j] = k.split(':').map(Number);
-    if (!rim.has(i)) rim.set(i, []);
-    if (!rim.has(j)) rim.set(j, []);
-    rim.get(i).push(j);
-    rim.get(j).push(i);
-  }
-  return rim;
-}
+function linkTo(m,k,i){if(!m.has(k))m.set(k,[]);m.get(k).push(i);}
 // Rim loops: each open edge's vertices in order, with the loop's axis (Newell normal). Loops that do not close
 // cleanly, or have fewer than 6 vertices, are left out.
 function openLoops(positions, rim) {
@@ -200,28 +131,17 @@ function openLoops(positions, rim) {
     loops = [];
   for (const start of rim.keys()) {
     if (seen.has(start)) continue;
-    const ring = [start];
-    seen.add(start);
-    let prev = -1,
-      cur = start;
-    for (;;) {
-      const next = rim.get(cur).find(j => j !== prev && !seen.has(j));
-      if (next === undefined) break;
-      ring.push(next);
-      seen.add(next);
-      prev = cur;
-      cur = next;
-    }
+    const ring=[];
+    for(let i=start;i!==undefined;i=rim.get(i).find(j=>!seen.has(j))){seen.add(i);ring.push(i);}
     if (ring.length < 6 || ring.some(i => rim.get(i).length !== 2)) continue;
     const n = [0, 0, 0];
     for (let k = 0; k < ring.length; k++) {
       const i = ring[k],
         j = ring[(k + 1) % ring.length];
-      const [x1, y1, z1] = [positions.getX(i), positions.getY(i), positions.getZ(i)],
-        [x2, y2, z2] = [positions.getX(j), positions.getY(j), positions.getZ(j)];
-      n[0] += (y1 - y2) * (z1 + z2);
-      n[1] += (z1 - z2) * (x1 + x2);
-      n[2] += (x1 - x2) * (y1 + y2);
+      for(let c=0;c<3;c++){
+        const a=(c+1)%3,b=(c+2)%3;
+        n[c]+=(positions.getComponent(i,a)-positions.getComponent(j,a))*(positions.getComponent(i,b)+positions.getComponent(j,b));
+      }
     }
     const l = Math.hypot(...n) || 1;
     loops.push({ ring, axis: n.map(c => c / l) });
@@ -234,52 +154,43 @@ function openLoops(positions, rim) {
 // (owner, round 17). Every skin vertex under the hair (within `reach` behind the nearest hair vertex's surface)
 // takes that hair vertex's weights, so scalp and hair move as one, and sits `inset` further in. Returns the count.
 export const HAIR = { colour: [0.041, 0.027, 0.04], reach: 0.025, inset: 0.002 };
-// Of the vertices `from`, the nearest to vertex i within `reach` (-1: none).
-function nearestOf(P, i, from, reach) {
-  const x = P.getX(i),
-    y = P.getY(i),
-    z = P.getZ(i);
-  let best = -1,
-    d2 = reach * reach;
-  for (const j of from) {
-    const e = (P.getX(j) - x) ** 2 + (P.getY(j) - y) ** 2 + (P.getZ(j) - z) ** 2;
-    if (e < d2) {
-      d2 = e;
-      best = j;
-    }
-  }
-  return best;
-}
-export function bindScalpToHair(geometry, hair = HAIR.colour) {
+export function bindScalpToHair(geometry, hair = HAIR.colour, work=null) {
   const P = geometry.attributes.position,
     C = geometry.attributes.color,
     { skinIndex, skinWeight } = geometry.attributes,
-    isHair = i => near(C.getX(i), C.getY(i), C.getZ(i), hair),
+    isHair = i => near(C,i,hair),
     // Skin: warm and light (the GLB's skin tones), not the eyes, the hair or the clothes.
     isSkin = i => C.getX(i) > 0.4 && C.getX(i) > C.getZ(i) + 0.2;
   geometry.computeVertexNormals();
-  const N = geometry.attributes.normal,
-    strands = [];
-  for (let i = 0; i < P.count; i++) if (isHair(i)) strands.push(i);
-  const under = [];
-  for (let i = 0; i < P.count; i++) {
-    const best = isSkin(i) ? nearestOf(P, i, strands, HAIR.reach) : -1;
-    if (best < 0) continue;
-    const behind =
-      N.getX(best) * (P.getX(i) - P.getX(best)) +
-      N.getY(best) * (P.getY(i) - P.getY(best)) +
-      N.getZ(best) * (P.getZ(i) - P.getZ(best));
+  const N=geometry.attributes.normal,rows=new Map();
+  // Stable buckets. Every hair vertex is appended to its 3 x 3 neighbouring
+  // cells in source order. A tie is still won by the original first vertex.
+  const r=work&&HAIR.reach<=.025?1:0;
+  const cell=i=>r?Math.floor(P.getY(i)*40)*4096+Math.floor(P.getZ(i)*40):0;
+  for(let i=0;i<P.count;i++)if(isHair(i)){
+    const k=cell(i);
+    for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
+      const t=k+a*4096+b;
+      linkTo(rows,t,i);
+    }
+  }
+  const under=[];
+  for(let i=0;i<P.count;i++){
+    if(!isSkin(i))continue;
+    let best=-1,d2=HAIR.reach**2;
+    const diff=(j,c)=>P.getComponent(i,c)-P.getComponent(j,c);
+    for(const j of rows.get(cell(i))||[]){
+      const d=diff(j,0)**2+diff(j,1)**2+diff(j,2)**2;
+      if(d<d2){best=j;d2=d;}
+    }
+    if(best<0)continue;
+    let behind=0;
+    for(let c=0;c<3;c++)behind+=N.getComponent(best,c)*diff(best,c);
     if (behind < 0) under.push([i, best]);
   }
   for (const [i, j] of under) {
-    skinIndex.setXYZW(i, skinIndex.getX(j), skinIndex.getY(j), skinIndex.getZ(j), skinIndex.getW(j));
-    skinWeight.setXYZW(i, skinWeight.getX(j), skinWeight.getY(j), skinWeight.getZ(j), skinWeight.getW(j));
-    P.setXYZ(
-      i,
-      P.getX(i) - N.getX(j) * HAIR.inset,
-      P.getY(i) - N.getY(j) * HAIR.inset,
-      P.getZ(i) - N.getZ(j) * HAIR.inset
-    );
+    skinIndex.copyAt(i,skinIndex,j);skinWeight.copyAt(i,skinWeight,j);
+    for(let c=0;c<3;c++)P.setComponent(i,c,P.getComponent(i,c)-N.getComponent(j,c)*HAIR.inset);
   }
   skinIndex.needsUpdate = skinWeight.needsUpdate = P.needsUpdate = true;
   geometry.computeVertexNormals();
@@ -291,67 +202,79 @@ export function bindScalpToHair(geometry, hair = HAIR.colour) {
 // held up) the eye looks up the sleeve and saw it torn (owner, round 13). Each tooth moves up the arm, along it
 // only, to `inside` metres above the hem, so the edge runs straight under the cloth. Returns the vertices moved.
 export const ARM_EDGE = { inside: 0.03, reach: 0.1 };
-export function fitArmsInSleeves(geometry, cloth) {
+export function fitArmsInSleeves(geometry, cloth, work=null) {
   const P = geometry.attributes.position,
-    { clothLead, bodyLead, group } = weldByPosition(geometry, cloth),
-    bodyRim = [...openEdges(geometry.index, bodyLead).keys()],
+    {rim,group}=work?.weld??weldByPosition(geometry,cloth),bodyRim=[...rim[0].keys()],
     at = i => [P.getX(i), P.getY(i), P.getZ(i)];
   let moved = 0;
-  for (const { centre, down } of sleeveHems(P, openLoops(P, openEdges(geometry.index, clothLead))))
+  for (const { centre, down } of sleeveHems(P,openLoops(P,rim[1])))
     for (const i of bodyRim) {
       const d = at(i).map((v, c) => v - centre[c]),
         shift = -ARM_EDGE.inside - (d[0] * down[0] + d[1] * down[1] + d[2] * down[2]);
       if (Math.hypot(...d) > ARM_EDGE.reach || shift >= 0) continue;
-      for (const j of group.get(i)) P.setXYZ(j, ...at(j).map((v, c) => v + down[c] * shift));
+      for (const j of group[i]) P.setXYZ(j, ...at(j).map((v, c) => v + down[c] * shift));
       moved++;
     }
-  P.needsUpdate = true;
-  geometry.computeVertexNormals();
+  finishCloth(geometry,work);
   return moved;
 }
 // Vertices merged by position, separately for the cloth and for the body: each one's lead (the first at its
 // place) and every lead's group (all the vertices at its place, which move together).
-function weldByPosition(geometry, cloth) {
-  const P = geometry.attributes.position,
-    C = geometry.attributes.color,
-    clothLead = new Map(),
-    bodyLead = new Map(),
-    first = new Map(),
-    group = new Map();
-  for (let i = 0; i < P.count; i++) {
-    const isCloth = cloth.some(c => near(C.getX(i), C.getY(i), C.getZ(i), c)),
-      k = (isCloth ? 'c' : 'b') + [P.getX(i), P.getY(i), P.getZ(i)].map(v => v.toFixed(4)).join();
-    if (!first.has(k)) first.set(k, i);
-    const lead = first.get(k);
-    (isCloth ? clothLead : bodyLead).set(i, lead);
-    if (!group.has(lead)) group.set(lead, []);
-    group.get(lead).push(i);
+function weldByPosition(geometry,cloth){
+  const {position:P,color:C}=geometry.attributes,index=geometry.index,n=P.count;
+  const kind=[],lead=[],keys=new Map(),group=[],neighbours=new Map();
+  for(let i=0;i<n;i++){
+    kind[i]=+cloth.some(c=>near(C,i,c));
+    const k=kind[i]+[P.getX(i),P.getY(i),P.getZ(i)].map(v=>v.toFixed(4)).join();
+    if(!keys.has(k)){keys.set(k,i);group[i]=[];}
+    lead[i]=keys.get(k);group[lead[i]].push(i);
   }
-  return { clothLead, bodyLead, group };
+  // The numeric unordered pair is exact: R7 has 5731 vertices.
+  const counts=new Map(),rim=[new Map(),new Map()];
+  function edge(i,j){
+    const k=i<j?i*n+j:j*n+i;
+    counts.set(k,(counts.get(k)||0)+1);
+  }
+  function link(i,j,k){
+    if(!kind[i])return;
+    i=lead[i];if(kind[j])j=lead[j];if(kind[k])k=lead[k];
+    if(!neighbours.has(i))neighbours.set(i,new Set());
+    const set=neighbours.get(i);
+    if(j!==i)set.add(j);
+    if(k!==i)set.add(k);
+  }
+  for(let t=0;t<index.count;t+=3){
+    const a=index.getX(t),b=index.getX(t+1),c=index.getX(t+2);
+    link(a,b,c);link(b,a,c);link(c,a,b);
+    if(kind[a]===kind[b]&&kind[b]===kind[c]){
+      edge(lead[a],lead[b]);edge(lead[b],lead[c]);edge(lead[c],lead[a]);
+    }
+  }
+  for(const [k,t] of counts)if(t===1){
+    const i=Math.floor(k/n),j=k%n,r=rim[kind[i]];
+    linkTo(r,i,j);linkTo(r,j,i);
+  }
+  return {neighbours,rim,group};
+}
+function finishCloth(geometry,work){
+  geometry.attributes.position.needsUpdate=true;
+  // No intermediate read before bindScalpToHair refreshes the normals.
+  // Standalone calls still compute them. Preserve attribute version numbers.
+  if(work)geometry.attributes.normal.needsUpdate=true;
+  else geometry.computeVertexNormals();
 }
 // Each sleeve's hem: of the cloth loops across an arm (centre out to the side, axis along x), the furthest out on
 // each side; its centre and its axis turned to point down the arm.
-function sleeveHems(P, loops) {
-  const arms = loops
-    .map(({ ring, axis }) => ({
-      axis,
-      centre: [0, 1, 2].map(c => ring.reduce((a, i) => a + P.getComponent(i, c), 0) / ring.length)
-    }))
-    .filter(l => Math.abs(l.centre[0]) > 0.15 && Math.abs(l.axis[0]) > 0.5);
-  return [-1, 1]
-    .map(
-      side =>
-        arms
-          .filter(l => Math.sign(l.centre[0]) === side)
-          .sort((a, b) => side * (b.centre[0] - a.centre[0]))[0]
-    )
-    .filter(Boolean)
-    .map(({ centre, axis }) => ({
-      centre,
-      down: axis.map(c => c * Math.sign(axis[0]) * Math.sign(centre[0]))
-    }));
+function sleeveHems(P,loops){
+  const best=[];
+  for(const {ring,axis} of loops){
+    if(Math.abs(axis[0])<=.5)continue;
+    const centre=[0,1,2].map(c=>ring.reduce((a,i)=>a+P.getComponent(i,c),0)/ring.length);
+    const x=centre[0],side=+(x>0),span=Math.abs(x);
+    if(span>(best[side]?.span??.15))best[side]={centre,span,down:axis.map(v=>v*Math.sign(x*axis[0]))};
+  }
+  return best.filter(Boolean);
 }
-
 // The trouser waist was wider than the shirt hem and showed through it. Above the hem the trousers are pulled in
 // toward the body so they stay hidden under the shirt.
 export const TROUSERS_TUCK = { hem: 0.94, top: 1.02, inward: 0.82 };
@@ -360,7 +283,7 @@ export function tuckTrousers(positions, colors, trousers) {
     n = 0;
   for (let i = 0; i < colors.count; i++)
     if (
-      near(colors.getX(i), colors.getY(i), colors.getZ(i), trousers) &&
+      near(colors,i,trousers) &&
       positions.getY(i) > TROUSERS_TUCK.hem - 0.1
     ) {
       cz += positions.getZ(i);
@@ -370,7 +293,7 @@ export function tuckTrousers(positions, colors, trousers) {
   let moved = 0;
   for (let i = 0; i < colors.count; i++) {
     const y = positions.getY(i);
-    if (!near(colors.getX(i), colors.getY(i), colors.getZ(i), trousers) || y <= TROUSERS_TUCK.hem - 0.04)
+    if (!near(colors,i,trousers) || y <= TROUSERS_TUCK.hem - 0.04)
       continue;
     const w = Math.min(1, (y - (TROUSERS_TUCK.hem - 0.04)) / 0.06),
       s = 1 + (TROUSERS_TUCK.inward - 1) * w;
@@ -471,12 +394,7 @@ export function shoeOutline(side) {
 export function shapeShoes(positions, colors, trousers = null, hemToShoe = null) {
   const shoes = new Map();
   for (let i = 0; i < colors.count; i++) {
-    const r = colors.getX(i),
-      g = colors.getY(i),
-      b = colors.getZ(i);
-    let band = null;
-    if (near(r, g, b, SHOE_SOURCE.upper)) band = 'upper';
-    else if (near(r, g, b, SHOE_SOURCE.sole)) band = 'sole';
+    const band=near(colors,i,SHOE_SOURCE.upper)?'upper':near(colors,i,SHOE_SOURCE.sole)?'sole':null;
     if (!band) continue;
     const side = positions.getX(i) < 0 ? -1 : 1;
     if (!shoes.has(side)) shoes.set(side, { upper: [], sole: [] });
@@ -497,15 +415,12 @@ export function shapeShoes(positions, colors, trousers = null, hemToShoe = null)
   positions.needsUpdate = true;
   return moved;
 }
-const box = (positions, list) => {
-  const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
-  for (const i of list) {
-    b.x0 = Math.min(b.x0, positions.getX(i));
-    b.x1 = Math.max(b.x1, positions.getX(i));
-    b.y0 = Math.min(b.y0, positions.getY(i));
-    b.y1 = Math.max(b.y1, positions.getY(i));
-    b.z0 = Math.min(b.z0, positions.getZ(i));
-    b.z1 = Math.max(b.z1, positions.getZ(i));
+const box=(P,list)=>{
+  const b=[Infinity,-Infinity,Infinity,-Infinity,Infinity,-Infinity];
+  for(const i of list)for(let c=0;c<3;c++){
+    const v=P.getComponent(i,c);
+    b[c*2]=Math.min(b[c*2],v);
+    b[c*2+1]=Math.max(b[c*2+1],v);
   }
   return b;
 };
@@ -518,13 +433,13 @@ function slotShoe(positions, bands, side) {
   for (const band of ['sole', 'upper']) {
     const list = bands[band],
       b = box(positions, list),
-      cx = (b.x0 + b.x1) / 2,
-      hw = (b.x1 - b.x0) / 2;
+      cx = (b[0] + b[1]) / 2,
+      hw = (b[1] - b[0]) / 2;
     if (band === 'sole') axis = cx;
     for (const i of list) {
       const s = (positions.getX(i) - cx) / hw,
-        t = (positions.getZ(i) - b.z0) / (b.z1 - b.z0),
-        top = positions.getY(i) > (b.y0 + b.y1) / 2;
+        t = (positions.getZ(i) - b[4]) / (b[5] - b[4]),
+        top = positions.getY(i) > (b[2] + b[3]) / 2;
       let k = null,
         lat = true;
       if (Math.abs(s) < 0.1) {
@@ -553,7 +468,7 @@ function trouserHem(positions, colors, trousers, side, axis) {
   let lowest = Infinity;
   for (let i = 0; i < colors.count; i++)
     if (
-      near(colors.getX(i), colors.getY(i), colors.getZ(i), trousers) &&
+      near(colors,i,trousers) &&
       Math.sign(positions.getX(i)) === side
     ) {
       leg.push(i);
@@ -563,10 +478,10 @@ function trouserHem(positions, colors, trousers, side, axis) {
   if (ring.length < 6 || lowest >= 0.3) return fallback;
   const b = box(positions, ring);
   return {
-    x: (b.x0 + b.x1) / 2,
-    z: (b.z0 + b.z1) / 2,
-    hx: (b.x1 - b.x0) / 2,
-    hz: (b.z1 - b.z0) / 2,
+    x: (b[0] + b[1]) / 2,
+    z: (b[4] + b[5]) / 2,
+    hx: (b[1] - b[0]) / 2,
+    hz: (b[5] - b[4]) / 2,
     y: lowest
   };
 }

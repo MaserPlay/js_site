@@ -271,10 +271,11 @@ export function paintVineAtlas(context) {
   paintStemPatch(context, VINE_SPRITES.stem);
 }
 
+import {paintBaked} from './precompute.mjs';
 export function createVineAtlasTexture(THREE, createCanvas = () => document.createElement('canvas')) {
   const canvas = createCanvas();
   canvas.width = canvas.height = VINE_ATLAS.size;
-  paintVineAtlas(paintContext(canvas));
+  if(!paintBaked('vine',canvas)) paintVineAtlas(paintContext(canvas));
   const texture = new THREE.CanvasTexture(canvas);
   // Data channels: no colour-space conversion.
   texture.colorSpace = THREE.NoColorSpace;
@@ -315,6 +316,7 @@ export function createHangingVine(
     layered = 0.7,
     follow = true,
     lip = true,
+    seatLip871 = false,
     lite = false
   }
 ) {
@@ -405,6 +407,7 @@ export function createHangingVine(
         width = ribbon * (1 - 0.92 * (k / segments));
       for (const c of [0, 1]) {
         point.copy(p).addScaledVector(across, (c - 0.5) * width);
+        if(seatLip871 && follow && lip && k===0)point.y=-0.01;
         positions.push(point.x, point.y, point.z);
         normal.copy(out).add({ x: 0, y: 0.45, z: 0 }).normalize();
         normals.push(normal.x, normal.y, normal.z);
@@ -574,6 +577,7 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
           attribute vec3 vineNode;
           attribute float vineSway;
           attribute float vineStrand;
+          attribute float vineRow;
           uniform float foliageTime;
           uniform sampler2D vineDrape;
           uniform int vineDrapeRows;
@@ -590,23 +594,24 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
             vineWidth=max(length(instanceMatrix[0].xyz),1e-3);
             vineStretch=clamp(length(instanceMatrix[1].xyz)/vineWidth,.25,4.);
           #endif
-            // Only the strand layout stretches: each card hangs from its node at real length.
+
             transformed.y=vineNode.y+(transformed.y-vineNode.y)/vineStretch;
             float vineDrop=max(-transformed.y*vineStretch,0.),vinePhase=foliageTime*.85+
                 dot(vineAnchor,vec3(.29,.17,.41)),vineFollow=0.;
-            // A curtain on a cliff: lay each strand along the rock (offset per strand and drop, in metres).
+
           #ifdef USE_INSTANCING
-            if(vineStrand>-.5&&gl_InstanceID<vineDrapeRows){
+            int drapeRow=int(vineRow+.5);
+            if(vineStrand>-.5&&drapeRow<vineDrapeRows){
               float vineU=sqrt(min(vineDrop*vineWidth/${DRAPE.reach.toFixed(2)},1.))*
                   ${(DRAPE.knots - 1).toFixed(1)};
               int vineK=min(int(vineU),${DRAPE.knots - 2}),vineAt=int(vineStrand+.5)*${DRAPE.knots}+vineK;
-              float vineA=texelFetch(vineDrape,ivec2(vineAt,gl_InstanceID),0).r,
-                  vineB=texelFetch(vineDrape,ivec2(vineAt+1,gl_InstanceID),0).r;
+              float vineA=texelFetch(vineDrape,ivec2(vineAt,drapeRow),0).r,
+                  vineB=texelFetch(vineDrape,ivec2(vineAt+1,drapeRow),0).r;
               transformed.z+=mix(vineA,vineB,vineU-float(vineK))/vineWidth;
               vineFollow=1.;
             }
           #endif
-            // On a wall the strand swings sideways but only ever out from the rock, never into it.
+
             transformed.xz+=vec2(sin(vinePhase),
                 mix(.7*sin(vinePhase*.73+1.7),.1+.1*sin(vinePhase*.73+1.7),vineFollow))*.024*
                 vineDrop*(1.+.1*vineDrop);
@@ -627,7 +632,7 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
         '#include <map_fragment>',
         `#ifdef USE_MAP
           vec4 vineTexel=texture2D(map,vMapUv);
-          // Mipmaps average thin leaves into transparency; raise alpha with the mip level.
+
           vec2 vineTexels=vMapUv*${VINE_ATLAS.size}.;
           vineTexel.a*=1.+.3*
               max(0.,.5*
@@ -639,7 +644,7 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
           if(vinePart<.17){
             vec3 spring=mix(vec3(.16,.36,.04),vec3(.30,.47,.07),vinePick);
             vec3 summer=mix(vec3(.05,.16,.025),vec3(.11,.25,.045),vinePick);
-            // Autumn: some leaves still green, most gold, orange or red.
+
             vec3 autumn=vinePick<.25?mix(vec3(.12,.17,.03),vec3(.26,.24,.03),vinePick*4.):
             vinePick<.55?mix(vec3(.55,.34,.03),vec3(.72,.44,.03),(vinePick-.25)/.3):
             vinePick<.82?mix(vec3(.62,.2,.02),vec3(.5,.07,.012),(vinePick-.55)/.27):vec3(.3,.025,.015);
@@ -652,7 +657,7 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
                 vec3(.5,.36,.85):vec3(.92,.78,.32);
             vineColor=vineTone<.3?vec3(.9,.62,.08):petal;
             vineShade=vineTone<.3?1.:.6+.4*vineTone;
-            // Most curtains flower in spring, a few still in summer.
+
             vineKeep=step(.35,vVineBloom)*(vineSeason.x+vineSeason.y*step(.75,vVineBloom));
           } else{
             vineColor=vec3(.9,.93,1.);
@@ -676,3 +681,11 @@ export function createVineMaterial(THREE, { map, time, translucency = 0.3 }) {
   material.customProgramCacheKey = () => 'garden-vine-plant-v2';
   return material;
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 595 Only the strand layout stretches: each card hangs from its node at real length.
+// GLSL 599 A curtain on a cliff: lay each strand along the rock (offset per strand and drop, in metres).
+// GLSL 612 On a wall the strand swings sideways but only ever out from the rock, never into it.
+// GLSL 633 Mipmaps average thin leaves into transparency; raise alpha with the mip level.
+// GLSL 645 Autumn: some leaves still green, most gold, orange or red.
+// GLSL 658 Most curtains flower in spring, a few still in summer.

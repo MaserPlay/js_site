@@ -1,4 +1,4 @@
-import { mergeParts } from './practical-lighting.mjs';
+import { gardenArc } from './tree-structure.mjs';
 import { BULBS } from './xmas-tree.mjs';
 // Winter garlands for the pavilion roofs and the bridge rails, built like the big tree's strings: round bulbs
 // (slightly tall) on short sockets hanging from a cord that sags in catenaries between hooks. The bulbs carry
@@ -43,46 +43,57 @@ export function catenarySag(s, k = 1.4) {
  * (position, normal, color, twinkle), the cord geometry (cord tubes, sockets and hook clips) and the bulb count.
  */
 export function createGarland(THREE, swags, { bulb, spacing, drop, cord, colours, sides = GARLAND.sides }) {
-  const sphere = new THREE.SphereGeometry(1, ...sides).toNonIndexed(),
+  const sphere = new THREE.SphereGeometry(1, ...sides),
     sp = sphere.attributes.position,
     sn = sphere.attributes.normal,
-    position = [],
-    normal = [],
-    color = [],
-    twinkle = [],
+    perSwag = length => Math.max(2, Math.round(length / spacing)),
+    total = swags.reduce((n, swag) => n + perSwag(swag.length), 0),
+    vertices = total * sp.count,
+    Index = vertices < 65535 ? Uint16Array : Uint32Array,
+    indices = new Index(total * sphere.index.count),
+    position = new Float32Array(vertices * 3),
+    normal = new Float32Array(vertices * 3),
+    color = new Float32Array(vertices * 3),
+    twinkle = new Float32Array(vertices),
+    socket = drop + bulb * 0.35,
+    base = new THREE.CylinderGeometry(bulb * 0.42, bulb * 0.5, socket, 5, 1, true),
+    clip = new THREE.SphereGeometry(cord * 2.6, 5, 3),
     cords = [];
   let count = 0,
     travelled = 0;
   for (const swag of swags) {
-    const n = Math.max(2, Math.round(swag.length / spacing)),
+    const n = perSwag(swag.length),
       steps = Math.max(6, Math.ceil(swag.length / 0.12)),
       path = Array.from({ length: steps + 1 }, (_, k) => swag.at(k / steps));
     cords.push([
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), path.length, cord, 3),
-      new THREE.Matrix4()
+      new THREE.TubeGeometry(gardenArc(THREE, new THREE.CatmullRomCurve3(path)), path.length, cord, 3),
+      0,0,0
     ]);
     // A clip at the hook where this swag starts.
-    cords.push([new THREE.SphereGeometry(cord * 2.6, 5, 3), new THREE.Matrix4().makeTranslation(path[0])]);
+    cords.push([clip,path[0].x,path[0].y,path[0].z]);
     for (let j = 0; j < n; j++) {
       const s = (j + 0.5) / n,
         top = swag.at(s),
-        socket = drop + bulb * 0.35,
         centre = top.clone().setY(top.y - drop - bulb * 1.15),
         rgb = colours[count % colours.length],
         phase = (travelled + s * swag.length) * GARLAND.phase;
       cords.push([
-        new THREE.CylinderGeometry(bulb * 0.42, bulb * 0.5, socket, 5, 1, true),
-        new THREE.Matrix4().makeTranslation(top.x, top.y - socket / 2, top.z)
+        base,
+        top.x,top.y-socket/2,top.z
       ]);
+      const first = count * sp.count;
+      normal.set(sn.array, first * 3);
+      for (let k = 0; k < sphere.index.count; k++)
+        indices[count * sphere.index.count + k] = first + sphere.index.array[k];
       for (let v = 0; v < sp.count; v++) {
-        position.push(
-          centre.x + sp.getX(v) * bulb,
-          centre.y + sp.getY(v) * bulb * 1.2,
-          centre.z + sp.getZ(v) * bulb
-        );
-        normal.push(sn.getX(v), sn.getY(v), sn.getZ(v));
-        color.push(...rgb);
-        twinkle.push(phase);
+        const dst = 3 * (first + v);
+        position[dst] = centre.x + sp.getX(v) * bulb;
+        position[dst + 1] = centre.y + sp.getY(v) * bulb * 1.2;
+        position[dst + 2] = centre.z + sp.getZ(v) * bulb;
+        color[dst] = rgb[0];
+        color[dst + 1] = rgb[1];
+        color[dst + 2] = rgb[2];
+        twinkle[first + v] = phase;
       }
       count++;
     }
@@ -90,13 +101,54 @@ export function createGarland(THREE, swags, { bulb, spacing, drop, cord, colours
   }
   sphere.dispose();
   const bulbs = new THREE.BufferGeometry();
-  bulbs.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  bulbs.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  bulbs.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  bulbs.setAttribute('twinkle', new THREE.Float32BufferAttribute(twinkle, 1));
+  bulbs.setIndex(new THREE.BufferAttribute(indices, 1));
+  bulbs.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  bulbs.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  bulbs.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  bulbs.setAttribute('twinkle', new THREE.BufferAttribute(twinkle, 1));
   bulbs.computeBoundingBox();
   bulbs.computeBoundingSphere();
-  return { bulbs, cord: mergeParts(THREE, cords), count };
+  const wire = mergeCords(THREE, cords);
+  for (const geometry of new Set([base, clip, ...cords.map(part => part[0])])) geometry.dispose();
+  return { bulbs, cord: wire, count };
+}
+
+// All wire parts here are smooth, indexed tube, cylinder or sphere primitives.
+// Keep their exact indices. A clip and a socket are built once per garland.
+function mergeCords(THREE,parts){
+  let n=0,elements=0;
+  for(const [g] of parts){n+=g.attributes.position.count;elements+=g.index.count}
+  const pos=new Float32Array(3*n),normal=new Float32Array(3*n),
+    index=n<65535?new Uint16Array(elements):new Uint32Array(elements),
+    written=new Map(),identity=new THREE.Matrix3();
+  let start=0,k=0;
+  for(const [g,tx,ty,tz] of parts){
+    const src=g.attributes.position.array;
+    for(let j=0,o=start*3;j<src.length;j+=3,o+=3){
+      const x=src[j],y=src[j+1],z=src[j+2];
+      pos[o]=x+0*y+0*z+tx;
+      pos[o+1]=0*x+y+0*z+ty;
+      pos[o+2]=0*x+0*y+z+tz;
+    }
+    const copy=written.get(g);
+    if(copy)normal.set(copy,start*3);
+    else{
+      const dest=normal.subarray(start*3,start*3+src.length);
+      dest.set(g.attributes.normal.array);
+      new THREE.BufferAttribute(dest,3).applyNormalMatrix(identity);
+      written.set(g,dest);
+    }
+    const ids=g.index.array;
+    for(let j=0;j<ids.length;j++)index[k++]=start+ids[j];
+    start+=g.attributes.position.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
 }
 
 /** Swags hanging under an elliptical roof edge (plan centre z = cz), `hooks` hooks evenly round it. */
@@ -138,3 +190,5 @@ export function railSwags(THREE, posts, point, spec = GARLAND.rail) {
   }
   return swags;
 }
+
+// world871 geometry

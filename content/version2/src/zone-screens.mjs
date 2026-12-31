@@ -1,3 +1,4 @@
+import { receiveArt872 } from './project-mark.mjs';
 import { contentLevel } from './content-level.mjs';
 import { paintContext } from './paint-canvas.mjs';
 
@@ -42,6 +43,9 @@ export function createZoneScreens(THREE, resources, invalidate, isDisposed, labe
       return [key, { canvas, texture, material, shown: null }];
     })
   );
+  /* media retention 872 */
+  let active872=null;
+  let cancelMedia = () => {};
   let token = 0,
     style = 'natural';
   function draw(key, title, body, image) {
@@ -108,23 +112,31 @@ export function createZoneScreens(THREE, resources, invalidate, isDisposed, labe
       style = value;
       for (const [key, item] of Object.entries(items)) if (item.shown) draw(key, ...item.shown);
     },
-    async image(title, url) {
+    async image(title, url, owner) {
+      const key=JSON.stringify([owner?.id,owner?.createdAt,owner?.updatedAt,url]);
+      if(url&&active872?.key===key){
+        if(active872.title===title)return;
+        active872.title=title;
+        return active872.image?draw('gallery',title,'',active872.image):draw('gallery',title,labels.loading);
+      }
+      active872=null;
+      cancelMedia();
       const id = ++token;
       draw('gallery', title, labels.loading);
-      if (!url) return;
-      const image = new Image();
-      image.crossOrigin = 'anonymous';
-      image.decoding = 'async';
-      image.onload = () => {
-        if (id === token && !isDisposed()) draw('gallery', title, '', image);
+      if (!url) return draw('gallery', title, labels.fallback);
+      const current872=active872={key,title,image:null};
+      const finish=image=>{
+        if (id!==token||active872!==current872||current872.image)return;
+        cancelMedia=()=>{};if(isDisposed()){active872=null;return}
+        if(image){current872.image=image;draw("gallery",current872.title,"",image)}
+        else{active872=null;draw("gallery",current872.title,labels.fallback)}
       };
-      image.onerror = () => {
-        if (id === token && !isDisposed()) draw('gallery', title, labels.fallback);
-      };
-      image.src = url;
+      cancelMedia=receiveArt872(owner,url,finish,()=>finish(null));
     },
     cancel() {
+      active872=null;
       token++;
+      cancelMedia();
     }
   };
 }

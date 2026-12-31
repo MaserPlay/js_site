@@ -65,47 +65,47 @@ export const MEMBRANE_FRAGMENT = `varying vec2 coord;
   }
   void main(){
     float r=length(coord),t=time*.35+swirl;
-    // Layers behind the surface shift against the view: the sky inside reads as deep, not painted on.
+
     vec3 v=normalize(vView);
     vec2 par=v.xy/max(abs(v.z),.3);
     vec2 far=coord-par*.5,mid=coord-par*.24;
     float a=atan(coord.y,coord.x+1e-5);
-    // A deep starry well (the owner's vortex reference): near black at the centre, indigo towards the rim.
+
     vec3 color=mix(vec3(.01,.008,.04),vec3(.07,.03,.2),smoothstep(.15,1.,r));
     vec2 q=gateRot(t*.18)*far;
     float neb=gateNoise(q*1.8+3.)*.6+gateNoise(q*4.1)*.4;
     color+=mix(vec3(.08,.14,.5),vec3(.42,.1,.5),neb)*smoothstep(.45,.9,neb)*.45;
     color+=gateStars(gateRot(t*.12)*far,15.,0.)*.9+gateStars(gateRot(t*.3)*mid,9.,7.)*.6;
-    // Two painterly spiral arms sweep into the well: turquoise crests over violet, torn by turbulence, twisting
-    // harder towards the centre and fading at the dark core and just inside the rim.
+
+
     float twist=t*1.1+(1.-r)*(4.6+surge*3.+glow*1.4);
     vec2 p=gateRot(twist)*(coord-par*.06);
     float n=gateNoise(p*2.4+vec2(t*.15,0.))*.55+gateNoise(p*5.1-vec2(0.,t*.2))*.3+gateNoise(p*10.5)*.15;
-    // Arms stay under the glow threshold (only their crests and the motes bloom), with dark gaps between them.
+
     float s=.5+.5*sin(a*2.+(1.-r)*7.+t*2.2+n*2.4),body=smoothstep(.22,.55,r)*(1.-smoothstep(.82,1.,r));
     float arms=smoothstep(.42,.95,s)*body,crest=smoothstep(.8,.98,s)*body;
     vec3 cyan=vec3(.22,.92,1.),violet=vec3(.5,.22,.95),pink=vec3(1.,.42,.9);
     color=mix(color,mix(violet,cyan,smoothstep(.3,.85,n))*(.38+.42*n),arms*.9);
     color+=cyan*crest*.35+pink*smoothstep(.58,.86,n)*(1.-arms)*body*.3;
-    // Glowing motes ride the spiral inwards: a polar grid sliding towards the centre, a blob in some cells.
+
     vec2 grid=vec2((a+(1.-r)*4.+t*.8)/6.2831853*22.,r*5.-t*.9),cell=floor(grid);
     vec2 f=fract(grid)-.5-(vec2(gateHash(cell+1.3),gateHash(cell+5.9))-.5)*.4;
     float size=.1+.2*gateHash(cell+7.7),mote=step(.78,gateHash(cell+3.1))*
         (1.-smoothstep(size*.3,size,length(f*vec2(1.,1.7))));
     color+=mix(vec3(1.,.82,.95),vec3(.35,.95,1.),gateHash(cell+9.2))*mote*body*(1.1+surge);
-    // The chosen destination's accent runs through the arms (tint.a eases in from the chooser).
+
     color+=tint.rgb*tint.a*(arms*(.35+.4*n)+crest*.3)*(1.+surge*.6);
-    // A dark core with a pin of light at its bottom; hover and the charge brighten the whole vortex.
+
     color*=mix(.15,1.,smoothstep(0.,.45,r));
-    // The charge lights the vortex, but only a little: the black hole of the crossing is born in its centre.
+
     color+=vec3(.85,.8,1.)*exp(-r*r*(26.-surge*10.))*(.1+surge*.55+glow*.4);
     color*=.85+surge*.45+glow*.25;
-    // The lip is added after the boost so hover and activation never turn it into a white band.
+
     color+=vec3(.3,.85,1.)*smoothstep(.86,1.,r)*(.3+glow*.2+surge*.25);
-    // Picked as seen on screen; the frame is lit in linear light.
+
     vec3 lit=color*color;
-    // The chosen project looks through a round window in the middle of the vortex: its edge swirls, and the twist
-    // unwinds as the picture arrives (previewMix eases in with the choice). The picture fills the window (cover).
+
+
     if(previewMix>.001){
       float win=1.-smoothstep(.34,.62,r+.07*(n-.5));
       vec2 w=gateRot((1.-r)*2.4*(1.-previewMix))*coord/1.24;
@@ -330,6 +330,9 @@ export function createPortalGate(THREE, { center, angle, resources, economy = fa
   haloGeometry.rotateX(Math.PI / 2);
   // Never drawn (no colour, no depth): it only keeps the ring easy to click (a pick target is never baked).
   const halo = add(haloGeometry, own(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
+  // Raycasting still uses the original geometry. Neither colour nor depth
+  // was ever written by this hit target, so it needs no GPU draw.
+  halo.material.visible = false;
   halo.position.y = y;
   // Invisible, so it never hides a ride target behind it from a tap (visible-pick.mjs).
   halo.userData.noOcclude = true;
@@ -578,3 +581,18 @@ export function createPortalGate(THREE, { center, angle, resources, economy = fa
     }
   };
 }
+
+// Garden shader notes: original line numbers in this module.
+// GLSL 68 Layers behind the surface shift against the view: the sky inside reads as deep, not painted on.
+// GLSL 73 A deep starry well (the owner's vortex reference): near black at the centre, indigo towards the rim.
+// GLSL 79 Two painterly spiral arms sweep into the well: turquoise crests over violet, torn by turbulence, twisting
+// GLSL 80 harder towards the centre and fading at the dark core and just inside the rim.
+// GLSL 84 Arms stay under the glow threshold (only their crests and the motes bloom), with dark gaps between them.
+// GLSL 90 Glowing motes ride the spiral inwards: a polar grid sliding towards the centre, a blob in some cells.
+// GLSL 96 The chosen destination's accent runs through the arms (tint.a eases in from the chooser).
+// GLSL 98 A dark core with a pin of light at its bottom; hover and the charge brighten the whole vortex.
+// GLSL 100 The charge lights the vortex, but only a little: the black hole of the crossing is born in its centre.
+// GLSL 103 The lip is added after the boost so hover and activation never turn it into a white band.
+// GLSL 105 Picked as seen on screen; the frame is lit in linear light.
+// GLSL 107 The chosen project looks through a round window in the middle of the vortex: its edge swirls, and the twist
+// GLSL 108 unwinds as the picture arrives (previewMix eases in with the choice). The picture fills the window (cover).

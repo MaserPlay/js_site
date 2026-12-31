@@ -1432,7 +1432,9 @@ export function buildProjectEmblem(
   // The face: the project's icon clipped to a circle on a light ground, unlit so it reads by day and by night.
   let faceTexture = null,
     faceMaterial = null;
-  if (icon && document?.createElement) {
+  let closed871 = false;
+  function addFace871(icon) {
+    if (closed871 || faceMaterial || !icon || !document?.createElement) return null;
     const canvas = document.createElement('canvas'),
       size = 256,
       c = paintContext(canvas);
@@ -1458,7 +1460,9 @@ export function buildProjectEmblem(
     const face = new THREE.Mesh(new THREE.CircleGeometry(R * 0.8, 48), faceMaterial);
     face.position.z = 0.125;
     meshes.push(face);
+    return face;
   }
+  addFace871(icon);
   group.name = 'project-emblem';
   group.rotation.y = Math.PI;
   group.add(...meshes);
@@ -1467,7 +1471,15 @@ export function buildProjectEmblem(
     group,
     lit,
     triangles: meshes.reduce((sum, m) => sum + m.geometry.attributes.position.count / 3, 0),
+    face871(icon) {
+      const face = addFace871(icon);
+      if (!face) return false;
+      group.add(face);
+      this.triangles += face.geometry.attributes.position.count / 3;
+      return true;
+    },
     dispose() {
+      closed871 = true;
       group.removeFromParent();
       for (const m of meshes) m.geometry.dispose();
       lit.dispose();

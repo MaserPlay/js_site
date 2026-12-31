@@ -51,6 +51,7 @@ export function lakeAttributes(THREE, geometry, center, flow, across, rx, rz, sh
 export function configureWaterMaterial(material, time) {
   const quality = { value: 1 },
     glow = { value: 1 },
+    pondState87 = { value: [0,0] },
     // Ultra graphics: the garden round the pools as a cube map (ultra-effects.mjs), mirrored in place of the painted sky.
     reflection = { value: null },
     environment = {
@@ -61,13 +62,14 @@ export function configureWaterMaterial(material, time) {
       waterSunStrength: { value: 1 },
       waterSunDir: { value: { x: -0.52, y: 0.03, z: -0.86, isVector3: true } }
     };
-  material.customProgramCacheKey = () => 'garden-glowing-falls-v7';
+  material.customProgramCacheKey = () => 'garden-glowing-falls-v7-depth87-scaled';
   // The shader parts live in shaders/water.mjs.
   const parts = waterShaders(FALLS);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, environment, {
       waterTime: time,
       waterQuality: quality,
+      pondState87,
       waterGlow: glow,
       waterEnv: reflection
     });
@@ -89,7 +91,9 @@ export function configureWaterMaterial(material, time) {
         ...(sky.uniforms.sunDir ? { waterSunDir: sky.uniforms.sunDir } : {})
       });
     },
-    setEconomy: enabled => {
+    setPondWinter87: enabled => { pondState87.value[0] = enabled ? 1 : 0; },
+    setEconomy: (enabled, medium = false) => {
+      pondState87.value[1] = enabled || medium ? 0 : 1;
       quality.value = enabled ? 0 : 1;
       glow.value = enabled ? 0.7 : 1;
     },
@@ -114,7 +118,7 @@ export function curtainPoint(THREE, fall, drop, u, target = new THREE.Vector3())
     return target
       .copy(fall.lip)
       .addScaledVector(fall.flow, 0.42 + 0.7 * Math.sqrt(Math.min(1, Math.max(0, drop / fall.height))))
-      .addScaledVector(fall.across, (u - 0.5) * fall.width * 0.55)
+      .addScaledVector(fall.across, (u - 0.5) * (fall.streamWidth ?? .58 * fall.width) * (.55 / .58))
       .setY(fall.base - drop);
   const p = g.attributes.position,
     width = fall.columns + 1,
@@ -149,6 +153,8 @@ export function sprayLayout(THREE, outlets, { lip, lipMist, edge, foot, core } =
         if (n < edge) order.push(1);
         if (n < lipMist) order.push(3);
       }
+      const volume = fall.volume ?? 1, scale = .46 + .54 * volume;
+      order.length = Math.min(order.length, Math.max(core, Math.round(order.length * (.29 + .71 * volume))));
       order.forEach((kind, n) => {
         const r = [random(), random(), random(), random()],
           velocity = new THREE.Vector3();
@@ -187,12 +193,14 @@ export function sprayLayout(THREE, outlets, { lip, lipMist, edge, foot, core } =
             .addScaledVector(fall.across, (r[3] - 0.5) * 1.6)
             .addScaledVector(up, -0.4 + 0.9 * r[0]);
         }
+        velocity.x *= scale;
+        velocity.z *= scale;
         drops.push({
           start,
           velocity,
           life: [1.1 + 0.6 * r[3], 1.3 + 0.8 * r[2], 2.2 + 1.4 * r[1], 2 + r[3]][kind],
           seed: random(),
-          size: [0.03 + 0.03 * r[1], 0.04 + 0.04 * r[0], 0.32 + 0.4 * r[2], 0.45 + 0.4 * r[2]][kind],
+          size: [0.03 + 0.03 * r[1], 0.04 + 0.04 * r[0], 0.32 + 0.4 * r[2], 0.45 + 0.4 * r[2]][kind] * (kind < 2 ? .74 + .26 * volume : scale),
           gravity: [5.5, 4, 0.4, 0.3][kind],
           kind
         });
@@ -307,9 +315,10 @@ export function createFallSpray(THREE, { outlets, time, resources, lit, shade, s
 export function createFallMist(THREE, scene, resources, backdrop, outlets, time = null) {
   const puffs = [];
   outlets.forEach((fall, i) => {
+    const plume = (fall.streamWidth ?? .58 * fall.width) / .58;
     for (let j = 0; j < 5; j++) {
       const a = i * 1.7 + j * 2.4,
-        spread = fall.width * (0.45 + 0.25 * j),
+        spread = plume * (0.45 + 0.25 * j),
         p = (fall.bottom || fall.lip)
           .clone()
           .addScaledVector(fall.flow, (fall.bottom ? 0 : 1.15) + Math.cos(a) * spread * 0.5)
@@ -318,7 +327,7 @@ export function createFallMist(THREE, scene, resources, backdrop, outlets, time 
         x: p.x,
         y: fall.base - fall.height * (0.8 + 0.05 * j),
         z: p.z,
-        size: fall.width * (1.1 + 0.35 * j) + 1.2,
+        size: plume * (1.1 + .35 * j) + .42 + .78 * (fall.volume ?? 1),
         seed: (i * 7.31 + j * 3.17) % 1
       });
     }

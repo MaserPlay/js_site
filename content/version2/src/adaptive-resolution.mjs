@@ -15,7 +15,7 @@
 // failed; settle: ms after a step before the next step down; pause: a longer interval is a pause (a hidden tab, a
 // stalled load), not a late frame; busy: a window whose median main-thread time per frame exceeds busy × the
 // target is held up by the CPU, and fewer pixels would not help; gain: a step down is judged by the first window
-// that starts a settle after it, and undone unless its mean frame interval is below gain × the one that stepped
+// that starts a settle after it, and undone unless its trimmed interval is below gain × the one that stepped
 // down; hold: ms before the next step down after an undone one, doubling after each undone step, up to hold[1].
 export const ADAPTIVE_RESOLUTION = Object.freeze({
   levels: Object.freeze([1, 0.8, 0.68, 0.56]),
@@ -41,19 +41,31 @@ export function createAdaptiveResolution(options = ADAPTIVE_RESOLUTION) {
     spent = 0,
     windowFrom = 0,
     cpu = [],
+    gaps = [],
+    lateWindow = null,
     steppedAt = -Infinity,
     raisedAt = -Infinity,
     calmSince = null,
     calmNeed = o.calm[0],
     verdict = null,
-    // The step down being judged: the level it left, that window's mean interval and when.
+    // The step down being judged: the last proven level, its typical interval and when.
     trial = null,
     heldUntil = -Infinity,
     holdNeed = o.hold[0];
   const clear = () => {
     late = frames = spent = 0;
-    cpu = [];
+    cpu.length = gaps.length = 0;
   };
+  // Resizing, hiding, a pause or ending a short drag can interrupt the
+  // trial. Never leave an unconfirmed reduction on the next still frame.
+  function reset() {
+    clear();
+    calmSince = lateWindow = null;
+    if (!trial) return null;
+    level = trial.from;
+    trial = null;
+    return o.levels[level];
+  }
   return {
     get scale() {
       return o.levels[level];
@@ -70,29 +82,32 @@ export function createAdaptiveResolution(options = ADAPTIVE_RESOLUTION) {
     // main-thread time its updates took. Returns the new scale when it changes, otherwise null.
     frame(now, interval, target, cpuMs = 0) {
       const judged = target > 0 && interval > 0 && interval <= o.pause;
-      if (!judged) {
-        clear();
-        calmSince = null;
-        trial = null;
-        return null;
-      }
+      if (!judged) return reset();
       if (!frames) windowFrom = now - interval;
       frames++;
       spent += interval;
       if (interval > target * o.late) late++;
       cpu.push(cpuMs);
+      gaps.push(interval);
       if (frames < o.window) return null;
-      const share = late / frames,
+      // Keep the ordinary mean in diagnostics, but compare the middle 80%.
+      // A stray late shader, GC pause or refresh jitter is not a GPU win.
+      gaps.sort((a, b) => a - b);
+      const cut = Math.floor(frames / 10);
+      let sum = 0;
+      for (let i = cut; i < frames - cut; ++i) sum += gaps[i];
+      const typical = sum / (frames - 2 * cut),
+        share = late / frames,
         mean = spent / frames,
         cpuMedian = cpu.sort((a, b) => a - b)[cpu.length >> 1],
         held = cpuMedian > target * o.busy;
-      verdict = { at: now, share, mean, cpu: cpuMedian, target };
+      verdict = { at: now, share, mean, typical, cpu: cpuMedian, target };
       clear();
       if (trial && windowFrom - trial.at >= o.settle) {
-        const { from, mean: before } = trial;
+        const { from, before } = trial;
         trial = null;
         // Frames no sooner with fewer pixels: back to where it was, and wait before trying again.
-        if (mean > before * o.gain) {
+        if (typical > before * o.gain || held) {
           level = from;
           steppedAt = now;
           calmSince = null;
@@ -104,15 +119,26 @@ export function createAdaptiveResolution(options = ADAPTIVE_RESOLUTION) {
       }
       if (share >= o.down) {
         calmSince = null;
-        if (held || trial || level >= o.levels.length - 1 || now - steppedAt < o.settle || now < heldUntil)
+        if (held || trial || level >= o.levels.length - 1 || now - steppedAt < o.settle || now < heldUntil) {
+          lateWindow = null;
           return null;
+        }
+        // Confirm pressure over a second window. Compare against the
+        // faster baseline to avoid mistaking startup work for a speedup.
+        if (lateWindow === null) {
+          lateWindow = typical;
+          return null;
+        }
         // A step up that runs late again soon: the next one waits twice as long.
         if (now - raisedAt < o.fail) calmNeed = Math.min(calmNeed * 2, o.calm[1]);
-        trial = { from: level, mean, at: now };
+        trial = { from: level, before: Math.min(lateWindow, typical), at: now };
+        lateWindow = null;
         level++;
         steppedAt = now;
         return o.levels[level];
       }
+      lateWindow = null;
+      if (trial) return null;
       if (share > o.up) {
         calmSince = null;
         return null;
@@ -129,15 +155,12 @@ export function createAdaptiveResolution(options = ADAPTIVE_RESOLUTION) {
       calmSince = null;
       return o.levels[level];
     },
-    // Forget the current window and a step being judged (after a resize, a hidden tab, a rebuild); the level stays.
-    reset() {
-      clear();
-      calmSince = null;
-      trial = null;
-    },
+    reset,
     // Back to full resolution at once (a benchmark, the option switched off).
     restore() {
       level = 0;
+      lateWindow = null;
+      steppedAt = raisedAt = -Infinity;
       clear();
       calmSince = null;
       calmNeed = o.calm[0];

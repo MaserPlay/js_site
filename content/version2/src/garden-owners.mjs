@@ -14,7 +14,10 @@ export const FADE_ELEMENT = 3;
 
 export function createOwnerUniforms(THREE) {
   return {
-    gardenOwners: { value: Array.from({ length: MAX_OWNERS }, () => new THREE.Matrix4()) },
+    // Outside a relayout every transform is the identity. Avoid uploading 24
+    // matrices for each material and multiplying an identity into every vertex.
+    gardenMoving: { value: false },
+    gardenOwners: { value: Array.from({ length: MAX_OWNERS }, () => new THREE.Matrix4()), needsUpdate: false },
     gardenReveal: { value: 1 },
     // Bridge dissolve: a glowing ragged edge gardenRevealBand wide, scaled by gardenRevealGlow.
     gardenRevealGlow: { value: 0 },
@@ -24,6 +27,7 @@ export function createOwnerUniforms(THREE) {
 }
 
 const vertexHead = `attribute float gardenOwner;
+  uniform bool gardenMoving;
   uniform mat4 gardenOwners[${MAX_OWNERS}];
   varying float vGardenFade;
   \n`;
@@ -50,7 +54,10 @@ const revealDiscard = `void main() {
         float gardenEdge=0.;
         if(vGardenRevealPoint<254.5){
           float gardenRagged=clamp(4.*gardenReveal*(1.-gardenReveal),0.,1.);
-          float gardenLead=gardenReveal-(vGardenRevealPoint/254.+(gardenHash(vGardenRevealPos)-.5)*.16*gardenRagged);
+          // Keep the original discard comparison even at 100%. Interpolation
+          // near step 254 can place a few railing pixels over the boundary.
+          float noiseTerm=gardenRagged>0.?(gardenHash(vGardenRevealPos)-.5)*.16*gardenRagged:0.;
+          float gardenLead=gardenReveal-(vGardenRevealPoint/254.+noiseTerm);
           if(gardenLead<0.)discard;
           gardenEdge=1.-smoothstep(0.,gardenRevealBand,gardenLead);
         }`;
@@ -61,6 +68,18 @@ const revealDiscard = `void main() {
 export const OWNER_NORMALIZED = true;
 // Patch a material so owner matrices move its vertices and haze it into the fog.
 // Bridge materials also dissolve beyond the current reveal level; island materials never do.
+// The packed view is only used with identity island transforms. Keep the
+// original owner byte stream bound, including its original capacity and
+// normalization. Reveal, vine rows, tint and matrices still follow the mask.
+const ownerMode86 = (typeof location==='undefined' ? null : new URLSearchParams(location.search).get('ownerStream')) ?? 'on';
+const ownerUniform86 = ownerMode86 === 'on' ? new WeakMap() : null;
+export function stationaryOwner86(o, attr, moving) {
+  return !!ownerUniform86 && moving?.value === false && ownerUniform86.get(o.material) === moving &&
+    (!o.customDepthMaterial || ownerUniform86.get(o.customDepthMaterial) === moving) &&
+    o.userData.instanceAttributes?.gardenOwner === attr && attr.normalized &&
+    attr.array instanceof Uint8Array && attr.itemSize === 1 && attr.meshPerAttribute === 1 &&
+    attr.count >= o.instanceMatrix.count;
+}
 export function patchOwnerMaterial(material, uniforms, { reveal = false } = {}) {
   const tag = reveal ? 'reveal' : 'owner';
   if (material.userData.gardenPatch === tag) return material;
@@ -74,7 +93,7 @@ export function patchOwnerMaterial(material, uniforms, { reveal = false } = {}) 
   };
   const previous = material.onBeforeCompile.bind(material),
     cacheKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => cacheKey + '-garden-' + tag + '-v2';
+  material.customProgramCacheKey = () => cacheKey + '-garden-' + tag + '-v3';
   material.onBeforeCompile = (shader, renderer) => {
     previous(shader, renderer);
     Object.assign(shader.uniforms, uniforms);
@@ -85,9 +104,16 @@ export function patchOwnerMaterial(material, uniforms, { reveal = false } = {}) 
         .replace(
           'void main() {',
           `void main() {
-        mat4 gardenOwnerMatrix=gardenOwners[int(gardenOwner*255.+.5)];vGardenFade=gardenOwnerMatrix[0][3];gardenOwnerMatrix[0][3]=0.;${reveal ? 'vGardenRevealPoint=gardenRevealPoint*255.;' : ''}
+        mat4 gardenOwnerMatrix=mat4(1.);
+        vGardenFade=0.;
+        if(gardenMoving){
+          gardenOwnerMatrix=gardenOwners[int(gardenOwner*255.+.5)];
+          vGardenFade=gardenOwnerMatrix[0][3];
+          gardenOwnerMatrix[0][3]=0.;
+        }${reveal ? 'vGardenRevealPoint=gardenRevealPoint*255.;' : ''}
         #ifdef USE_INSTANCING
-          mat4 gardenInstanceMatrix=gardenOwnerMatrix*instanceMatrix;
+          mat4 gardenInstanceMatrix=instanceMatrix;
+          if(gardenMoving)gardenInstanceMatrix=gardenOwnerMatrix*instanceMatrix;
           #define instanceMatrix gardenInstanceMatrix
         #endif`
         )
@@ -95,14 +121,14 @@ export function patchOwnerMaterial(material, uniforms, { reveal = false } = {}) 
           '#include <beginnormal_vertex>',
           `#include <beginnormal_vertex>
         #ifndef USE_INSTANCING
-          objectNormal=mat3(gardenOwnerMatrix)*objectNormal;
+          if(gardenMoving)objectNormal=mat3(gardenOwnerMatrix)*objectNormal;
         #endif`
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
         #ifndef USE_INSTANCING
-          transformed=(gardenOwnerMatrix*vec4(transformed,1.)).xyz;
+          if(gardenMoving)transformed=(gardenOwnerMatrix*vec4(transformed,1.)).xyz;
         #endif${
           reveal
             ? `
@@ -126,6 +152,7 @@ export function patchOwnerMaterial(material, uniforms, { reveal = false } = {}) 
             'gl_FragColor.rgb+=gardenGlowColor*gardenEdge*gardenRevealGlow*1.6;\n#include <dithering_fragment>'
           );
   };
+  ownerUniform86?.set(material, uniforms.gardenMoving);
   material.needsUpdate = true;
   return material;
 }
