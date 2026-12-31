@@ -1,0 +1,55 @@
+name: Run tests
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+
+      # The city assets are large. Cache LFS objects by the exact pointer list
+      # and reuse unchanged objects when a push changes only code or a few GLBs.
+      - name: Fingerprint LFS assets
+        id: lfs
+        run: echo "hash=$(git lfs ls-files --long | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore LFS objects
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs/objects
+          key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.hash }}
+          restore-keys: lfs-${{ runner.os }}-
+
+      - name: Materialize test assets
+        run: |
+          git lfs install --local
+          git lfs pull
+          # Some asset tests skip small pointer files; refuse an incomplete checkout.
+          if git lfs ls-files | grep -qE '^[0-9a-f]+ - '; then
+            echo 'Git LFS checkout is incomplete'
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run full test suite
+        run: npm test -- --timeout 5000
