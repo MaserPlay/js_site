@@ -7,3 +7,17 @@ content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/
 
 # Exact SRI-pinned local city UI snapshots: never translate newlines on checkout.
 static/vendor/city-ui-v1/** -text
+
+# Audited startup/collision metadata hashes were certified with CRLF bytes.
+# Checkout those exact bytes on Linux as well as Windows; never alter their manifests.
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/building-catalog.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/building-placements.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/camera-area.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/road-network.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/pedestrian-corridors.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/simulation-zones.json text eol=crlf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/priority-approaches.json text eol=crlf
+# The compact manifests are certified with LF bytes.
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/chunks-v2/manifest.json text eol=lf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/chunks-v3/manifest.json text eol=lf
+content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/chunks-v3/collision.json text eol=lf

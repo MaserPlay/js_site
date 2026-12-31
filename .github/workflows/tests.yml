@@ -26,7 +26,8 @@ jobs:
         run: echo "hash=$(git lfs ls-files --long | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Restore LFS objects
-        uses: actions/cache@v4
+        id: lfs-cache
+        uses: actions/cache/restore@v4
         with:
           path: .git/lfs/objects
           key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.hash }}
@@ -41,6 +42,15 @@ jobs:
             echo 'Git LFS checkout is incomplete'
             exit 1
           fi
+
+      # Save the complete asset cache even if a later test fails, so a correction
+      # does not download the same gigabyte of LFS data again.
+      - name: Save LFS objects
+        if: steps.lfs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .git/lfs/objects
+          key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.hash }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
