@@ -125,6 +125,7 @@ describe('City visitor settings', () => {
         const select = new EventTarget();
         select.value = 'auto';
         doc.querySelector = () => select;
+        doc.getElementById = () => null; // This fixture has no optional quality-help output.
         global.document = doc;
         global.localStorage = {
             getItem: key => storage.get(key) ?? null,

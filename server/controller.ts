@@ -36,6 +36,7 @@ export function registerRoutes(app: express.Express): void {
         const oldEtag = res.getHeader('ETag');
         if (policy?.cacheControl !== undefined) res.setHeader('Cache-Control', policy.cacheControl);
         if (policy?.etag !== undefined) res.setHeader('ETag', policy.etag);
+        if(policy?.varyEncoding)res.vary('Accept-Encoding');
         if (policy?.status !== undefined) { res.sendStatus(policy.status); return; }
 
         const originalUrl = req.url;
@@ -45,7 +46,7 @@ export function registerRoutes(app: express.Express): void {
             const trailingSlash = localPath.endsWith('/') ? '/' : '';
             req.url = '/' + parts.map(encodeURIComponent).join('/') + trailingSlash + originalUrl.slice(requestPath.length);
         }
-        serve(req, res, error => {
+        const serveOriginal=()=>serve(req, res, error => {
             req.url = originalUrl;
             // A missing asset may fall through to a dynamic/error page. Do not give that page an asset policy.
             if (policy?.cacheControl !== undefined) {
@@ -58,6 +59,22 @@ export function registerRoutes(app: express.Express): void {
             }
             next(error);
         });
+        if(policy?.encoded){
+            const oldEncoding=res.getHeader('Content-Encoding'),oldType=res.getHeader('Content-Type');
+            res.vary('Accept-Encoding');
+            res.setHeader('Content-Encoding',policy.encoded.encoding);
+            res.setHeader('Content-Type',policy.encoded.contentType);
+            // compression middleware sees the existing coding and never recompresses it.
+            // sendFile provides the encoded length and original weak ETag, including HEAD/304.
+            res.sendFile(policy.encoded.file,{dotfiles:"allow",acceptRanges:false,lastModified:false,cacheControl:false},error=>{
+                if(!error)return;
+                if(res.headersSent){next(error);return;}
+                if(oldEncoding===undefined)res.removeHeader('Content-Encoding');else res.setHeader('Content-Encoding',oldEncoding);
+                if(oldType===undefined)res.removeHeader('Content-Type');else res.setHeader('Content-Type',oldType);
+                res.removeHeader('Content-Length');
+                serveOriginal();
+            });
+        }else serveOriginal();
     });
     app.get('/sitemap.xml', sitemap);
     app.use(siteSupport);

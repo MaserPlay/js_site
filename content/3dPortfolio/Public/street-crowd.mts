@@ -1,5 +1,6 @@
+import type { CityBackgroundPriority } from './city-network-priority.mjs';
 import { cityFogCenter } from './city-fog.mjs';
-import { CityActorVisibility } from './city-actor-visibility.mjs';
+import { CityActorVisualGroup, CityActorVisibility } from './city-actor-visibility.mjs';
 // Animated pedestrian traffic developed with ChatGPT assistance.
 import * as THREE from 'three';
 import { markCityShadowMeshes } from './city-shadows.mjs';
@@ -39,7 +40,7 @@ type Model = {
 
 type ActorView = {
     agent: StreetAgent;
-    root: THREE.Group;
+    root: CityActorVisualGroup;
     bodyRadius: number;
     diagnosticModelId: string;
     mixer: THREE.AnimationMixer;
@@ -52,7 +53,7 @@ type ActorView = {
     tripCorridor?: string;
 };
 
-type RiderView = { index: number; agent: StreetAgent; root: THREE.Group; bodyRadius: number };
+type RiderView = { index: number; agent: StreetAgent; root: CityActorVisualGroup; bodyRadius: number };
 
 type Prototype = { model: Model; source: THREE.Object3D; walk: THREE.AnimationClip; idle: THREE.AnimationClip; plantOnStop?: boolean };
 
@@ -121,7 +122,7 @@ export function pedestrianWalkRate(speed: number, cycleSpeedMps?: number): numbe
 type ParcelOffset = { x: number; y: number; z: number; yaw?: number; hidden?: boolean };
 
 export class StreetCrowd {
-    readonly group = new THREE.Group();
+    readonly group = new CityActorVisualGroup();
     private readonly views: ActorView[] = [];
     private readonly riders: RiderView[] = [];
     private readonly pendingScooterVisuals=new Map<RiderView,THREE.Object3D>();
@@ -139,6 +140,10 @@ export class StreetCrowd {
     private readonly viewVolume = new THREE.Frustum();
     private readonly viewProjection = new THREE.Matrix4();
     private readonly animationBounds = new THREE.Sphere(new THREE.Vector3(), 1.65);
+    private readonly economyBounds=new THREE.Sphere(new THREE.Vector3(),3);
+    private readonly economyVolume=new THREE.Frustum();
+    private readonly economyProjection=new THREE.Matrix4();
+    private lowVisualCost=false;
     private readonly destinations: string[] = [];
     private portalTrips: PortalTrip[] = [];
     private portalVisits: PortalVisit[] = [];
@@ -149,18 +154,18 @@ export class StreetCrowd {
     private constructor(readonly traffic: SidewalkTraffic, private readonly footpaths: RoadEdge[],
         private readonly exportIdentity: Pick<RoadNetworkData, 'exportId' | 'citySha256'>,
         private readonly actorPack?: string, private readonly prepareAssets?: PrepareRenderAssets,
-        private readonly stage1?: AstraStage1) {
+        private readonly stage1?: AstraStage1,private readonly networkPriority?:CityBackgroundPriority) {
         this.group.name = "Pedestrians";
     }
 
     static create(network: RoadNetworkData, city: THREE.Object3D, mayCross: (edgeId: string) => boolean,
         prepareAssets?: PrepareRenderAssets, stage1?: AstraStage1,
         loadSceneryActors?: () => Promise<THREE.Object3D>, disabled = false, collisionRoot:THREE.Object3D=city,
-        startEnabled = !disabled): StreetCrowd {
+        startEnabled = !disabled,priority?:CityBackgroundPriority): StreetCrowd {
         const paved = disabled ? [] : network.edges.filter(edge => edge.mode === "pedestrian" && edge.kind === "sidewalk");
         const footpaths = paved.filter(edge => !edge.id.startsWith('edge.walk.s1.'));
         const crowd = new StreetCrowd(new SidewalkTraffic(disabled ? {...network,edges:[]} : network, mayCross, disabled ? undefined : walkablePavement(collisionRoot, paved), stage1?.crossingIds),
-            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets, stage1);
+            footpaths, { exportId: network.exportId, citySha256: network.citySha256 }, actorMotionPackBase(city), prepareAssets, stage1,priority);
         for (const visit of disabled ? [] : cityDestinations) {
             if (crowd.traffic.addDestination(visit)) crowd.destinations.push(visit.id);
         }
@@ -188,10 +193,44 @@ export class StreetCrowd {
         if(this.scootersEnabled!==transport){
             this.scootersEnabled=transport;
             if(!transport)for(const rider of this.riders){
-                this.traffic.remove(rider.agent);rider.root.visible=false;
+                this.traffic.remove(rider.agent);rider.root.restoreEconomyVisibility();rider.root.visible=false;
             }
         }
         this.resumeEnabledKinds();
+    }
+
+    /** Only reduced mobile tiers can suppress completely offscreen visual
+     * rigs, and only when shadows are off. The traffic network is unaffected. */
+    setLowVisualCost(enabled:boolean):void {
+        if(this.lowVisualCost===enabled)return;
+        this.lowVisualCost=enabled;this.group.deferHiddenMatrices=enabled;
+        const configure=(root:CityActorVisualGroup)=>{
+            root.deferHiddenMatrices=enabled;
+            if(!enabled)root.restoreEconomyVisibility();
+        };
+        for(const {root} of this.views)configure(root);
+        for(const {root} of this.riders)configure(root);
+    }
+
+    cullOutsideViewForEconomy(camera:THREE.Camera):void {
+        if(!this.lowVisualCost||!this.group.visible||(!this.views.length&&!this.riders.length))return;
+        // Use the final camera, after controls and transitions. A generous
+        // three-metre sphere includes the rider, scooter, carried animations
+        // and avoids suppressing rigs that can enter the edge next frame.
+        camera.updateWorldMatrix(true,false);
+        this.economyVolume.setFromProjectionMatrix(this.economyProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),
+            camera.coordinateSystem,camera.reversedDepth);
+        const cull=(root:CityActorVisualGroup)=>{
+            root.restoreEconomyVisibility();
+            if(!root.visible)return;
+            this.economyBounds.center.copy(root.position);
+            this.economyBounds.center.y+=.9;
+            if(!this.economyVolume.intersectsSphere(this.economyBounds))root.cullForEconomy();
+        };
+        // Re-evaluate our own last-frame cull even if the camera moved without
+        // a simulation tick. Fog/parcel visibility is still owned by positionActor.
+        for(const {root} of this.views)cull(root);
+        for(const {root} of this.riders)cull(root);
     }
 
     private kindEnabled(kind: 'walk'|'scooter'): boolean {
@@ -219,7 +258,8 @@ export class StreetCrowd {
     private addRider(index: number): RiderView | undefined {
         const agent = this.spawnRider(index);
         if (!agent) return;
-        const root = new THREE.Group();
+        const root = new CityActorVisualGroup();
+        root.deferHiddenMatrices=this.lowVisualCost;
         const pose = this.traffic.pose(agent);
         root.name = 'Scooter rider';
         root.position.set(pose.x, pose.y, pose.z);
@@ -230,13 +270,17 @@ export class StreetCrowd {
         return view;
     }
 
+    private background<T>(job:()=>Promise<T>):Promise<T>{return this.networkPriority?this.networkPriority.run(job):job();}
     private async loadActorVisual(loader: GLTFLoader, url: string, kind: 'walk'|'scooter'='walk'): Promise<GLTF> {
         if(!this.kindEnabled(kind)) await this.waitForTraffic(kind);
         // Keep transfers parallel; only expensive parse/binding work takes turns.
-        const response = await fetch(cityAssetUrl(url));
-        if (!response.ok) throw new Error('Cannot load actor: ' + response.status + ' ' + url);
-        const bytes = await response.arrayBuffer();
-        return this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)));
+        const download=async(signal?:AbortSignal)=>{
+            const response=await fetch(cityAssetUrl(url),{signal});
+            if(!response.ok)throw new Error('Cannot load actor: '+response.status+' '+url);
+            return response.arrayBuffer();
+        };
+        const bytes=await (this.networkPriority?this.networkPriority.runAbortable(download):download());
+        return this.background(()=>this.parseActor(() => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url))));
     }
 
     private async preferCompact<T>(base: string, load: (pack: string) => Promise<T>, kind: 'walk'|'scooter'='walk'): Promise<T> {
@@ -256,7 +300,7 @@ export class StreetCrowd {
             this.scheduleScooterModels = async () => {
                 try {
                     await this.waitForTraffic('scooter');
-                    const { scooterPrototypes } = await import("./scooter-models.mjs");
+                    const { scooterPrototypes } = await this.background(()=>import("./scooter-models.mjs"));
                     await this.waitForTraffic('scooter');
                     for (const [index, visual] of scooterPrototypes(city).entries()) {
                         const rider = this.addRider(index);
@@ -287,7 +331,7 @@ export class StreetCrowd {
                 } catch (error) {
                     console.warn("The Blender scooter could not load; using the authored v13 pose:", id, error);
                     await this.waitForTraffic('scooter');
-                    legacy ??= Promise.all([loadSceneryActors?.() ?? Promise.resolve(city), import("./scooter-models.mjs")])
+                    legacy ??= Promise.all([loadSceneryActors?.() ?? Promise.resolve(city), this.background(()=>import("./scooter-models.mjs"))])
                         .then(([source, { scooterPrototypes }]) => scooterPrototypes(source)).catch(error => {
                         console.warn('Authored scooter fallback unavailable:', error);
                         return [];
@@ -315,9 +359,9 @@ export class StreetCrowd {
             return this.waitForTraffic().then(baseline);
         }) : baseline();
         const corridor = this.exportIdentity.exportId && this.exportIdentity.citySha256
-            ? fetchJson<unknown>(baseUrl + (this.stage1 ? "/astra-stage1" : "") + "/pedestrian-corridors.json").catch(() => undefined) : undefined;
+            ? this.background(()=>fetchJson<unknown>(baseUrl + (this.stage1 ? "/astra-stage1" : "") + "/pedestrian-corridors.json")).catch(() => undefined) : undefined;
         const visits = this.exportIdentity.exportId && this.exportIdentity.citySha256
-            ? fetchJson<unknown>(baseUrl + '/pedestrian-visit-trips.json').catch(() => undefined) : undefined;
+            ? this.background(()=>fetchJson<unknown>(baseUrl + '/pedestrian-visit-trips.json')).catch(() => undefined) : undefined;
         const [prototypes, corridorAsset, visitAsset] = await Promise.all([motion, corridor, visits]);
         this.portalTrips = readPortalTrips(corridorAsset, this.exportIdentity).filter(({ edge }) => this.traffic.addPortalTrip(edge));
         this.portalVisits = readPortalVisits(visitAsset, this.exportIdentity).filter(({ edge, crossings, haltAt }) =>
@@ -335,7 +379,7 @@ export class StreetCrowd {
 
     private async loadPrototypes(baseUrl: string, requireOverrides: boolean): Promise<Prototype[]> {
         await this.waitForTraffic();
-        const catalog = await fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json");
+        const catalog = await this.background(()=>fetchJson<{ models: Model[] }>(baseUrl + "/pedestrian-catalog.json"));
         await this.waitForTraffic();
         if (requireOverrides && catalog.models.length !== 4) throw new Error("Incomplete Blender pedestrian catalog");
         const loader = this.actorLoader;
@@ -345,7 +389,7 @@ export class StreetCrowd {
         // An optional animation may be shared by multiple appearances of the same rig.
         const sources = new Set(catalog.models.flatMap(({ animations }) =>
             [animations.walkSource, animations.idleSource].filter((url): url is string => Boolean(url))));
-        const clips = new Map([...sources].map(url => [url, loader.loadAsync(baseUrl + "/" + url).catch(error => {
+        const clips = new Map([...sources].map(url => [url, (this.networkPriority ? this.loadActorVisual(loader,baseUrl + "/" + url) : loader.loadAsync(baseUrl + "/" + url)).catch(error => {
             console.warn("Optional pedestrian animation unavailable:", url, error);
             return undefined;
         })]));
@@ -477,7 +521,8 @@ export class StreetCrowd {
     private createView(agent: StreetAgent, { model, source, walk: walkClip, idle: idleClip, plantOnStop }: Prototype,
         variation: number, tripCorridor?: string): void {
         const rig = clonePedestrianRig(source);
-        const root = new THREE.Group();
+        const root = new CityActorVisualGroup();
+        root.deferHiddenMatrices=this.lowVisualCost;
         root.name = "Pedestrian";
         const basis = new THREE.Group();
         basis.rotation.y = rigHeadingCorrection(source.userData.web_forward_axis ?? model.forwardAxis);
@@ -593,7 +638,8 @@ export class StreetCrowd {
         this.frameTravel.clear();
     }
 
-    private positionActor(agent: StreetAgent, root: THREE.Group, delta: number, camera: THREE.Camera, fogFar?: number): void {
+    private positionActor(agent: StreetAgent, root: CityActorVisualGroup, delta: number, camera: THREE.Camera, fogFar?: number): void {
+        root.restoreEconomyVisibility();
         const pose = this.traffic.renderPose(agent);
         const shift = this.parcelOffsets?.(agent);
         root.position.set(pose.x + (shift?.x ?? 0), pose.y + (shift?.y ?? 0), pose.z + (shift?.z ?? 0));

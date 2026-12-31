@@ -26,8 +26,13 @@ const tint = `
     vec2 q=mat2(.8,.6,-.6,.8)*lawnXZ;
     float footprint=max(length(dFdx(q)),length(dFdy(q)));
     float lawnPatch=lawnNoise(q*.37);
-    float tuft=lawnNoise(lawnXZ*2.35+lawnPatch)* (1.-smoothstep(.09,.36,footprint));
-    float speck=lawnNoise(q*vec2(27.,13.))*(1.-smoothstep(.012,.065,footprint));
+    // Once a detail is subpixel its fade is exactly zero. Avoid evaluating
+    // four extra hashes per noise layer across distant lawn fragments.
+    float tuftWeight=1.-smoothstep(.09,.36,footprint);
+    float speckWeight=1.-smoothstep(.012,.065,footprint);
+    float tuft=0., speck=0.;
+    if(tuftWeight>0.)tuft=lawnNoise(lawnXZ*2.35+lawnPatch)*tuftWeight;
+    if(speckWeight>0.)speck=lawnNoise(q*vec2(27.,13.))*speckWeight;
     float dry=clamp(.42+lawnPatch+.36*tuft,0.,1.);
     diffuseColor.rgb *= mix(vec3(.59,.83,.86),vec3(1.46,1.12,.73),dry)
                       * (1.14+.47*lawnPatch+.54*tuft+.62*speck);

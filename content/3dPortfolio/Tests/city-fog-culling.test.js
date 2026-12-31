@@ -115,3 +115,44 @@ describe('City fog culling', () => {
         assert.equal(mesh.intersectsFrustum(openFrustum()), false);
     });
 });
+
+
+describe('Traffic transform and upload optimizations', () => {
+    it('matches exact eight-corner traffic culling and uploads only active ranges',()=>{
+        const g=new THREE.BoxGeometry(3,4,9);g.translate(2,1,-3);g.computeBoundingBox();
+        const root=new THREE.Group();root.position.set(2,1,3);root.rotation.y=.41;root.scale.set(1.2,.9,.7);
+        const b=new THREE.InstancedMesh(g,standard(),1000);b.position.set(2,0,3);root.add(b);
+        const poses=Array.from({length:160},(_,i)=>{
+            const p=new THREE.Object3D();p.position.set((i%16-8)*9,Math.sin(i)*4,(Math.floor(i/16)-5)*9);
+            p.rotation.set(i*.01,i*.13,i*.02);p.scale.set(1+i%3*.1,.8+i%4*.1,1.2-i%2*.2);return p;
+        });
+        const culling=new CityFogCulling(),cam=new THREE.PerspectiveCamera(),style={includes:p=>p.position.x!==0,color:p=>new THREE.Color(.7,.8,.9)};
+        const expectedMesh=new THREE.InstancedMesh(g,standard(),1000),world=new THREE.Matrix4();
+        for(let i=0;i<6;i++){
+            cam.position.set(i*9,15,i*5);culling.setView(cam,28);root.updateMatrixWorld(true);
+            const expected=poses.filter(p=>{
+                if(!style.includes(p))return false;p.updateMatrix();
+                const box=g.boundingBox.clone().applyMatrix4(world.multiplyMatrices(b.matrixWorld,p.matrix));
+                const x=Math.max(box.min.x-cam.position.x,0,cam.position.x-box.max.x);
+                const z=Math.max(box.min.z-cam.position.z,0,cam.position.z-box.max.z);
+                return x*x+z*z<=29*29;
+            });
+            culling.writeVehicleInstances(b,poses,style);assert.equal(b.count,expected.length);
+            for(let j=0;j<expected.length;j++) expectedMesh.setMatrixAt(j,expected[j].matrix);
+            expectedMesh.count=expected.length;expectedMesh.computeBoundingSphere();
+            assert.deepEqual(b.instanceMatrix.array.slice(0,b.count*16),expectedMesh.instanceMatrix.array.slice(0,b.count*16));
+            assert(b.boundingSphere.center.distanceTo(expectedMesh.boundingSphere.center)<1e-10);
+            assert(Math.abs(b.boundingSphere.radius-expectedMesh.boundingSphere.radius)<1e-10);
+            assert.deepEqual(b.instanceMatrix.updateRanges,[{start:0,count:b.count*16}]);
+            assert.deepEqual(b.instanceColor.updateRanges,[{start:0,count:b.count*3}]);
+        }
+        const v=b.instanceMatrix.version,cv=b.instanceColor.version,pending=b.instanceMatrix.updateRanges.map(x=>({...x}));
+        culling.writeVehicleInstances(b,[],style);
+        assert(b.boundingSphere.isEmpty());assert.equal(b.count,0);
+        assert.equal(b.instanceMatrix.version,v);assert.equal(b.instanceColor.version,cv);
+        assert.deepEqual(b.instanceMatrix.updateRanges,pending);
+        culling.setView(cam,undefined);culling.writeVehicleInstances(b,poses,style);
+        assert.equal(b.count,poses.filter(style.includes).length);
+        assert.deepEqual(b.instanceMatrix.updateRanges,[{start:0,count:b.count*16}]);
+    });
+});

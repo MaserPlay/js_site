@@ -17,6 +17,13 @@ export function compactStreetLightLoop(source: string): string | undefined {
         '#if NUM_SPOT_LIGHT_MAPS == 0 && NUM_SPOT_LIGHT_SHADOWS == 0',
         startMarker,
         '    for ( int lampIndex = 0; lampIndex < NUM_SPOT_LIGHTS; ++lampIndex ) {',
+        // A uniform zero-intensity lamp contributes nothing; a fragment outside
+        // a finite cutoff range also receives exactly zero in Three's attenuation.
+        // A conservative margin retains the stock calculation at the cutoff.
+        '        if ( spotLights[ lampIndex ].color == vec3( 0.0 ) ) continue;',
+        '        vec3 lampDelta = spotLights[ lampIndex ].position - geometryPosition;',
+        '        float lampRange = spotLights[ lampIndex ].distance;',
+        '        if ( lampRange > 0.0 && dot( lampDelta, lampDelta ) > lampRange * lampRange * 1.00001 ) continue;',
         '        getSpotLightInfo( spotLights[ lampIndex ], geometryPosition, directLight );',
         '        if ( directLight.visible ) {',
         '            RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
@@ -50,6 +57,10 @@ export function compactRoomPointLoop(source: string): string | undefined {
         '#if NUM_POINT_LIGHT_SHADOWS == 0',
         startMarker,
         '    for ( int roomIndex = 0; roomIndex < NUM_POINT_LIGHTS; ++roomIndex ) {',
+        '        if ( pointLights[ roomIndex ].color == vec3( 0.0 ) ) continue;',
+        '        vec3 roomDelta = pointLights[ roomIndex ].position - geometryPosition;',
+        '        float roomRange = pointLights[ roomIndex ].distance;',
+        '        if ( roomRange > 0.0 && dot( roomDelta, roomDelta ) > roomRange * roomRange * 1.00001 ) continue;',
         '        getPointLightInfo( pointLights[ roomIndex ], geometryPosition, directLight );',
         '        if ( directLight.visible ) {',
         '            RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
@@ -65,6 +76,14 @@ export function compactRoomPointLoop(source: string): string | undefined {
     return source.slice(0, start) + block + source.slice(end);
 }
 
+// Uniform zero/range checks save light calculations in large outdoor fragments,
+// particularly when the mobile room-light pool is inactive. Keep a diagnostic
+// rollback and the existing stock path for shadowed/mapped lights.
+export function cityLightLoopEnabled(parallelCompile:boolean,mobile:boolean,search:string):boolean {
+    const params=new URLSearchParams(search);
+    if(params.get('stock-light-loop')==='1')return false;
+    return !parallelCompile||mobile||params.get('city-compact-lights')==='1';
+}
 const marker = 'spotLights[ lampIndex ]';
 const roomMarker = 'pointLights[ roomIndex ]';
 export function installCityLightLoop(): boolean {

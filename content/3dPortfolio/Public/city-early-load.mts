@@ -42,7 +42,8 @@ const earlyCorePrerequisites:Readonly<Record<string,string>>={
 };
 export function earlyCoreFile(search:string,versions:AssetVersions,supported:boolean):string|undefined {
     const params=new URLSearchParams(search);
-    if(!supported||params.get('startup-core-preload')!=='1'||params.has('debug')||
+    const preload=params.get('startup-core-preload');
+    if(!supported||preload==='0'||(preload!=='1'&&params.get('city-network-priority')==='0')||params.has('debug')||
         !usesAstraStage1(search)||params.get('core-lossless')==='0')return;
     const prefix=cityStartupPack.slice('Public/'.length)+'/';
     if(Object.entries(earlyCorePrerequisites).some(([file,sha])=>versions[prefix+file]!==sha))return;
@@ -78,7 +79,7 @@ if (typeof document !== 'undefined' && document.getElementById('city-early-load'
             if(supported){performance.mark('city-core-preload');preloadCityAsset(core);}
         });
         // An early failure must never prevent the regular loader from retrying.
-        startedCatalog = fetchParcelCatalog(parseParcelSortChoice(defaultParcelSort)!, fetch, AbortSignal.timeout(2500))
+        if(new URLSearchParams(location.search).get('city-network-priority')==='0')startedCatalog = fetchParcelCatalog(parseParcelSortChoice(defaultParcelSort)!, fetch, AbortSignal.timeout(2500))
             .catch(() => undefined);
     }
 }

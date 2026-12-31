@@ -4,7 +4,7 @@ import { CityCameraController } from './camera.mjs';
 import { fetchJson } from './utils.mjs';
 import { createRenderAssetPreparation, type PrepareRenderAssets } from './render-asset-preparation.mjs';
 import { prepareCityPrograms } from './city-shader-startup.mjs';
-import { installCityLightLoop } from './city-light-loop.mjs';
+import { cityLightLoopEnabled, installCityLightLoop } from './city-light-loop.mjs';
 import { cityUsesMobileGraphics, cityDesktopGlassExperiment, installCityGraphics } from './city-quality.mjs';
 import { CityMobileGlass } from './city-mobile-glass.mjs';
 import { installPhotoViewSetting } from './city-project-shell-data.mjs';
@@ -67,8 +67,7 @@ export class Viewer extends EventTarget {
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight);
             const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-            if (!renderer.extensions.has('KHR_parallel_shader_compile') &&
-                new URLSearchParams(location.search).get('stock-light-loop') !== '1') {
+            if (cityLightLoopEnabled(renderer.extensions.has('KHR_parallel_shader_compile'),cityUsesMobileGraphics(),location.search)) {
                 installCityLightLoop();
             }
             // Camera controller integration developed with ChatGPT assistance.
@@ -172,7 +171,8 @@ export class Viewer extends EventTarget {
             }
             const city = await import('./scene.mjs');
             performance.mark('city-modules-ready');
-            await city.setup(this, setupData);
+            startup.report({phase:"metadata"});
+            await city.setup(this, setupData, startup.report);
             glass?.track(scene);
 
             const area = await panArea;

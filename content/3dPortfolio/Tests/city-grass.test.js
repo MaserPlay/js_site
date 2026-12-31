@@ -47,6 +47,8 @@ describe('Astra city grass', () => {
         assert.match(shader.vertexShader, /lawnXZ=\(modelMatrix\*lawnPoint\)\.xz/);
         assert.match(shader.fragmentShader, /textureLod\(map, vMapUv, 12\.\)/);
         assert.match(shader.fragmentShader, /diffuseColor\.rgb \*= mix/);
+        assert.match(shader.fragmentShader, /if\(tuftWeight>0\.\)tuft=lawnNoise/);
+        assert.match(shader.fragmentShader, /if\(speckWeight>0\.\)speck=lawnNoise/);
         assert.match(shader.fragmentShader, /#include <lights_fragment_begin>/);
         assert.match(shader.fragmentShader, /#include <shadowmap_pars_fragment>/);
     });

@@ -93,4 +93,11 @@ describe('Progressive city skyline',()=>{
             assert(src.includes("'"+file+"'"),file);
         }
     });
-});
+    it('reports only actual completed initial core and chunks, including parallel workers',async()=>{
+        const {CityChunkNetwork,CityChunkStream,cityInitialChunks,cityProgressiveStartupFog}=await import(base+'city-chunks.mjs');
+        const {Group}=await import('three');const events=[],calls=[];
+        const stream=new CityChunkStream(manifest,x=>x,async file=>{calls.push(file);return {scene:new Group()};},new CityChunkNetwork({downlink:10}));
+        await stream.loadInitial(16/9,cityProgressiveStartupFog,undefined,(done,total)=>events.push([done,total]));
+        const total=1+cityInitialChunks(manifest,16/9,cityProgressiveStartupFog).length;
+        assert.equal(calls.length,total);assert.deepEqual(events,Array.from({length:total+1},(_,i)=>[i,total]));
+    });});

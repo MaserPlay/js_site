@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
+import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from 'node:zlib';
 import * as path from 'path';
 import processThis from 'process';
 import * as UglifyJS from 'uglify-js';
@@ -63,7 +64,21 @@ function deleteFolderInit() {
   };
   if (fs.existsSync(destDir)) {
     console.log("Deleting...")
-    deleteFolderRecursive(destDir)
+    // Keep the generated root itself: Windows can hold a directory handle
+    // even when every generated child is removable. A rebuild only needs
+    // an empty destination, not removal/recreation of the directory.
+    const root = path.resolve(destDir);
+    const expected = path.resolve(srcDir, 'build');
+    const real = fs.realpathSync(root);
+    const equals = (a: string, b: string) => processThis.platform === 'win32'
+      ? a.toLowerCase() === b.toLowerCase() : a === b;
+    if (!equals(root, expected) || !equals(real, root) || !fs.lstatSync(root).isDirectory())
+      throw new Error('Refusing to clean an unexpected build directory: ' + root);
+    for (const entry of fs.readdirSync(root)) {
+      const child = path.join(root, entry);
+      if (fs.lstatSync(child).isDirectory()) deleteFolderRecursive(child);
+      else fs.unlinkSync(child);
+    }
     console.log("Deleting complete!")
   } else {
     console.error("Dir not need to be deleted")
@@ -112,12 +127,13 @@ async function writeAssetVersions() {
     const configFile = path.join(server, 'asset-versions.config.json');
     if (!fs.existsSync(configFile)) continue;
     const config = JSON.parse(await fs.promises.readFile(configFile, 'utf8')) as {
-      publicDirectory: string; include: string[]; extensions: string[];
+      publicDirectory: string; include: string[]; extensions: string[]; precompressBrotli?: string[];
     };
     const validRelative = (value: string) => typeof value === 'string' &&
       value.split('/').every(part => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..');
     if (!validRelative(config.publicDirectory) || !Array.isArray(config.include) || !config.include.every(validRelative) ||
-        !Array.isArray(config.extensions) || !config.extensions.every(ext => /^[a-z0-9]+$/i.test(ext))) {
+        !Array.isArray(config.extensions) || !config.extensions.every(ext => /^[a-z0-9]+$/i.test(ext)) ||
+        (config.precompressBrotli!==undefined&&(!Array.isArray(config.precompressBrotli)||!config.precompressBrotli.every(validRelative)))) {
       throw new Error('Invalid asset version manifest config: ' + configFile);
     }
     const root = path.join(folder, config.publicDirectory);
@@ -136,6 +152,24 @@ async function writeAssetVersions() {
       }
     }
     await fs.promises.writeFile(path.join(server, 'asset-versions.json'), JSON.stringify(versions), 'utf8');
+    // Only explicitly listed immutable GLBs. The private, SHA-addressed companion
+    // decodes to exactly the published bytes and never changes the public URL/hash.
+    if(config.precompressBrotli?.length){
+      const directory=path.join(server,'.precompressed-brotli');
+      await fs.promises.mkdir(directory,{recursive:true});
+      for(const relative of config.precompressBrotli){
+        const sha=versions[relative];
+        if(!sha||!relative.endsWith('.glb'))throw Error('Invalid precompressed GLB: '+relative);
+        const source=await fs.promises.readFile(path.join(root,relative));
+        const compressed=brotliCompressSync(source,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:9}});
+        if(!brotliDecompressSync(compressed).equals(source)||createHash('sha256').update(source).digest('hex')!==sha)
+          throw Error('Brotli round-trip/hash mismatch: '+relative);
+        if(compressed.length<source.length){
+          await fs.promises.writeFile(path.join(directory,sha+'.br'),compressed);
+          console.log('Precompressed Brotli: '+relative+' -> '+compressed.length+' bytes');
+        }
+      }
+    }
   }
 }
 
@@ -194,6 +228,7 @@ const cityThreeFiles = ['LICENSE', 'build/three.module.js', 'build/three.core.js
   'examples/jsm/libs/meshopt_decoder.module.js', 'examples/jsm/utils/BufferGeometryUtils.js',
   'examples/jsm/utils/SkeletonUtils.js'];
 async function copyCityThreeVendor(): Promise<void> {
+  if (!fs.existsSync(path.join(srcDir, 'content/3dPortfolio/Public'))) return;
   const source = path.resolve('node_modules/three');
   const pkg = JSON.parse(await fs.promises.readFile(path.join(source,'package.json'),'utf8')) as {version:string};
   if(pkg.version!==cityThreeVersion)throw new Error('Update the city vendor import map when updating Three.js');

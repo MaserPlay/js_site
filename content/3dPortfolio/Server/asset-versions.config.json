@@ -1,5 +1,18 @@
 {
   "publicDirectory": "Public",
-  "include": ["exports"],
-  "extensions": ["glb", "json", "png", "webp", "jpg", "jpeg"]
+  "include": [
+    "exports"
+  ],
+  "extensions": [
+    "glb",
+    "json",
+    "png",
+    "webp",
+    "jpg",
+    "jpeg"
+  ],
+  "precompressBrotli": [
+    "exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/chunks-v3/city-core.lawn.glb",
+    "exports/actors-runtime-candidate-v13-native-vehicles/astra-stage1/chunks-v3/city-core.lossless.glb"
+  ]
 }

@@ -189,6 +189,48 @@ describe('Economy city traffic and river', () => {
         assert.equal(crowd.riders.length,2,'no duplicate riders on repeated toggles');
     });
 
+    it('keeps reduced mobile invisible rig transforms lazy and fully restores them before a visible frame',async()=>{
+        const [T,{CityActorVisualGroup}]=await Promise.all([import('three'),import(moduleUrl('city-actor-visibility'))]);
+        const city=new T.Group(),visual=new CityActorVisualGroup(),rig=new T.Group(),bone=new T.Bone();
+        city.add(visual);visual.add(rig);rig.add(bone);bone.position.x=2;
+        city.updateMatrixWorld(true);
+        let updates=0;const original=rig.updateMatrixWorld;
+        rig.updateMatrixWorld=function(force){updates++;original.call(this,force)};
+        visual.deferHiddenMatrices=true;
+        visual.visible=false;visual.position.x=10;city.updateMatrixWorld(true);
+        assert.equal(updates,0);assert.equal(visual.matrixWorld.elements[12],10);
+        assert.equal(bone.getWorldPosition(new T.Vector3()).x,12,'explicit queries still update hidden bones');
+        visual.position.x=20;city.updateMatrixWorld(true);assert.equal(updates,0);
+        visual.visible=true;city.updateMatrixWorld(false);assert.equal(updates,1);assert.equal(bone.matrixWorld.elements[12],22);
+        visual.visible=false;visual.deferHiddenMatrices=false;city.updateMatrixWorld(true);
+        assert.equal(updates,2,'full-quality keeps stock behavior');
+    });
+
+    it('suppresses only offscreen actors in the reduced rendering tier, preserving simulated agents',async()=>{
+        const [T,{StreetCrowd},{registerActorMotionPack}]=await Promise.all([import('three'),import(moduleUrl('street-crowd')),import(moduleUrl('actor-motion-pack'))]);
+        const identity=JSON.parse(fs.readFileSync('content/3dPortfolio/Public/exports/actors-runtime-candidate-v13-native-vehicles/road-network.json','utf8'));
+        const edge=(id,x)=>({id,from:id+'a',to:id+'b',mode:'pedestrian',kind:'sidewalk',widthMetres:2,points:[[x,0,0],[x,0,25]]});
+        const city=new T.Group();
+        registerActorMotionPack(city,'https://local-model-check.invalid/models',identity);
+        const crowd=StreetCrowd.create({...identity,edges:[edge('left',-5),edge('right',5)],controls:[],signalGroups:[]},city,()=>true);
+        const [near,far]=crowd.riders.map(x=>x.root),agents=[...crowd.traffic.agents];
+        const poses=agents.map(a=>crowd.traffic.renderPose(a));
+        near.position.set(0,0,-16);far.position.set(40,0,-16);
+        const camera=new T.PerspectiveCamera(60,1,.1,1000);camera.updateMatrixWorld(true);
+        crowd.cullOutsideViewForEconomy(camera);assert(near.visible&&far.visible);
+        crowd.setLowVisualCost(true);crowd.cullOutsideViewForEconomy(camera);
+        assert(near.visible);assert(!far.visible);
+        assert.deepEqual(crowd.traffic.agents,agents);
+        assert.deepEqual(agents.map(a=>crowd.traffic.renderPose(a)),poses);
+        // The final camera may turn with no simulation update. Re-evaluate
+        // the old camera cull without touching fog- or parcel-hidden roots.
+        camera.lookAt(far.position);camera.updateMatrixWorld(true);
+        crowd.cullOutsideViewForEconomy(camera);assert(far.visible);
+        far.visible=false;crowd.cullOutsideViewForEconomy(camera);assert(!far.visible);
+        crowd.setLowVisualCost(false);assert(!far.visible);
+        assert.deepEqual(agents.map(a=>crowd.traffic.renderPose(a)),poses);
+    });
+
     it('never advances cars/vehicle spawns or the boat clock when clearing a hidden parcel hatch',async()=>{
         const {advanceCityTraffic}=await import(moduleUrl('simulation-step'));
         let full=0,clear=0;

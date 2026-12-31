@@ -5,7 +5,7 @@ import { cityFullFogDistance } from './city-fog.mjs';
 
 export type CityChunkBounds = [number, number, number, number, number, number];
 export type ChunkFile = {file:string;bytes:number;gzipBytes:number;sha256:string};
-export type CityCoreAlternate<Model> = {file:ChunkFile;load:(url:string,sha256:string)=>Promise<Model>};
+export type CityCoreAlternate<Model> = {file:ChunkFile;load:(url:string,sha256:string,signal?:AbortSignal)=>Promise<Model>};
 type ChunkEntry = {id:string;sourceRoot:number;bounds:CityChunkBounds;colliders:CityChunkBounds[]};
 export type CityChunk = ChunkFile & {id:string;entries:ChunkEntry[]};
 export type CityChunkManifest = {version:2;sourceSha256:string;core:ChunkFile;chunks:CityChunk[]};
@@ -170,30 +170,43 @@ export class CityChunkStream<Model extends LoadedModel> {
     private readonly states=new Map<string,ChunkStatus>();
     private active=0;
     constructor(private readonly manifest:CityChunkManifest,private readonly path:(file:string)=>string,
-        private readonly loadModel:(url:string)=>Promise<Model>,network=new CityChunkNetwork(connectionHints())) {
+        private readonly loadModel:(url:string)=>Promise<Model>,network=new CityChunkNetwork(connectionHints()),
+        private readonly alternates?:ReadonlyMap<string,CityCoreAlternate<Model>>,
+        private readonly loadBackgroundModel?:(url:string,signal:AbortSignal)=>Promise<Model>) {
         this.network=network;
     }
-    private async fetch(file:ChunkFile,load:(url:string,hash:string)=>Promise<Model>=this.loadModel):Promise<Model> {
-        const url=this.path(file.file), start=typeof performance==='undefined'?0:performance.now();
-        const model=await load(url,file.sha256);
+    private async fetch(file:ChunkFile,load:(url:string,hash:string,signal?:AbortSignal)=>Promise<Model>=this.loadModel,verified=false,signal?:AbortSignal):Promise<Model> {
+        let url=this.path(file.file);if(verified&&typeof location!=='undefined'){const p=new URL(url,location.href);p.searchParams.set('v',file.sha256);url=p.href;}
+        const start=typeof performance==='undefined'?0:performance.now();
+        signal?.throwIfAborted();
+        const model=await load(url,file.sha256,signal);
         measureNetwork(this.network,url,start,file.gzipBytes);
         return model;
     }
-    private async request(chunk:CityChunk,consume:(model:Model)=>void|Promise<void>):Promise<void> {
+    private async request(chunk:CityChunk,consume:(model:Model)=>void|Promise<void>,signal?:AbortSignal):Promise<void> {
         if(this.states.has(chunk.id)) return;
         this.states.set(chunk.id,'loading');
         this.active++;
-        try {await consume(await this.fetch(chunk));this.states.set(chunk.id,'loaded');}
-        catch(error){this.states.set(chunk.id,'failed');throw error;}
+        try {
+            const alternate=this.alternates?.get(chunk.id);
+            let model:Model|undefined;
+            if(alternate)try{model=await this.fetch(alternate.file,alternate.load,true,signal);}
+            catch(error){if(signal?.aborted)throw error;console.warn('City palette chunk unavailable; using the exact original:',chunk.id,error);}
+            const result=model??await this.fetch(chunk,signal&&this.loadBackgroundModel?(url)=>this.loadBackgroundModel!(url,signal):this.loadModel,false,signal);
+            signal?.throwIfAborted();
+            await consume(result);this.states.set(chunk.id,'loaded');
+        }
+        catch(error){if(signal?.aborted)this.states.delete(chunk.id);else this.states.set(chunk.id,'failed');throw error;}
         finally{this.active--;}
     }
-    async loadInitial(aspect:number, fog=cityFullFogDistance,alternate?:CityCoreAlternate<Model>):Promise<Model> {
+    async loadInitial(aspect:number, fog=cityFullFogDistance,alternate?:CityCoreAlternate<Model>,onProgress?:(completed:number,total:number)=>void):Promise<Model> {
         const selected=cityInitialChunks(this.manifest,aspect,fog);
         // The core counts against the same concurrency budget as the other
         // required transfers; wait for any in-flight jobs before falling back.
         let core: Model | undefined;
         const loaded = new Map<string, Model>();
-        let failure: unknown, failed = false, next = -1;
+        let failure: unknown, failed = false, next = -1,completed=0;
+        const total=selected.length+1;onProgress?.(0,total);
         const worker = async () => {
             while (!failed && next < selected.length) {
                 const index = next++;
@@ -208,6 +221,7 @@ export class CityChunkStream<Model extends LoadedModel> {
                         const chunk = selected[index];
                         await this.request(chunk, model => { loaded.set(chunk.id, model); });
                     }
+                    onProgress?.(++completed,total);
                 } catch (error) { failed = true; failure = error; }
             }
         };
@@ -245,18 +259,21 @@ export class CityChunkStream<Model extends LoadedModel> {
     deferredBounds():CityChunkBounds[] {
         return this.manifest.chunks.filter(chunk=>this.states.get(chunk.id)!=='loaded').flatMap(chunk=>chunk.entries.flatMap(b=>b.colliders));
     }
-    update(x:number,z:number,fog:number,consume:(model:Model)=>void|Promise<void>,visible?:(chunk:CityChunk)=>boolean):void {
+    update(x:number,z:number,fog:number,consume:(model:Model)=>void|Promise<void>,visible?:(chunk:CityChunk)=>boolean,
+        policy?:{nearOnly:boolean;start:(task:(signal:AbortSignal)=>Promise<void>,urgent:boolean)=>boolean}):void {
         if(this.active>=this.network.concurrency||!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(fog)) return;
         const candidates=this.manifest.chunks.filter(c=>!this.states.has(c.id))
             .map(chunk=>({chunk,distance:cityChunkDistance(chunk,x,z)}))
             .map(item=>({ ...item,required:item.distance<=fog+1&&(visible?.(item.chunk)??true) }))
             // On 3G do not download buildings all the way around the camera's fog circle
             // only because they're potentially visible after a future rotation.
-            .filter(({chunk,distance,required})=>required||distance<=this.network.horizon(chunk.gzipBytes))
+            .filter(({chunk,distance,required})=>policy?.nearOnly?required&&distance<=Math.min(42,fog):required||distance<=this.network.horizon(chunk.gzipBytes))
             .sort((a,b)=>Number(b.required)-Number(a.required)||a.distance-b.distance);
-        for(const {chunk} of candidates) {
+        for(const {chunk,distance,required} of candidates) {
             if(this.active>=this.network.concurrency) break;
-            void this.request(chunk,consume).catch(error=>console.warn('Optional city chunk could not load:',chunk.id,error));
+            const task=(signal?:AbortSignal)=>this.request(chunk,consume,signal).catch(error=>{if(!signal?.aborted)console.warn('Optional city chunk could not load:',chunk.id,error);});
+            if(policy){policy.start(task,required&&distance<=Math.min(42,fog));break;} // One shared background lane.
+            void task();
         }
     }
 }

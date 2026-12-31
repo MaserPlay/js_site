@@ -2,10 +2,10 @@
 const assert = require('node:assert/strict');
 
 describe('Compact city spot lighting', () => {
-    let T, compact, compactRoom, install;
+    let T, compact, compactRoom, install,enabled;
     before(async () => {
         T = await import('three');
-        ({compactStreetLightLoop: compact, compactRoomPointLoop: compactRoom, installCityLightLoop: install} =
+        ({compactStreetLightLoop: compact, compactRoomPointLoop: compactRoom, installCityLightLoop: install,cityLightLoopEnabled:enabled} =
             await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-light-loop.mjs'));
     });
 
@@ -37,6 +37,21 @@ describe('Compact city spot lighting', () => {
         assert(result.endsWith(spots.slice(spot)));
     });
 
+    it('skips inactive or strictly out-of-range lights before normalizing and attenuation, only in compact paths',()=>{
+        const spots=compact(T.ShaderChunk.lights_fragment_begin);
+        const result=compactRoom(spots);
+        for(const [name,index,delta,range,call] of [['spotLights','lampIndex','lampDelta','lampRange','getSpotLightInfo'],['pointLights','roomIndex','roomDelta','roomRange','getPointLightInfo']]){
+            const color=result.indexOf(name+'[ '+index+' ].color == vec3( 0.0 )');
+            const bounds=result.indexOf('dot( '+delta+', '+delta+' ) > '+range+' * '+range+' * 1.00001');
+            const calculate=result.indexOf(call+'( '+name+'[ '+index+' ]');
+            assert(color>=0&&bounds>color&&calculate>bounds);
+        }
+        assert.equal(enabled(true,true,''),true);
+        assert.equal(enabled(false,false,''),true);
+        assert.equal(enabled(true,false,''),false);
+        assert.equal(enabled(true,false,'city-compact-lights=1'),true);
+        assert.equal(enabled(false,true,'stock-light-loop=1'),false);
+    });
     it('does not patch an unrecognized source and installs at most once', () => {
         const original = T.ShaderChunk.lights_fragment_begin;
         try {

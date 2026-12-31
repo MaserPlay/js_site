@@ -35,6 +35,9 @@ export interface PublicAssetCachePolicy {
     cacheControl?: string;
     etag?: string;
     lastModified?: boolean;
+    /** Optional private pre-encoded representation of the same public asset. */
+    encoded?: { file:string; encoding:"br"; contentType:string };
+    varyEncoding?: boolean;
     /** Stop serving this asset (e.g. an obsolete content hash) with an HTTP error. */
     status?: number;
 }

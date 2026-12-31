@@ -2,11 +2,16 @@ import { BackSide, BoxGeometry, Color, Float32BufferAttribute, SRGBColorSpace, M
 import type { ParcelShaft } from './project-parcel-swap.mjs';
 import type { CityLiftHatch } from './city-parcel-lift.mjs';
 
-// Shader patches operate after colorspace_fragment; use matching sRGB for the
+// Shader patches operate after colorspace_fragment but before fog_fragment; use matching sRGB for the
 // opaque, unlit backing. Below the falloff both the building and shaft disappear
-// into the same colour, so a project may change lots without a visible roof.
-const parcelInk = { r: .009, g: .012, b: .018 };
+// into the same colour in the near field, so a project may change lots without a visible roof.
+// The shared city fog then composites all shaft surfaces and moving buildings alike.
+// Sampled from the real night pavement: unlit tiles 41-74 / 50-75 / 68-87 sRGB.
+// Keep the shaft rim in that gray-blue family, with a restrained dark-gray floor.
+const parcelInk = { r: .035, g: .041, b: .05 };
+const shaftRim = { r: .27, g: .30, b: .35 };
 const parcelInkGLSL = `vec3(${parcelInk.r}, ${parcelInk.g}, ${parcelInk.b})`;
+const shaftRimGLSL = `vec3(${shaftRim.r}, ${shaftRim.g}, ${shaftRim.b})`;
 const parcelFadeDepth = 3.6;
 const shaftLightDepth = 6.4;
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -34,12 +39,13 @@ export function createParcelShaftBacking(width: number, height: number, length: 
         // Small directional difference defines corners without a bright outline.
         const face = normals.getX(i) * .10 + normals.getZ(i) * .16 + .9;
         if (normals.getY(i) < -.5) color.copy(ink);
-        else color.setRGB(parcelInk.r + .49 * face * light, parcelInk.g + .53 * face * light,
-            parcelInk.b + .59 * face * light, SRGBColorSpace);
+        else color.setRGB(parcelInk.r + (shaftRim.r - parcelInk.r) * face * light,
+            parcelInk.g + (shaftRim.g - parcelInk.g) * face * light,
+            parcelInk.b + (shaftRim.b - parcelInk.b) * face * light, SRGBColorSpace);
         colors.push(color.r, color.g, color.b);
     }
     geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
-    const lining = new MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false, side: BackSide });
+    const lining = new MeshBasicMaterial({ vertexColors: true, fog: true, toneMapped: false, side: BackSide });
     const mesh = new Mesh(geometry, [lining]);
     return mesh;
 }
@@ -76,10 +82,11 @@ ${mask.declarations}
             if (mask.discardIf) shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
                 '#include <clipping_planes_fragment>\nif (' + mask.discardIf + ') discard;');
             if (mask.paint) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
-                '#include <fog_fragment>\n' + mask.paint);
-            // Apply after the city's regular fog so the deep shaft stays dark, not gray.
+                mask.paint + '\n#include <fog_fragment>');
+            // Vertical depth describes local lighting, not atmospheric extinction.
+            // Apply city fog once, after all local shading.
             if (mask.shadeDepth) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
-                '#include <fog_fragment>'+ `\n    float cityParcelDepth = cityParcelShadeRim - vCityParcelWorld.y;\n    float cityParcelLight = 1.0 - smoothstep(0.0, ${parcelFadeDepth}, cityParcelDepth);\n    float cityParcelFill = smoothstep(-0.1, 0.6, cityParcelDepth) * cityParcelLight;\n    gl_FragColor.rgb = mix(${parcelInkGLSL}, gl_FragColor.rgb + vec3(0.11,0.13,0.16) * cityParcelFill, cityParcelLight);`);
+                `\n    float cityParcelDepth = cityParcelShadeRim - vCityParcelWorld.y;\n    float cityParcelLight = 1.0 - smoothstep(0.0, ${parcelFadeDepth}, cityParcelDepth);\n    float cityParcelFill = smoothstep(-0.1, 0.6, cityParcelDepth) * cityParcelLight;\n    gl_FragColor.rgb = mix(${parcelInkGLSL}, gl_FragColor.rgb + vec3(0.11,0.13,0.16) * cityParcelFill, cityParcelLight);\n#include <fog_fragment>`);
         };
         material.customProgramCacheKey = () => source.customProgramCacheKey() + '|' + mask.key;
         replacements.set(source, material);
@@ -125,7 +132,7 @@ export function installBakedDividerOpening(scene: Object3D, shafts: readonly Par
     const gateEdge = { value: upperEdge };
     const open = { value: false };
     maskStaticMeshes(scene, /(?:Static_shaft_and_guide_frames|Retractable_perimeter_guard)(?:_\d+)?$/, {
-        key: 'city-parcel-baked-divider-depth-v2',
+        key: 'city-parcel-baked-divider-depth-v3',
         shadeDepth: true,
         uniforms: { cityParcelDividerOpen: open, cityParcelDividerPassage: {value: passage},
             cityParcelDividerGateEdge: gateEdge, cityParcelShadeRim: {value: upperEdge} },
@@ -143,7 +150,7 @@ export function createParcelDepthShading(shafts: readonly ParcelShaft[]): (root:
     const rim = Math.min(...shafts.map(shaft => shaft.rimY));
     const applied = new WeakSet<Material>();
     return root => maskStaticMeshes(root, /.*/, {
-        key: 'city-parcel-moving-depth-v3',
+        key: 'city-parcel-moving-depth-v4',
         uniforms: { cityParcelShadeRim: {value: rim} },
         declarations: 'uniform float cityParcelShadeRim;',
         shadeDepth: true,
@@ -166,7 +173,7 @@ export function installCityLiftFog(city: Object3D, hatches: readonly CityLiftHat
         '  float shaftDepth = cityLiftY'+i+' - vCityParcelWorld.y;\n'+
         '  if (shaftDepth > 0.02) {\n'+
         '    float shaftLight = 1.0 - smoothstep(0.2, '+shaftLightDepth+', shaftDepth);\n'+
-        '    vec3 rimLight = max(gl_FragColor.rgb, vec3(0.40, 0.44, 0.51));\n'+
+        '    vec3 rimLight = clamp(gl_FragColor.rgb, '+shaftRimGLSL+', '+shaftRimGLSL+' + vec3(0.10));\n'+
         '    gl_FragColor.rgb = mix('+parcelInkGLSL+', rimLight, shaftLight);\n'+
         '  }\n'+
         '}').join('\n');
@@ -185,12 +192,12 @@ export function installCityLiftFog(city: Object3D, hatches: readonly CityLiftHat
         );
         const name = 'cityLiftJoin'+i+'x'+j;
         uniforms[name] = {value:edge};
-        joinShade.push('if (cityLiftOpen'+i+' && cityLiftOpen'+j+' && insideParcelHatch('+name+') && vCityParcelWorld.y < max(cityLiftY'+i+',cityLiftY'+j+')) { float d = max(cityLiftY'+i+',cityLiftY'+j+') - vCityParcelWorld.y; gl_FragColor.rgb = mix('+parcelInkGLSL+', max(gl_FragColor.rgb, vec3(0.34,0.38,0.44)), 1.0-smoothstep(0.15, '+shaftLightDepth+', d)); }');
+        joinShade.push('if (cityLiftOpen'+i+' && cityLiftOpen'+j+' && insideParcelHatch('+name+') && vCityParcelWorld.y < max(cityLiftY'+i+',cityLiftY'+j+')) { float d = max(cityLiftY'+i+',cityLiftY'+j+') - vCityParcelWorld.y; gl_FragColor.rgb = mix('+parcelInkGLSL+', clamp(gl_FragColor.rgb, '+shaftRimGLSL+', '+shaftRimGLSL+' + vec3(0.10)), 1.0-smoothstep(0.15, '+shaftLightDepth+', d)); }');
     }
     const joinDeclarations = Object.keys(uniforms).filter(name=>name.startsWith('cityLiftJoin'))
         .map(name=>'uniform vec4 '+name+';').join('\n');
     maskStaticMeshes(city, /(?:(?:Flat_terrain|ground)_with_open_river_channel|v20_courtyard_partition|v10_project_promenades|City_v09_pedestrian_connections|Static_shaft_and_guide_frames|City_v18.*shaft_frames_and_guides|Retractable_perimeter_guard|Lift_guard)/i,
-        { key:'city-lift-apertures-v3-'+hatches.length, uniforms, declarations: declarations+'\n'+joinDeclarations, discardIf, paint:shade+'\n'+joinShade.join('\n') });
+        { key:'city-lift-apertures-v4-'+hatches.length, uniforms, declarations: declarations+'\n'+joinDeclarations, discardIf, paint:shade+'\n'+joinShade.join('\n') });
     const rooms = hatches.map(h => {
         const height = 14, topBelowRim=.08, rim = h.y - topBelowRim;
         const mesh = createParcelShaftBacking(2*h.halfX-.10, height, 2*h.halfZ-.10, topBelowRim);

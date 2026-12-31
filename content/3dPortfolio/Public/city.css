@@ -8,8 +8,8 @@
     position: fixed; inset: 0; z-index: 105; display: grid; place-items: center;
     padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
              max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
-    color: #d3e6ee; opacity: 1; visibility: visible; overflow: hidden;
-    background: radial-gradient(ellipse at 50% 46%, #172c3bfa, #0b1420fc 57%, #080e17 100%);
+    color: var(--city-load-text,#d3e6ee); opacity: 1; visibility: visible; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 46%,var(--city-load-center,#172c3bfa),var(--city-load-middle,#0b1420fc) 57%,var(--city-load-edge,#080e17) 100%);
     transition: opacity .48s cubic-bezier(.22,.6,.35,1), visibility 0s .48s;
   }
   #city-loading[data-state="ready"] { opacity: 0; visibility: hidden; pointer-events: none; }
@@ -32,15 +32,20 @@
   .city-load-scan { stroke-dasharray: .13 .87; opacity: 0; animation: city-load-scan 2.45s 1s linear infinite; }
   .city-load-status {
     margin: .55rem 0 0; min-height: 2.25em; font: 600 clamp(.82rem, 3.2vw, .98rem)/1.45 system-ui,sans-serif;
-    letter-spacing: .06em; color: #c8dce7;
+    letter-spacing: .06em; color: var(--city-load-caption,#c8dce7);
   }
   .city-load-status span { display: block; }
+  .city-load-meter { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:.65rem; width:min(16rem,78vw); margin:.25rem auto 0; color:var(--city-load-count-color,#c4e2e1);
+    font:500 .74rem/1.3 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  .city-load-meter small:empty { display:none; }
+  .city-load-meter progress { width:100%; height:.3rem; }
   [data-state="loading"] .city-load-status [data-loading-copy] { animation: city-load-copy .24s .7s ease-out both; }
   #city-loading:not([data-state="error"]) :is([data-loading-error],.city-load-retry),
   #city-loading[data-state="error"] [data-loading-copy] { display: none; }
   .city-load-retry {
     display: inline-block; padding: .48rem .85rem; border: 1px solid #7693a2;
-    border-radius: .35rem; background: #233848; color: #e2f1f8; text-decoration: none;
+    border-radius: .35rem; background: var(--city-load-retry-bg,#233848); color: var(--city-load-retry-text,#e2f1f8); text-decoration: none;
   }
   .city-load-retry:hover,.city-load-retry:focus-visible { background: #375566; color: white; }
   @keyframes city-load-building { from { opacity: .06; } }
@@ -54,6 +59,54 @@
     #city-loading { transition: none; }
     #city-loading * { animation: none !important; }
   }
+  /* The same inline vector, recolored by effective Bootstrap theme. The auto
+     server value follows the OS even before the shared theme script runs. */
+  html[data-bs-theme="light"] #city-loading {
+    --city-load-center:#f8fcff; --city-load-middle:#deebf3; --city-load-edge:#c8dce9;
+    --city-load-text:#29475a; --city-load-caption:#29475a; --city-load-count-color:#28685f;
+    --city-load-build-a:#aec7d7; --city-load-build-b:#91adbf; --city-load-build-c:#c4d8e3;
+    --city-load-line:#50748a; --city-load-light:#208376; --city-load-neon:#35788e;
+    --city-load-glow:#6fa2c2; --city-load-track:#a9c0cc; --city-load-progress:#277d72;
+    --city-load-retry-bg:#31566b; --city-load-retry-text:#fff;
+  }
+  @media(prefers-color-scheme:light) {
+    html[data-bs-theme="auto_theme"] #city-loading {
+      --city-load-center:#f8fcff; --city-load-middle:#deebf3; --city-load-edge:#c8dce9;
+      --city-load-text:#29475a; --city-load-caption:#29475a; --city-load-count-color:#28685f;
+      --city-load-build-a:#aec7d7; --city-load-build-b:#91adbf; --city-load-build-c:#c4d8e3;
+      --city-load-line:#50748a; --city-load-light:#208376; --city-load-neon:#35788e;
+      --city-load-glow:#6fa2c2; --city-load-track:#a9c0cc; --city-load-progress:#277d72;
+      --city-load-retry-bg:#31566b; --city-load-retry-text:#fff;
+    }
+  }
+  #city-loading svg [fill="#182939"] { fill:var(--city-load-build-b,#182939); }
+  #city-loading svg [fill="#192d40"] { fill:var(--city-load-build-b,#192d40); }
+  #city-loading svg [fill="#20374b"] { fill:var(--city-load-build-a,#20374b); }
+  #city-loading svg [fill="#243d56"] { fill:var(--city-load-build-c,#243d56); }
+  #city-loading svg [fill="#263e55"] { fill:var(--city-load-build-c,#263e55); }
+  #city-loading svg [stroke="#7392ae"] { stroke:var(--city-load-line,#7392ae); }
+  #city-loading svg [stroke="#7999b4"] { stroke:var(--city-load-line,#7999b4); }
+  #city-loading svg [stroke="#7695ab"] { stroke:var(--city-load-line,#7695ab); }
+  #city-loading svg [stroke="#79a7cf"] { stroke:var(--city-load-neon,#79a7cf); }
+  #city-loading svg [stroke="#a7c7f5"] { stroke:var(--city-load-neon,#a7c7f5); }
+  #city-loading svg [stroke="#a8d1f4"] { stroke:var(--city-load-neon,#a8d1f4); }
+  #city-loading svg [stroke="#abd3ef"] { stroke:var(--city-load-neon,#abd3ef); }
+  #city-loading svg [stroke="#adcdf4"] { stroke:var(--city-load-neon,#adcdf4); }
+  #city-loading svg [fill="#9bdbc9"] { fill:var(--city-load-light,#9bdbc9); }
+  #city-loading svg [stroke="#9bdbc9"] { stroke:var(--city-load-light,#9bdbc9); }
+  #city-loading svg [fill="#8eb8c9"] { fill:var(--city-load-neon,#8eb8c9); }
+  #city-loading svg [stroke="#8eb8c9"] { stroke:var(--city-load-neon,#8eb8c9); }
+  #city-loading svg [fill="#dcfff8"] { fill:var(--city-load-light,#dcfff8); }
+  #city-loading svg [stroke="#dcfff8"] { stroke:var(--city-load-light,#dcfff8); }
+  #city-loading svg [stop-color="#4686a5"] { stop-color:var(--city-load-glow,#4686a5); }
+  #city-loading svg [stop-color="#7cb5c3"] { stop-color:var(--city-load-neon,#7cb5c3); }
+  #city-loading svg [stop-color="#c1d9fa"] { stop-color:var(--city-load-neon,#c1d9fa); }
+  #city-loading .city-load-meter progress { accent-color:var(--city-load-progress,#92d9c8); }
+  #city-loading .city-load-meter progress[value] { background:var(--city-load-track,#78929d3d); }
+  #city-loading .city-load-meter progress[value]::-webkit-progress-bar { background:var(--city-load-track,#78929d3d); }
+  #city-loading .city-load-meter progress[value]::-webkit-progress-value { background:var(--city-load-progress,#92d9c8); }
+  #city-loading .city-load-meter progress[value]::-moz-progress-bar { background:var(--city-load-progress,#92d9c8); }
+  #city-loading .city-load-meter progress:not([value]) { background-image:linear-gradient(90deg,var(--city-load-track,#78929d3d) 20%,var(--city-load-progress,#92d9c8) 50%,var(--city-load-track,#78929d3d) 80%); }
   @media (scripting: none) { #city-loading { display: none; } }
   #debug[hidden], #city-settings[hidden] { display: none !important; }
   #debug, #city-settings {
@@ -678,17 +731,34 @@
     #city-interior-controls > .city-interior-stair { order: -1; }
   }
 
-/* Compact nonmodal loading notification; never intercepts camera gestures. */
-#city-entry-status[hidden] { display:none !important; }
-#city-entry-status {
+/* Compact nonmodal loading notifications share one slot and never intercept gestures. */
+.city-transfer-status[hidden], body:has(#city-entry-status:not([hidden])) #city-gallery-status { display:none !important; }
+.city-transfer-status {
   position:fixed; z-index:101; left:50%; top:calc(env(safe-area-inset-top,0px) + 3.65rem);
-  transform:translateX(-50%); width:max-content; max-width:calc(100vw - 1rem);
-  color:#b1dfd4; background:#17262dd9; border:1px solid #507d8370;
-  border-radius:.24rem; padding:.2rem .4rem; pointer-events:none;
-  display:flex; align-items:center; gap:.35rem; font:500 .72rem/1.2 system-ui,sans-serif;
+  transform:translateX(-50%); width:min(17rem,calc(100vw - 1rem)); box-sizing:border-box;
+  color:#b1dfd4; background:linear-gradient(160deg,#172b35f2,#142129ef); border:1px solid #6c9c9e84;
+  box-shadow:0 3px 12px #070e174d; border-radius:.38rem; padding:.35rem .48rem .43rem;
+  pointer-events:none; display:grid; grid-template-columns:1rem minmax(0,1fr) auto;
+  align-items:center; gap:.24rem .35rem; font:500 .74rem/1.25 system-ui,sans-serif;
 }
-#city-entry-status svg { width:1rem; height:1rem; flex:none; }
-#city-entry-status progress { width:clamp(3rem, 12vw, 7rem); height:.2rem; accent-color:#92d9c8; }
-#city-entry-status small { color:#b7d4d1; font-variant-numeric:tabular-nums; white-space:nowrap; }
-#city-entry-status small:empty { display:none; }
-@media (max-width:600px) { #city-entry-status { top:calc(env(safe-area-inset-top,0px) + 3.2rem); } }
+.city-transfer-status svg { width:1rem; height:1rem; }
+.city-transfer-label { color:#e2eeed; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.city-transfer-detail { color:#b7d4d1; font-variant-numeric:tabular-nums; white-space:nowrap; font-size:.69rem; }
+.city-transfer-detail:empty { display:none; }
+.city-transfer-status progress { grid-column:1/-1; width:100%; height:.25rem; }
+.city-transfer-note { grid-column:1/-1; color:#e1bba3; }
+.city-transfer-note:empty { display:none; }
+:is(.city-transfer-status,.city-load-meter) progress { accent-color:#92d9c8; border-radius:1rem; }
+:is(.city-transfer-status,.city-load-meter) progress[value] { appearance:none; border:0; background:#78929d3d; overflow:hidden; }
+:is(.city-transfer-status,.city-load-meter) progress[value]::-webkit-progress-bar { background:#78929d3d; border-radius:1rem; }
+:is(.city-transfer-status,.city-load-meter) progress[value]::-webkit-progress-value { background:#92d9c8; border-radius:1rem; }
+:is(.city-transfer-status,.city-load-meter) progress[value]::-moz-progress-bar { background:#92d9c8; border-radius:1rem; }
+/* Unknown totals are shown as motion, never a guessed percentage. */
+:is(.city-transfer-status,.city-load-meter) progress:not([value]) {
+  appearance:none; border:0; overflow:hidden; background:linear-gradient(90deg,#78929d3d 20%,#92d9c8 50%,#78929d3d 80%);
+  background-size:220% 100%; animation:city-transfer-wait 1.6s ease-in-out infinite;
+}
+:is(.city-transfer-status,.city-load-meter) progress:not([value])::-webkit-progress-bar { background:transparent; }
+@keyframes city-transfer-wait { from { background-position:110% 0; } to { background-position:-110% 0; } }
+@media(prefers-reduced-motion:reduce) { :is(.city-transfer-status,.city-load-meter) progress:not([value]) { animation:none; background-position:50% 0; } }
+@media (max-width:600px) { .city-transfer-status { top:calc(env(safe-area-inset-top,0px) + 3.2rem); width:min(15rem,calc(100vw - 1rem)); } }

@@ -47,6 +47,9 @@ export class ProjectBuilding implements MouseInteractible {
     private emergenceOffsetY=0;
     private exteriorLoaded=false;
     private exteriorPending?:Promise<void>;
+    private exteriorController?:AbortController;
+    private exteriorSpeculative=false;
+    private exteriorDownloading=false;
     private exteriorError=false;
     private exteriorProgress?:Parameters<ModelProgress>[0];
     private readonly exteriorListeners=new Set<ModelProgress>();
@@ -57,11 +60,12 @@ export class ProjectBuilding implements MouseInteractible {
         private readonly data: BuildingModel, 
         private readonly model: THREE.Group,
         private readonly rContext: () => RenderContext,
-        private readonly loadInterior?: (progress?: ModelProgress) => Promise<{ scene: THREE.Group }>,
+        private readonly loadInterior?: (progress?: ModelProgress,signal?:AbortSignal) => Promise<{ scene: THREE.Group }>,
         private readonly prepareInterior?: (roots: readonly THREE.Object3D[]) => Promise<void>,
         private readonly loadFacade?: () => Promise<{ scene: THREE.Group }>,
         private readonly localBounds?:THREE.Box3,
-        private readonly loadExterior?: (progress?:ModelProgress)=>Promise<{scene:THREE.Group}>,
+        private readonly loadExterior?: (progress?:ModelProgress,signal?:AbortSignal)=>Promise<{scene:THREE.Group}>,
+        readonly prefetchInterior?: (signal:AbortSignal)=>Promise<void>,
     ) {
         this.exteriorLoaded=!loadExterior;
         if(this.exteriorLoaded)this.installWindowPreview(model);
@@ -83,6 +87,8 @@ export class ProjectBuilding implements MouseInteractible {
     get hasDeferredExterior():boolean {return !!this.loadExterior;}
     get canPrefetchExterior():boolean {return !this.exteriorLoaded&&!this.exteriorPending&&!this.exteriorError;}
     get exteriorSettled():boolean {return this.exteriorLoaded||this.exteriorError;}
+    get exteriorFailed():boolean {return this.exteriorError;}
+    get exteriorTransferring():boolean{return this.exteriorDownloading;}
     onExteriorMount(callback:(root:THREE.Object3D)=>Promise<void>|void,preflight?:(root:THREE.Object3D)=>void):void {
         this.exteriorMounted=callback;this.exteriorPreflight=preflight;
     }
@@ -145,13 +151,27 @@ export class ProjectBuilding implements MouseInteractible {
         parameters.set(this.labelSurfaceY,opacity,Math.min(1.65,.5+height*.10),Math.min(2.2,height*.2));
     }
 
-    async ensureExterior(progress?:ModelProgress):Promise<void> {
+    cancelExteriorPrefetch():void {
+        if(this.exteriorSpeculative&&this.exteriorDownloading)this.exteriorController?.abort();
+    }
+    async ensureExterior(progress?:ModelProgress,speculative=false,signal?:AbortSignal):Promise<void> {
+        signal?.throwIfAborted();
         if(this.exteriorLoaded||!this.loadExterior)return;
+        // The explicitly requested facade owns its in-flight prefetch rather
+        // than aborting and downloading it again.
+        if(this.exteriorController?.signal.aborted&&this.exteriorPending){
+            await this.exteriorPending.catch(()=>undefined);return this.ensureExterior(progress,speculative,signal);
+        }
+        if(!speculative)this.exteriorSpeculative=false;
         const report:ModelProgress=value=>{this.exteriorProgress=value;for(const listener of this.exteriorListeners)listener(value);};
         if(progress){this.exteriorListeners.add(progress);if(this.exteriorProgress)progress(this.exteriorProgress);}
         if(!this.exteriorPending){
             this.exteriorError=false;
-            this.exteriorPending=Promise.resolve().then(()=>this.loadExterior!(report)).then(async ({scene})=>{
+            const controller=this.exteriorController=new AbortController();
+            this.exteriorSpeculative=speculative;this.exteriorDownloading=true;
+            this.exteriorPending=Promise.resolve().then(()=>this.loadExterior!(report,controller.signal)).then(async ({scene})=>{
+                this.exteriorDownloading=false;
+                if(controller.signal.aborted){disposeInterior(scene);throw controller.signal.reason;}
                 this.visualShell=new THREE.Group();
                 this.visualShell.add(scene);
                 // One local geometry measurement when the visual arrives; collision metadata is unchanged.
@@ -164,9 +184,14 @@ export class ProjectBuilding implements MouseInteractible {
                 this.model.add(this.visualShell);
                 await this.exteriorMounted?.(this.visualShell);
                 this.exteriorLoaded=true;
-            }).catch(error=>{this.exteriorError=true;throw error;}).finally(()=>{this.exteriorPending=undefined;this.exteriorProgress=undefined;});
+            }).catch(error=>{this.exteriorError=!controller.signal.aborted;throw error;}).finally(()=>{
+                this.exteriorPending=undefined;this.exteriorProgress=undefined;this.exteriorController=undefined;
+                this.exteriorDownloading=false;this.exteriorSpeculative=false;
+            });
         }
-        try{await this.exteriorPending;}finally{if(progress)this.exteriorListeners.delete(progress);}
+        const stop=()=>{if(!this.exteriorSpeculative&&this.exteriorDownloading)this.exteriorController?.abort();};
+        if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true});
+        try{await this.exteriorPending;}finally{signal?.removeEventListener('abort',stop);if(progress)this.exteriorListeners.delete(progress);}
     }
     // Model-ID lookup for project placement added with ChatGPT assistance.
     get modelId() {
@@ -285,7 +310,7 @@ export class ProjectBuilding implements MouseInteractible {
         };
         if (!load) return camera.enterBuilding(...points, this.modelId, onFoot ? makeWalkSpace() : undefined);
         return camera.enterBuildingWhenReady(...points, async (signal, report) => {
-            await this.ensureExterior(progress=>report(progress.done?{stage:'prepare'}:{stage:'download',...progress}));
+            await this.ensureExterior(progress=>report(progress.done?{stage:'prepare'}:{stage:'download',...progress}),false,signal);
             if(signal.aborted)return {update:()=>{},release:()=>{}};
             const isCafe = this.modelId === 'building.avenue.08';
             const project = this.technical_name;
@@ -296,7 +321,7 @@ export class ProjectBuilding implements MouseInteractible {
             const cafe=isCafe ? import('./final-contact-links.mjs').then(async api=>({api,links:await api.prepareCafeLinks()}))
                 .catch(error=>{console.warn('Cafe panels unavailable:',error);return undefined;}) : undefined;
             const [{ scene }, exhibitUI, cafeUI] = await Promise.all([
-                load(progress => report(progress.done ? { stage:'prepare' } : { stage:'download', ...progress })), exhibit, cafe,
+                load(progress => report(progress.done ? { stage:'prepare' } : { stage:'download', ...progress }),signal), exhibit, cafe,
             ]);
             if (signal.aborted) {
                 disposeInterior(scene);

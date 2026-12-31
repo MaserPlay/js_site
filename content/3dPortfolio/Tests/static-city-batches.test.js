@@ -42,6 +42,21 @@ describe('Static city batches', () => {
         assert.equal(batches[0].count,3);
         assert(copies.every(m=>!m.visible));
     });
+    it('skips wholly replaced primitive groups while retaining partial groups and their original nodes',()=>{
+        const {city,plant,material}=fixture();
+        const a=plant(0,0),b=plant(0,2),parent=a.parent;
+        const partial=new THREE.Group();city.add(partial);
+        const c=new THREE.Mesh(a.geometry,material),d=new THREE.Mesh(a.geometry,new THREE.MeshStandardMaterial());
+        partial.add(c,d);
+        new StaticCityBatches(city,false,48);
+        assert.equal(parent.visible,false);
+        assert.equal(partial.visible,true);
+        assert.equal(c.visible,false);
+        assert.equal(d.visible,true);
+        assert.deepEqual(parent.children,[a,b]);
+        let visited=[];city.traverse(o=>visited.push(o));assert(visited.includes(a)&&visited.includes(b));
+        visited=[];city.traverseVisible(o=>visited.push(o));assert(!visited.includes(a)&&visited.includes(d));
+    });
     it('combines mobile vegetation tint variants without changing source colors', () => {
         const { city, material, plant } = fixture();
         material.color.setHex(0x224466);

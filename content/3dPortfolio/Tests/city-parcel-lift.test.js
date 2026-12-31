@@ -224,8 +224,11 @@ describe('Seven project city lift', () => {
         const shader={uniforms:{},vertexShader:'#include <project_vertex>',fragmentShader:'#include <clipping_planes_fragment>\n#include <fog_fragment>'};
         deck.material.onBeforeCompile(shader);
         assert.match(shader.fragmentShader,/cityLiftJoin0x1/);
-        assert.match(shader.fragmentShader,/max\(gl_FragColor.rgb, vec3\(0.40, 0.44, 0.51\)\)/);
+        assert.match(shader.fragmentShader,/clamp\(gl_FragColor.rgb, vec3\(0.27, 0.3, 0.35\), vec3\(0.27, 0.3, 0.35\) \+ vec3\(0.10\)\)/);
         assert.match(shader.fragmentShader,/smoothstep\(0.2, 6.4, shaftDepth\)/);
+        assert.ok(shader.fragmentShader.indexOf("shaftDepth") < shader.fragmentShader.indexOf("#include <fog_fragment>"));
+        assert.ok(shader.fragmentShader.lastIndexOf("gl_FragColor.rgb = mix(") < shader.fragmentShader.indexOf("#include <fog_fragment>"), "shaft wall and join gradients are fogged last");
+        assert.equal(shader.fragmentShader.split("#include <fog_fragment>").length,2, "fog applied exactly once");
         assert.match(shader.fragmentShader,/cityLiftOpen0 && cityLiftOpen1/);
         assert.equal(shader.uniforms.cityLiftOpen0.value,false);
         open([first,rear]);
@@ -240,7 +243,7 @@ describe('Seven project city lift', () => {
         const shaft = createParcelShaftBacking(18, 14, 12);
         assert.equal(shaft.geometry.groups.length, 2, 'same draw group count as the original backing');
         assert.equal(shaft.material[0].vertexColors, true);
-        assert.equal(shaft.material[0].fog, false);
+        assert.equal(shaft.material[0].fog, true, "lining participates in the shared horizontal city fog");
         assert.equal(shaft.material[0].toneMapped, false);
         assert.equal(shaft.material[0].side, T.BackSide);
         const {position, normal, color} = shaft.geometry.attributes;
@@ -248,12 +251,13 @@ describe('Seven project city lift', () => {
             .filter(i => normal.getX(i) === x && normal.getZ(i) === z && normal.getY(i) === 0)
             .map(i => ({ y:position.getY(i), c:new T.Color().fromBufferAttribute(color, i) }))
             .sort((a,b) => b.y-a.y);
-        const ink = new T.Color().setRGB(.009, .012, .018, T.SRGBColorSpace);
+        const ink = new T.Color().setRGB(.035, .041, .05, T.SRGBColorSpace);
         const equalInk = c => c.distanceTo ? c.distanceTo(ink) < 1e-6 :
             Math.abs(c.r-ink.r)+Math.abs(c.g-ink.g)+Math.abs(c.b-ink.b) < 1e-6;
         const east = sample(1,0), north = sample(0,1);
-        assert.ok(east[0].c.r > .17 && east[0].c.r < .30);
-        assert.ok(east.find(v=>v.y<=5.0).c.r > .012, "light remains legible halfway down the shaft");
+        const rim=east[0].c.clone().convertLinearToSRGB();
+        assert.ok(rim.r > .22 && rim.r < .30 && rim.g > .25 && rim.g < .33 && rim.b > .30 && rim.b < .38, "rim stays in gray pavement range rather than white");
+        assert.ok(east.find(v=>v.y<=5.0).c.r > ink.r + .012, "light remains legible halfway down the shaft");
         assert.notEqual(east[0].c.r, north[0].c.r, 'subtle differences make corners legible');
         for (let i=1; i<east.length; i++) assert.ok(east[i].c.r <= east[i-1].c.r);
         for (const vertex of east.filter(v => 7.23-v.y >= 6.4)) assert.ok(equalInk(vertex.c));
@@ -265,6 +269,25 @@ describe('Seven project city lift', () => {
         const hits = ray.intersectObject(shaft);
         assert.equal(hits.length,1);
         assert.equal(hits[0].point.y,-7);
+    });
+
+    it('composites the real Three basic and standard shaders through the same anchored fog',async()=>{
+        const {createParcelShaftBacking,installCityLiftFog,createParcelDepthShading}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/project-parcel-surface.mjs');
+        const {installCityFog}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-fog.mjs');
+        assert.equal(installCityFog(),true);
+        assert.match(T.ShaderChunk.fog_fragment,/length\(vCityFogOffsetXZ\)/);
+        assert.match(T.ShaderChunk.fog_fragment,/gl_FragColor.rgb = mix/);
+        const lining=createParcelShaftBacking(18,14,12);assert(lining.material[0].fog);
+        assert(T.ShaderLib.basic.fragmentShader.indexOf('#include <colorspace_fragment>')<T.ShaderLib.basic.fragmentShader.indexOf('#include <fog_fragment>'));
+        const city=new T.Group(),wall=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());wall.name='Static_shaft_and_guide_frames';city.add(wall);
+        const open=installCityLiftFog(city,[{x:0,z:0,y:0,halfX:9,halfZ:6}]);open([{x:0,z:0,y:0,halfX:9,halfZ:6}]);
+        const shader={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader,uniforms:{}};
+        wall.material.onBeforeCompile(shader);const color=shader.fragmentShader.indexOf('#include <colorspace_fragment>'),gradient=shader.fragmentShader.indexOf('float shaftDepth'),fog=shader.fragmentShader.indexOf('#include <fog_fragment>');
+        assert(color>=0&&gradient>color&&fog>gradient,'wall gradient between colorspace and shared fog');
+        const building=new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial());createParcelDepthShading([{rimY:0}])(building);
+        const moving={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader,uniforms:{}};building.material.onBeforeCompile(moving);
+        assert(moving.fragmentShader.indexOf('#include <colorspace_fragment>')<moving.fragmentShader.indexOf('float cityParcelDepth'));
+        assert(moving.fragmentShader.indexOf('float cityParcelDepth')<moving.fragmentShader.indexOf('#include <fog_fragment>'));
     });
 
     it('rejects incomplete ordering without dropping a building', () => {

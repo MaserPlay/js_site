@@ -412,24 +412,31 @@ export class CityCameraController {
     private showEntryStatus(stage?: 'download'|'prepare', progress?: InteriorLoadState): void {
         const panel=this.entryPanel();
         if (!panel) return;
-        panel.hidden=!stage;
+        if(panel.hidden!==!stage)panel.hidden=!stage;
         if(!stage) return;
-        panel.dataset.state=stage;
+        if(panel.dataset.state!==stage)panel.dataset.state=stage;
+        const phase=panel.querySelector<HTMLElement>('[data-entry-phase]');
+        const label=panel.dataset[stage+'Label']??'';
+        if(phase&&phase.textContent!==label)phase.textContent=label;
         const message=panel.querySelector<HTMLElement>('[data-entry-message]');
         if(message && message.textContent!==panel.dataset[stage]) message.textContent=panel.dataset[stage] ?? '';
         const meter=panel.querySelector<HTMLProgressElement>('progress');
         const details=panel.querySelector<HTMLElement>('[data-entry-bytes]');
         const known=stage==='download' && progress?.total!==undefined && progress.total>0 && (progress.loaded??0)<=progress.total;
         if(meter) {
-            meter.hidden=stage!=='download' && stage!=='prepare';
-            if(known) { meter.max=progress!.total!;meter.value=progress!.loaded??0; }
-            else meter.removeAttribute('value');
+            if(meter.hidden)meter.hidden=false;
+            if(known) {
+                if(meter.max!==progress!.total!)meter.max=progress!.total!;
+                if(!meter.hasAttribute('value')||meter.value!==(progress!.loaded??0))meter.value=progress!.loaded??0;
+            }
+            else if(meter.hasAttribute('value'))meter.removeAttribute('value');
         }
         if(details) {
             const loaded=progress?.loaded??0;
-            details.textContent=stage==='download' && loaded>0 ? (known
+            const text=stage==='download' && loaded>0 ? (known
                 ? `${Math.floor(loaded/progress!.total!*100)}% · ${((progress!.total!-loaded)/1048576).toFixed(1)} MiB ${panel.dataset.remaining??''}`
                 : `${(loaded/1048576).toFixed(1)} MiB`) : '';
+            if(details.textContent!==text)details.textContent=text;
         }
     }
 

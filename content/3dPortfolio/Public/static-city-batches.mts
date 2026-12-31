@@ -25,7 +25,8 @@ export function cityStaticBatchTile(search:string,mobile:boolean):number {
 }
 /** Share draws between copies of the same geometry/material, but only within one tile. */
 export class StaticCityBatches {
-    constructor(city: THREE.Object3D, combinePlantTints = false, tileSize = combinePlantTints ? 48 : 24) {
+    readonly stats={sources:0,instances:0,prunedGroups:0,skippedChildren:0};
+    constructor(city: THREE.Object3D, combinePlantTints = false, tileSize = combinePlantTints ? 48 : 24, pruneGroups = true) {
         const tintKey = new WeakMap<THREE.MeshStandardMaterial, string | undefined>();
         const tinted = new Map<string, THREE.MeshStandardMaterial>();
         function plantTintKey(material: THREE.MeshStandardMaterial): string | undefined {
@@ -66,6 +67,7 @@ export class StaticCityBatches {
         city.add(root);
         const toCity = city.matrixWorld.clone().invert();
         const transform = new THREE.Matrix4();
+        const batched = new Set<Source>(), sourceParents = new Set<THREE.Object3D>();
 
         for (const [first, ...others] of groups.values()) {
             if (!first || !others.length) continue;
@@ -89,11 +91,27 @@ export class StaticCityBatches {
                 // Keep the original glTF hierarchy available to scene logic.
                 source.visible = false;
                 source.matrixAutoUpdate = false;
+                batched.add(source);
+                if(source.parent)sourceParents.add(source.parent);
             });
             instances.instanceMatrix.needsUpdate = true;
             if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
             instances.computeBoundingSphere(); // Three.js frustum-culls each tile batch.
             root.add(instances);
+        }
+        // GLTFLoader builds a Group for each multi-primitive plant. When every
+        // child was moved into tile instances, render traversal need not visit
+        // the now entirely hidden original group on every camera and shadow pass.
+        // Do not change any partial group, lights, collision data, or authored
+        // hierarchy; only suppress render traversal of wholly replaced leaves.
+        this.stats.sources=batched.size;this.stats.instances=root.children.length;
+        if(pruneGroups)for(const parent of sourceParents){
+            if(parent !== city && parent.type==='Group' && parent.children.length>0 &&
+                parent.children.every(child=>batched.has(child as Source))){
+                parent.visible=false;
+                this.stats.prunedGroups++;
+                this.stats.skippedChildren+=parent.children.length;
+            }
         }
     }
 }

@@ -23,8 +23,8 @@ export class ParcelSwapAccess {
         this.boxes = swap.projects.map(project => project.boudingBox.clone());
         this.setPromenadeOpen = installParcelPromenadeOpenings(scene, swap.shafts);
         this.shafts.name = 'City parcel lift shafts';
-        const steel = new T.MeshBasicMaterial({ color: 0x20232b, fog: false, toneMapped: false });
-        const edge = new T.MeshBasicMaterial({ color: 0xb28a4c, fog: false });
+        const steel = new T.MeshBasicMaterial({ color: 0x20232b, fog: true, toneMapped: false });
+        const edge = new T.MeshBasicMaterial({ color: 0xb28a4c, fog: true });
         const gates: {mesh: T.Mesh; atRest: number}[] = [];
         swap.shafts.forEach(({minX,maxX,minZ,maxZ,rimY,liningBottom}, index) => {
             const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;

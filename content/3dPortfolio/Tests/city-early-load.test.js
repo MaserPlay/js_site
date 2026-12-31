@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs=require('node:fs'),crypto=require('node:crypto');
 
 describe('Early city requests', () => {
-    it('only preloads one exact verified visual core when explicitly requested and supported',async()=>{
+    it('only preloads one exact verified visual core by default for verified visitor startup or when explicitly requested',async()=>{
         const {earlyCoreFile,cityStartupPack}=await import('../../../node_modules/.city-tests/content/3dPortfolio/Public/city-early-load.mjs');
         const names=['building-catalog.json','building-placements.json','camera-area.json','astra-stage1/road-network.json',
             'astra-stage1/priority-approaches.json','astra-stage1/chunks-v3/manifest.json','astra-stage1/chunks-v3/collision.json',
@@ -14,7 +14,8 @@ describe('Early city requests', () => {
         assert.equal(earlyCoreFile(opt,versions,true),cityStartupPack+'/astra-stage1/chunks-v3/city-core.lawn.glb');
         assert.equal(earlyCoreFile(opt+'&city-lawn=tile',versions,true),cityStartupPack+'/astra-stage1/chunks-v3/city-core.lawn.glb');
         assert.equal(earlyCoreFile(opt+'&city-lawn=texture',versions,true),cityStartupPack+'/astra-stage1/chunks-v3/city-core.lossless.glb');
-        for(const search of ['','?startup-core-preload=0',opt+'&core-lossless=0',opt+'&debug=1',opt+'&astra-stage1=0'])
+        assert.equal(earlyCoreFile('',versions,true),cityStartupPack+'/astra-stage1/chunks-v3/city-core.lawn.glb');
+        for(const search of ['?city-network-priority=0','?startup-core-preload=0',opt+'&core-lossless=0',opt+'&debug=1',opt+'&astra-stage1=0'])
             assert.equal(earlyCoreFile(search,versions,true),undefined,search);
         assert.equal(earlyCoreFile(opt,versions,false),undefined);
         assert.equal(earlyCoreFile(opt,{...versions,[prefix+'camera-area.json']:'0'.repeat(64)},true),undefined);

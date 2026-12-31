@@ -63,4 +63,30 @@ describe('City deferred interior byte cache', () => {
         await compressed('b',p=>gzip.push(p));
         assert(gzip.some(p=>p.loaded===8&&p.total===undefined));
     });
+    it('aborts a cancelled sole subscriber, but retains a shared transfer and retries an aborted URL',async()=>{
+        const tick=()=>new Promise(resolve=>setImmediate(resolve));
+        const requests=[];
+        const load=createDeferredCityModelLoader(async bytes=>bytes,10,async(url,{signal})=>new Promise((resolve,reject)=>{
+            requests.push({url,signal,resolve});signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+        }));
+        const a=new AbortController(),b=new AbortController();
+        const first=load('shared',undefined,a.signal),second=load('shared',undefined,b.signal);
+        const cancelled=assert.rejects(first,error=>error.name==='AbortError');
+        await tick();assert.equal(requests.length,1);a.abort();await cancelled;
+        assert.equal(requests[0].signal.aborted,false);requests[0].resolve(new Response(new Uint8Array([1,2])));
+        await second;assert.equal(requests.length,1);
+        const c=new AbortController(),third=load('next',undefined,c.signal),stop=assert.rejects(third,error=>error.name==='AbortError');
+        await tick();c.abort();await stop;await tick();assert.equal(requests[1].signal.aborted,true);
+        const retry=load('next');await tick();assert.equal(requests.length,3);
+        requests[2].resolve(new Response(new Uint8Array([3])));await retry;
+    });
+
+    it('warms compressed bytes only and promotes an in-flight warm without a duplicate fetch or parse',async()=>{
+        let requests=0,parses=0,complete;
+        const load=createDeferredCityModelLoader(async bytes=>{parses++;return bytes;},10,async()=>{requests++;return new Promise(r=>complete=r);});
+        const warm=load.prefetch('room');await new Promise(r=>setImmediate(r));
+        const foreground=load('room');assert.equal(requests,1);assert.equal(parses,0);
+        complete(new Response(new Uint8Array([1,2,3])));await warm;await foreground;
+        assert.equal(requests,1);assert.equal(parses,1);await load('room');assert.equal(requests,1);assert.equal(parses,2);
+    });
 });

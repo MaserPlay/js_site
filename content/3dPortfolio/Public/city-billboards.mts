@@ -82,6 +82,7 @@ function photo(url: string): Promise<HTMLImageElement | undefined> {
         const finish = (result?: HTMLImageElement) => {
             clearTimeout(timer);
             image.onload = image.onerror = null;
+            if(!result)image.removeAttribute('src');
             resolve(result);
         };
         const timer = setTimeout(() => finish(), 6000);
@@ -258,9 +259,9 @@ export async function installCityBillboards(city: T.Object3D,
     addInteractible: (item: MouseInteractible) => void,
     track: (root: T.Object3D) => void,
     bindFrame: (update: (eye: T.Vector3) => void) => void, camera: T.PerspectiveCamera,
-    controller: CityCameraController): Promise<void> {
+    controller: CityCameraController,background:<V>(job:()=>Promise<V>)=>Promise<V>=job=>job()): Promise<void> {
     const locale = typeof getLocale === 'function' ? getLocale() : document.documentElement.lang;
-    const cards = await loadCityBanners(locale);
+    const cards = await background(()=>loadCityBanners(locale));
     if (!cards.length) return;
 
     const group = new T.Group();
@@ -269,7 +270,7 @@ export async function installCityBillboards(city: T.Object3D,
     const picture = (url: string) => {
         let pending = pictures.get(url);
         if (!pending) {
-            pending = photo(url);
+            pending = background(()=>photo(url));
             if (pictures.size >= 12) pictures.delete(pictures.keys().next().value!);
             pictures.set(url,pending);
         }

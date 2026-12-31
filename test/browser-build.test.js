@@ -17,6 +17,7 @@ describe('Browser build', () => {
             fs.writeFileSync(file, value);
         };
         try {
+            make('build/stale.txt', 'stale generated output');
             make('tsconfig.json', '{"compilerOptions":{"outDir":"build","types":[]},"files":["server.ts"]}');
             make('server.ts', 'export const start = true;');
             make('static/index.js', 'globalThis.siteStarted = true;');
@@ -66,6 +67,7 @@ describe('Browser build', () => {
             assert(exists('content/demo/nested/lazy.min.mjs'));
             assert(exists('static/index.min.js'));
             assert(exists('server.js'));
+            assert(!exists('stale.txt'));
             assert(!exists('server.min.js'));
             assert(!exists('content/demo/server.min.js'));
             assert(!exists('content/demo/scripts/tool.min.mjs'));

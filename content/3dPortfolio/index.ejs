@@ -25,7 +25,9 @@
     data-links="<%= __("City project links") %>"></template>
 
 <canvas id="canvas" aria-label="<%= __("City: 3D city") %>" aria-busy="true"></canvas>
-<div id="city-loading" data-state="loading">
+<div id="city-loading" data-state="loading" data-phase="metadata"
+  data-metadata="<%= __('City loading metadata') %>" data-models="<%= __('City loading models') %>"
+  data-prepare="<%= __('City loading prepare') %>">
   <div class="city-load-panel">
     <svg viewBox="0 0 1280 720" aria-hidden="true" focusable="false">
       <defs>
@@ -198,6 +200,10 @@
     <div class="city-load-caption">
     <p class="city-load-status" role="status"><span data-loading-copy><%= __("City loading scene") %></span>
       <span data-loading-error><%= __("City loading failed") %></span></p>
+    <div class="city-load-meter" data-loading-copy>
+      <progress aria-label="<%= __('City loading models') %>"></progress>
+      <small data-city-load-count></small>
+    </div>
     <a class="city-load-retry" href=""><%= __("City loading retry") %></a>
     </div>
   </div>
@@ -208,14 +214,23 @@
         id="leave-building" hidden><%= __("Back to city") %></button>
 
 <div id="city-interior-controls"></div>
-<aside id="city-entry-status" hidden
+<aside id="city-gallery-status" class="city-transfer-status" hidden data-failed="<%= __('City loading unavailable') %>">
+  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M2 17h16M4 17V7l5-3v13M11 17V2l5 3v12M6 9h1M6 12h1M13 6h1M13 9h1M13 12h1" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span class="city-transfer-label" role="status"><%= __('City loading buildings') %></span>
+  <small class="city-transfer-detail" data-gallery-count></small>
+  <progress aria-label="<%= __('City loading buildings') %>"></progress>
+  <small class="city-transfer-note" data-gallery-failed></small>
+</aside>
+<aside id="city-entry-status" class="city-transfer-status" hidden
+  data-download-label="<%= __('City loading interior') %>" data-prepare-label="<%= __('City loading prepare interior') %>"
   data-download="<%= __('City entry download') %>" data-prepare="<%= __('City entry prepare') %>"
   data-error="<%= __('City entry error') %>" data-offline="<%= __('City entry offline') %>"
   data-remaining="<%= __('City entry remaining') %>">
   <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 13v4h14v-4M10 2v11m-4-4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <span class="visually-hidden" data-entry-message role="status" aria-live="polite"></span>
+  <span class="city-transfer-label" data-entry-phase></span>
+  <small class="city-transfer-detail" data-entry-bytes></small>
   <progress aria-label="<%= __('City entry download') %>"></progress>
-  <small data-entry-bytes></small>
 </aside>
 
 
