@@ -11,6 +11,7 @@ import { installPhotoViewSetting } from './city-project-shell-data.mjs';
 import { installTransitionSpeedSetting } from './city-transition-speed.mjs';
 import { cityStartupScreen } from './city-startup-screen.mjs';
 import { cityStartupPack } from './city-early-load.mjs';
+import { installCityTouchControls } from './city-touch-controls.mjs';
 import { installCityProjectPress } from './city-project-press.mjs';
 import type { StreetAction } from './city-street-walk-input.mjs';
 
@@ -76,6 +77,7 @@ export class Viewer extends EventTarget {
             const cameraController = new CityCameraController(camera, controls, canvas, backButton);
             installPhotoViewSetting();
             installTransitionSpeedSetting(cameraController);
+            installCityTouchControls(controls, cameraController, document, callback => this.addEventListener("beforeRender", callback));
 
             this.context = {
                 camera,

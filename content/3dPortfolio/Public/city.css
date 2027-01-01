@@ -1,7 +1,7 @@
   /* Keep the city and its overlays in the same viewport, even when the shared
      narrow-screen header participates in document flow. Only panels scroll. */
   html, body { height: 100%; margin: 0; overflow: hidden; }
-  #canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+  #canvas { touch-action: none; position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
 
   /* The loading plate uses no extra scene, fonts, textures or network requests. */
   #city-loading {
@@ -141,9 +141,14 @@
     position: absolute; inset: .2rem .2rem auto auto; pointer-events: auto;
     display: grid; place-items: center; width: 2.15rem; height: 2.15rem; padding: 0;
     color: #a9ddd1; background: transparent; border: 1px solid transparent; border-radius: .18rem;
-    cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent;
+    cursor: pointer; appearance: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   }
-  #city-camera-guide-toggle:is(:hover,:focus-visible) { color: #f4f9fc; background: #213844; border-color: #7797a5; }
+  #city-camera-guide:not([data-collapsed="true"]) #city-camera-guide-toggle {
+    inset: 0; width: 100%; height: 100%; display: flex; align-items: flex-start;
+    justify-content: flex-end; padding: .5rem; z-index: 1;
+  }
+  #city-camera-guide-toggle:is(:hover,:focus-visible) { color: #f4f9fc; border-color: #7797a5; }
+  #city-camera-guide[data-collapsed="true"] #city-camera-guide-toggle:is(:hover,:focus-visible) { background: #213844; }
   #city-camera-guide-toggle:focus-visible { outline: 2px solid #a6cafe; outline-offset: 3px; }
   #city-camera-guide-toggle .camera-guide-glyph { width: 1.15rem; height: 1.15rem; }
   #city-camera-guide .camera-guide-reopen,
@@ -239,6 +244,17 @@
     color: #e3edf5; border-radius: .45rem; padding: .5rem .8rem; font-size: .86rem;
   }
   #city-walk-hud strong { color: #a4d8cf; }
+  #city-walk-guide-toggle {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .45rem;
+    min-height: 2.5rem; padding: .3rem .5rem; color: inherit; font: inherit;
+    background: transparent; border: 1px solid transparent; border-radius: .3rem; cursor: pointer;
+    touch-action: manipulation;
+  }
+  #city-walk-guide-toggle:is(:hover,:focus-visible) { border-color: #7797a5; }
+  #city-walk-guide-toggle:focus-visible { outline: 2px solid #a6cafe; outline-offset: 2px; }
+  #city-walk-hud[data-collapsed="true"] #city-walk-instructions { display: none; }
+  #city-walk-hud[data-collapsed="true"] .walk-guide-chevron { transform: rotate(180deg); }
+  #city-walk-instructions { min-width: 0; }
   #city-walk-reticle { position: fixed; z-index: 1038; left: 50%; top: 50%; width: 6px; height: 6px;
     transform: translate(-50%,-50%); border: 1px solid #d1edf0; border-radius: 50%;
     box-shadow: 0 0 0 1px #10202b; pointer-events: none; }
@@ -762,3 +778,46 @@
 @keyframes city-transfer-wait { from { background-position:110% 0; } to { background-position:-110% 0; } }
 @media(prefers-reduced-motion:reduce) { :is(.city-transfer-status,.city-load-meter) progress:not([value]) { animation:none; background-position:50% 0; } }
 @media (max-width:600px) { .city-transfer-status { top:calc(env(safe-area-inset-top,0px) + 3.2rem); width:min(15rem,calc(100vw - 1rem)); } }
+
+/* Thumb-reachable controls on touch devices; desktop mouse bindings stay intact. */
+#city-touch-controls, #city-walk-stick { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  #city-touch-controls:not([hidden]) {
+    position: fixed; z-index: 102; bottom: calc(3.1rem + env(safe-area-inset-bottom, 0px));
+    left: max(.8rem, env(safe-area-inset-left)); display: flex; padding: .2rem; gap: .15rem; pointer-events: auto;
+    border: 1px solid #6b8995a8; border-radius: .55rem; background: #142530f7; box-shadow: 0 3px 12px #070e1680;
+  }
+  #city-touch-controls button {
+    display: flex; flex-direction: column; align-items: center; gap: .15rem; min-height: 44px; padding: .3rem .6rem; cursor: pointer;
+    color: #e7f0f4; background: transparent; border: 1px solid transparent; border-radius: .35rem;
+    font: 600 .78rem/1.1 system-ui,sans-serif; touch-action: manipulation;
+  }
+  #city-touch-controls button { min-width: 7.8rem; justify-content: center; color:#102820; background:#a4d8cf; }
+  #city-touch-controls button > * { pointer-events: none; }
+  #city-touch-controls .city-touch-finger { font-size: .68rem; font-weight: 500; }
+  #city-touch-controls [data-touch-label] { display: none; align-items: center; gap: .35rem; }
+  #city-touch-controls [data-touch-mode="rotate"] [data-touch-label="rotate"],
+  #city-touch-controls [data-touch-mode="pan"] [data-touch-label="pan"] { display: inline-flex; }
+  #city-touch-controls [data-touch-label] > span { font-size: 1.25rem; line-height: 1; }
+  #city-touch-controls button:focus-visible { outline:2px solid #a6cafe; outline-offset:2px; }
+  body:has(#city-touch-controls:not([hidden])) #city-camera-guide .camera-guide-move,
+  body:has(#city-touch-controls:not([hidden])) #city-camera-guide .camera-guide-rotate { display:none; }
+  #city-settings-panel-experiment { display:block; }
+  #city-walk-help { display:none; }
+  #city-walk-stick:not([hidden]) {
+    display:grid; place-items:center; position:fixed; z-index:1041; left:max(1rem,env(safe-area-inset-left));
+    bottom:max(1rem,env(safe-area-inset-bottom)); width:112px; height:112px;
+    background:#142530b8; border:2px solid #a4d8cfa8; border-radius:50%; touch-action:none;
+    user-select:none; -webkit-user-select:none;
+  }
+  #city-walk-stick span { display:block; width:45px; height:45px; border-radius:50%; background:#a4d8cfcc; pointer-events:none; }
+  #city-walk-hud { bottom:max(1rem,env(safe-area-inset-bottom)); left:auto; right:max(.7rem,env(safe-area-inset-right)); transform:none; max-width:calc(100vw - 150px); gap:.4rem; }
+  #city-walk-capture { display:none !important; }
+  #city-walk-guide-toggle { max-width: 100%; }
+  #city-walk-hud:not([data-collapsed="true"]) #city-walk-instructions { flex-basis: 100%; }
+  #city-walk-hud button { min-height:44px; }
+}
+@media (hover:none) and (pointer:coarse) and (orientation:landscape) {
+  #city-walk-stick:not([hidden]) { width:92px; height:92px; }
+  #city-touch-controls:not([hidden]) { bottom:calc(1.05rem + env(safe-area-inset-bottom, 0px)); }
+}

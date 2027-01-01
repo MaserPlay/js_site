@@ -28,6 +28,10 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         'If this preview blocks mouse capture, open the page in a regular browser tab.';
     capture.title = unavailable;
 
+    const touch=document.defaultView?.matchMedia('(hover: none) and (pointer: coarse)');
+    const stick=document.getElementById('city-walk-stick');
+    const knob=stick?.firstElementChild as HTMLElement | null;
+    let stickId:number|undefined, stickForward=0, stickRight=0;
     let locked = false;
     let visible = false;
     let drag: { id: number; x: number; y: number; moved: number } | undefined;
@@ -35,10 +39,30 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
     const held = new Set<string>();
     const drive = () => {
         const pressed = (code: string) => Number(held.has(code) || held.has(codes.get(code)!));
-        controller.driveStreetWalk(pressed('KeyW')-pressed('KeyS'),pressed('KeyD')-pressed('KeyA'),
+        controller.driveStreetWalk(stickId===undefined?pressed('KeyW')-pressed('KeyS'):stickForward,stickId===undefined?pressed('KeyD')-pressed('KeyA'):stickRight,
             held.has('ShiftLeft') || held.has('ShiftRight'));
     };
-    const clearKeys = () => { held.clear(); drive(); };
+    const resetStick=()=>{
+        const id=stickId;stickId=undefined;stickForward=stickRight=0;
+        if(knob)knob.style.transform='';if(id!==undefined&&stick?.hasPointerCapture(id))stick.releasePointerCapture(id);drive();
+    };
+    const clearKeys = () => { held.clear(); resetStick(); };
+    const moveStick=(event:PointerEvent)=>{
+        if(event.pointerId!==stickId||!stick)return;
+        const rect=stick.getBoundingClientRect(),radius=rect.width*.31;
+        const x=(event.clientX-(rect.left+rect.width/2))/radius,y=(event.clientY-(rect.top+rect.height/2))/radius;
+        const length=Math.hypot(x,y),amount=length<.12?0:Math.min(1,(length-.12)/.88);
+        stickRight=length?x/length*amount:0;stickForward=length?-y/length*amount:0;
+        if(knob)knob.style.transform='translate('+stickRight*radius+'px,'+(-stickForward*radius)+'px)';drive();
+    };
+    stick?.addEventListener('pointerdown',event=>{
+        if(!visible||event.pointerType!=='touch'||stickId!==undefined)return;
+        event.preventDefault();stickId=event.pointerId;stick.setPointerCapture(stickId);moveStick(event);
+    });
+    stick?.addEventListener('pointermove',moveStick);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)stick?.addEventListener(type,event=>{
+        if(event.pointerId===stickId)resetStick();
+    });
     const release = () => {
         clearKeys();
         if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
@@ -52,7 +76,8 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         hud.style.bottom = controller.isFreeRoom ? 'auto' : '';
         exit.textContent = controller.isFreeRoom ? (ru ? 'На улицу' : 'Back to street') : (ru ? 'К виду города' : 'Back to city');
         exit.hidden = locked;
-        capture.hidden = locked || typeof canvas.requestPointerLock !== 'function';
+        if(stick)stick.hidden=!visible||!touch?.matches;
+        capture.hidden = !!touch?.matches || locked || typeof canvas.requestPointerLock !== 'function';
         if (visible) canvas.style.cursor = locked ? 'none' : 'grab';
     };
     const toggleHud = () => {
@@ -62,7 +87,7 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         hud.hidden = reticle.hidden = !next;
         settings.hidden = controller.isWalkingStreet;
         if (next) showHint();
-        else release();
+        else { if(stick)stick.hidden=true; release(); }
     };
     const stop = () => {
         if (!controller.canDriveFirstPerson) return;
@@ -73,7 +98,7 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         settings.querySelector<HTMLElement>('summary')?.focus({preventScroll:true});
     };
     const tryLock = () => {
-        if (locked || !controller.canDriveFirstPerson || typeof canvas.requestPointerLock !== 'function') return;
+        if (touch?.matches || locked || !controller.canDriveFirstPerson || typeof canvas.requestPointerLock !== 'function') return;
         try {
             void Promise.resolve(canvas.requestPointerLock()).catch(() => showHint());
         } catch { showHint(); }
@@ -122,7 +147,8 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         if (target) interact.textContent = titles[target.kind];
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) clearKeys(); });
-    window.addEventListener('blur',clearKeys);
+    window.addEventListener('blur',()=>{clearKeys();if(drag&&canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id);drag=undefined;});
+    touch?.addEventListener('change',()=>{resetStick();if(visible)showHint();});
     window.addEventListener('keydown',event => {
         if (!controller.canDriveFirstPerson || document.querySelector('dialog[open]')) return;
         if (event.key === 'Escape') {
@@ -143,7 +169,7 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
         if (locked && controller.canDriveFirstPerson) controller.lookStreetWalk(event.movementX,event.movementY);
     });
     canvas.addEventListener('pointerdown',event => {
-        if (locked || !controller.canDriveFirstPerson || !event.isPrimary || event.button !== 0) return;
+        if (locked || !controller.canDriveFirstPerson || drag || (event.pointerType!=='touch'&&!event.isPrimary) || event.button !== 0) return;
         wasDrag = false;
         drag = {id:event.pointerId,x:event.clientX,y:event.clientY,moved:0};
         canvas.setPointerCapture(event.pointerId);
@@ -161,7 +187,7 @@ export function installCityStreetWalk(controller: CityCameraController, canvas: 
     });
     const endDrag = (event: PointerEvent) => {
         if (drag?.id !== event.pointerId) return;
-        wasDrag = drag.moved > 4 || event.type === 'pointercancel';
+        wasDrag = drag.moved > 4 || event.type !== 'pointerup';
         drag = undefined;
         if (visible && !locked) showHint();
     };

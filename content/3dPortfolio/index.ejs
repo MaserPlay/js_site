@@ -367,36 +367,57 @@
   </ul>
   </div>
 </aside>
-<script>
-  (() => {
-    const guide = document.getElementById('city-camera-guide');
-    const toggle = document.getElementById('city-camera-guide-toggle');
-    const storageKey = 'city-camera-guide-collapsed';
-    const setCollapsed = collapsed => {
-      guide.dataset.collapsed = String(collapsed);
-      toggle.setAttribute('aria-expanded', String(!collapsed));
-      const label = collapsed ? toggle.dataset.openLabel : toggle.dataset.closeLabel;
-      toggle.setAttribute('aria-label', label);
-      toggle.title = label;
-    };
-    try { setCollapsed(localStorage.getItem(storageKey) === 'true'); } catch {}
-    toggle.addEventListener('click', () => {
-      const collapsed = guide.dataset.collapsed !== 'true';
-      setCollapsed(collapsed);
-      try { localStorage.setItem(storageKey, String(collapsed)); } catch {}
-    });
-  })();
-</script>
+<div id="city-touch-controls" role="group" aria-label="<%= __("City camera guide") %>" hidden>
+  <button type="button" data-touch-mode="rotate" aria-pressed="false">
+    <span class="city-touch-finger"><%= __("City camera touch rotate") %>:</span>
+    <span data-touch-label="rotate"><span aria-hidden="true">↻</span><%= __("City camera rotate") %></span>
+    <span data-touch-label="pan"><span aria-hidden="true">✥</span><%= __("City camera pan") %></span>
+  </button>
+</div>
+
+
 <% if (cityStreetWalk) { %>
-<div id="city-walk-hud" hidden>
-  <strong><%= __("City walk start") %></strong>
-  <span data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
+<div id="city-walk-hud" data-collapsed="false" hidden>
+  <button type="button" id="city-walk-guide-toggle" aria-expanded="true" aria-controls="city-walk-instructions"
+          data-open-label="<%= __("City walk start") %>" data-close-label="<%= __("Close") %>"
+          aria-label="<%= __("Close") %>" title="<%= __("Close") %>">
+    <strong><%= __("City walk start") %></strong>
+    <span id="city-walk-instructions" data-walk-instructions data-mouse="<%= __("City walk mouse") %>" data-drag="<%= __("City walk drag") %>"></span>
+    <span class="walk-guide-chevron" aria-hidden="true">⌃</span>
+  </button>
   <button type="button" id="city-walk-action" class="btn btn-sm btn-info" hidden></button>
   <button type="button" id="city-walk-capture" class="btn btn-sm btn-outline-light" hidden></button>
   <button type="button" id="city-walk-exit" class="btn btn-sm btn-outline-light"><%= __("Back to city") %></button>
 </div>
 <span id="city-walk-reticle" aria-hidden="true" hidden></span>
+<div id="city-walk-stick" aria-hidden="true" hidden><span></span></div>
 <% } %>
+<script>
+  (() => {
+    const mobile = matchMedia('(hover: none) and (pointer: coarse)').matches;
+    const bindGuide = (guideId, toggleId, storageKey) => {
+      const guide = document.getElementById(guideId);
+      const toggle = document.getElementById(toggleId);
+      if (!guide || !toggle) return;
+      const setCollapsed = collapsed => {
+        guide.dataset.collapsed = String(collapsed);
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+        const label = collapsed ? toggle.dataset.openLabel : toggle.dataset.closeLabel;
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+      };
+      try { const saved = localStorage.getItem(storageKey); setCollapsed(saved === null ? mobile : saved === 'true'); }
+      catch { setCollapsed(mobile); }
+      toggle.addEventListener('click', () => {
+        const collapsed = guide.dataset.collapsed !== 'true';
+        setCollapsed(collapsed);
+        try { localStorage.setItem(storageKey, String(collapsed)); } catch {}
+      });
+    };
+    bindGuide('city-camera-guide', 'city-camera-guide-toggle', 'city-camera-guide-collapsed');
+    bindGuide('city-walk-hud', 'city-walk-guide-toggle', 'city-walk-guide-collapsed');
+  })();
+</script>
 
 <% if (cityDebugPanel) { %>
 <details id="debug" class="card shadow" hidden open>
